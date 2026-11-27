@@ -80,4 +80,13 @@ class MarkdownTest {
         assertThat(html).contains("<h1 data-line=\"0\">", "<p data-line=\"2\">", "<pre data-line=\"4\">");
         assertThat(Markdown.toHtml("# Title")).doesNotContain("data-line");
     }
+
+    @Test
+    void headingsOfSiteTextGoBelowSectionLevels() {
+        String text = "Intro.\n\n## Private cloud\n\nText.\n\n### Detail\n\n```\n## not a heading\n```\n";
+
+        assertThat(Markdown.demoteHeadings(text, 4))
+                .isEqualTo("Intro.\n\n#### Private cloud\n\nText.\n\n##### Detail\n\n```\n## not a heading\n```\n");
+        assertThat(Markdown.demoteHeadings("#### Already deep\n", 4)).isEqualTo("#### Already deep\n");
+    }
 }

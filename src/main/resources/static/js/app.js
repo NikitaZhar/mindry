@@ -152,3 +152,170 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 });
+
+// Вопросы главы. Вопросы приходят с сервера (те, что пора повторить, или все); порядок вопросов и вариантов
+// перемешивается. Ответ проверяется здесь и сразу записывается (коробка повторения), кроме разбора ошибок в конце —
+// он только для закрепления. После закрытия окна страница обновляется: на кнопке — новое число «пора повторить».
+const LETTERS = 'ABCDEFGHIJ';
+
+function shuffled(items) {
+    const copy = items.slice();
+    for (let index = copy.length - 1; index > 0; index--) {
+        const other = Math.floor(Math.random() * (index + 1));
+        [copy[index], copy[other]] = [copy[other], copy[index]];
+    }
+    return copy;
+}
+
+function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) {
+        node.className = className;
+    }
+    if (text !== undefined) {
+        node.textContent = text;
+    }
+    return node;
+}
+
+function post(url, body, type) {
+    return fetch(url, {method: 'POST', headers: type ? {'Content-Type': type} : {}, body: body});
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const dialog = document.getElementById('quiz-dialog');
+    const opener = document.querySelector('[data-quiz-open]');
+    if (!dialog || !opener) {
+        return;
+    }
+    const body = dialog.querySelector('.quiz-body');
+    let cards = [];
+    let index = 0;
+    let score = 0;
+    let mistakes = [];
+    let review = false;
+    let recorded = false;
+
+    function start(list, isReview) {
+        cards = shuffled(list).map(card => ({...card, order: shuffled(card.options.map((_, number) => number))}));
+        index = 0;
+        score = 0;
+        mistakes = [];
+        review = isReview;
+        show();
+    }
+
+    function show() {
+        body.replaceChildren();
+        if (index >= cards.length) {
+            finish();
+            return;
+        }
+        const card = cards[index];
+        const multiple = card.answer.length > 1;
+        const status = element('div', 'quiz-status');
+        status.append(element('span', '', (review ? 'Mistake review · ' : '') + 'Question ' + (index + 1) + ' of ' + cards.length),
+            element('span', '', 'Score: ' + score + ' / ' + cards.length + ' (' + Math.round(score * 100 / cards.length) + '%)'));
+        const bar = element('div', 'quiz-bar');
+        const fill = element('div');
+        fill.style.width = (index * 100 / cards.length) + '%';
+        bar.append(fill);
+        const chip = card.sectionId
+            ? Object.assign(element('a', 'quiz-chip', card.sectionTitle),
+                {href: dialog.dataset.sectionUrl + card.sectionId, target: '_blank', rel: 'noopener'})
+            : element('span', 'quiz-chip', card.sectionTitle);
+        const question = element('p', 'quiz-question', card.question);
+        const options = element('div', 'quiz-options');
+        card.order.forEach((number, position) => {
+            const label = element('label', 'quiz-option');
+            const input = Object.assign(document.createElement('input'),
+                {type: multiple ? 'checkbox' : 'radio', name: 'quiz-option', value: number});
+            label.append(input, element('b', '', LETTERS[position] + '.'), element('span', '', card.options[number]));
+            options.append(label);
+        });
+        const result = element('div', 'quiz-result');
+        const buttons = element('div', 'actions');
+        const check = element('button', '', 'Check answer');
+        const next = element('button', 'secondary', index + 1 < cards.length ? 'Next' : 'Finish');
+        const restart = element('button', 'secondary', 'Restart');
+        const close = element('button', 'secondary', 'Close');
+        [check, next, restart, close].forEach(button => button.type = 'button');
+        check.disabled = true;
+        next.disabled = true;
+        buttons.append(check, next, restart, close);
+        body.append(status, bar, chip, question, options, result, buttons);
+
+        const selected = () => Array.from(options.querySelectorAll('input:checked'), input => Number(input.value));
+        options.addEventListener('change', () => check.disabled = selected().length !== card.answer.length);
+        check.addEventListener('click', () => {
+            const chosen = selected();
+            const correct = chosen.length === card.answer.length && chosen.every(number => card.answer.includes(number));
+            options.querySelectorAll('input').forEach(input => {
+                const number = Number(input.value);
+                input.disabled = true;
+                if (card.answer.includes(number)) {
+                    input.parentElement.classList.add('correct');
+                } else if (chosen.includes(number)) {
+                    input.parentElement.classList.add('wrong');
+                }
+            });
+            if (correct) {
+                score++;
+            } else {
+                mistakes.push(card);
+            }
+            if (!review) {
+                recorded = true;
+                post(dialog.dataset.answerUrl + card.id + '/answer?correct=' + correct);
+            }
+            result.append(element('p', correct ? 'verdict ok' : 'verdict fail', correct ? 'Correct.' : 'Incorrect.'),
+                element('p', 'explanation', card.explanation));
+            const comment = Object.assign(element('textarea', 'quiz-comment'),
+                {placeholder: 'Ваш комментарий к вопросу — сохраняется', value: card.comment || ''});
+            comment.addEventListener('change', () => {
+                card.comment = comment.value;
+                post(dialog.dataset.answerUrl + card.id + '/comment', comment.value, 'text/plain;charset=UTF-8');
+            });
+            result.append(comment);
+            check.disabled = true;
+            next.disabled = false;
+            next.focus();
+        });
+        next.addEventListener('click', () => {
+            index++;
+            show();
+        });
+        restart.addEventListener('click', () => start(cards, review));
+        close.addEventListener('click', () => dialog.close());
+    }
+
+    function finish() {
+        const summary = element('div', 'quiz-summary');
+        summary.append(element('p', 'quiz-question', 'Score: ' + score + ' / ' + cards.length
+            + ' (' + Math.round(score * 100 / cards.length) + '%)'));
+        const buttons = element('div', 'actions');
+        if (mistakes.length > 0) {
+            const again = element('button', '', 'Review mistakes (' + mistakes.length + ')');
+            again.type = 'button';
+            const wrong = mistakes.slice();
+            again.addEventListener('click', () => start(wrong, true));
+            buttons.append(again);
+        }
+        const close = element('button', 'secondary', 'Close');
+        close.type = 'button';
+        close.addEventListener('click', () => dialog.close());
+        buttons.append(close);
+        body.append(summary, buttons);
+    }
+
+    opener.addEventListener('click', async () => {
+        const response = await fetch(dialog.dataset.quizUrl);
+        dialog.showModal();
+        start(await response.json(), false);
+    });
+    dialog.addEventListener('close', () => {
+        if (recorded) {
+            location.reload();
+        }
+    });
+});

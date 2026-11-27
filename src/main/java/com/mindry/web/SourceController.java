@@ -19,6 +19,7 @@ import com.mindry.library.SectionService;
 import com.mindry.library.SourceForm;
 import com.mindry.library.SourceKind;
 import com.mindry.library.SourceService;
+import com.mindry.quiz.QuizService;
 
 import jakarta.validation.Valid;
 
@@ -39,11 +40,14 @@ public class SourceController {
     private final SourceService sources;
     private final SectionService sections;
     private final FragmentService fragments;
+    private final QuizService quiz;
 
-    public SourceController(SourceService sources, SectionService sections, FragmentService fragments) {
+    public SourceController(SourceService sources, SectionService sections, FragmentService fragments,
+                            QuizService quiz) {
         this.sources = sources;
         this.sections = sections;
         this.fragments = fragments;
+        this.quiz = quiz;
     }
 
     @GetMapping
@@ -144,6 +148,7 @@ public class SourceController {
     private String render(long id, Model model, String openDialog) {
         model.addAttribute("source", sources.get(id));
         model.addAttribute("outline", sections.outline(id));
+        model.addAttribute("due", quiz.due(id));
         model.addAttribute("kinds", SourceKind.values());
         model.addAttribute("technologies", sources.technologies());
         model.addAttribute("openDialog", openDialog);

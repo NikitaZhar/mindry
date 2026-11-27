@@ -1,0 +1,525 @@
+{
+  "chapter": "Describe cloud computing",
+  "questions": [
+    {
+      "section": "Introduction to Microsoft Azure Fundamentals",
+      "question": "How many learning paths make up the Azure Fundamentals series?",
+      "options": [
+        "Three guided paths plus one exploration path",
+        "Two guided paths plus one exploration path",
+        "Four guided paths plus one exploration path",
+        "Five guided paths and no exploration path"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Azure Fundamentals is three learning paths that introduce Azure, plus one path for exploring Azure and building solutions to realistic IT challenges."
+    },
+    {
+      "section": "Introduction to Microsoft Azure Fundamentals",
+      "question": "Which AZ-900 domain area carries the highest weight on the exam?",
+      "options": [
+        "Describe Azure architecture and services",
+        "Describe core cloud computing concepts",
+        "Describe Azure management and governance",
+        "Describe Azure security and compliance"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Describe Azure architecture and services weighs 35-40%, above management and governance (30-35%) and cloud concepts (25-30%)."
+    },
+    {
+      "section": "Introduction to Microsoft Azure Fundamentals",
+      "question": "What do the percentages of the AZ-900 domain areas indicate?",
+      "options": [
+        "A higher percentage means more questions from that area",
+        "A higher percentage means a higher passing score there",
+        "The percentages show the share of hands-on lab tasks",
+        "The percentages show how long each learning path takes"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "The percentages show the relative weight of each area: the higher the percentage, the more exam questions that area contains."
+    },
+    {
+      "section": "Introduction to Microsoft Azure Fundamentals",
+      "question": "What prior experience does Azure Fundamentals expect from learners?",
+      "options": [
+        "No technical IT experience; general IT knowledge helps",
+        "Hands-on experience administering Azure subscriptions and their resources",
+        "A passed AZ-104 exam or an equivalent certification",
+        "Several years of programming experience in any language"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Technical IT experience isn't required, although general IT knowledge helps you get the most from the training."
+    },
+    {
+      "section": "Introduction to cloud computing",
+      "question": "After introducing the cloud in general, which concepts does this module explore? (Choose Three)",
+      "options": [
+        "The shared responsibility model",
+        "Different cloud models",
+        "The cloud pricing method",
+        "Azure resource governance policies"
+      ],
+      "answer": [
+        0,
+        1,
+        2
+      ],
+      "explanation": "The module covers shared responsibility, the different cloud models, and the unique pricing method of the cloud; governance belongs to another learning path."
+    },
+    {
+      "section": "What is cloud computing",
+      "question": "What is cloud computing?",
+      "options": [
+        "Delivery of computing services over the internet",
+        "Hosting all servers in your own on-site datacenter",
+        "Renting physical servers that ship to your premises",
+        "Running software exclusively on local client devices"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Cloud computing is the delivery of computing services, such as VMs, storage, databases, and networking, over the internet."
+    },
+    {
+      "section": "What is cloud computing",
+      "question": "Beyond common IT infrastructure, which offerings do cloud services expand to include? (Choose Three)",
+      "options": [
+        "Internet of Things (IoT)",
+        "Machine learning (ML)",
+        "Artificial intelligence (AI)",
+        "Physical datacenter leasing"
+      ],
+      "answer": [
+        0,
+        1,
+        2
+      ],
+      "explanation": "Cloud services expand traditional IT offerings to include IoT, machine learning, and artificial intelligence."
+    },
+    {
+      "section": "What is cloud computing",
+      "question": "Why can the cloud expand an IT footprint faster than a traditional datacenter?",
+      "options": [
+        "It isn't constrained by physical infrastructure in the same way",
+        "It skips the usual security reviews before resources go live",
+        "It reuses idle hardware borrowed from other customers' own datacenters",
+        "It preinstalls every service so nothing needs to be deployed"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Because services are delivered over the internet, the cloud isn't constrained by physical infrastructure, so you don't wait to build a new datacenter."
+    },
+    {
+      "section": "What is cloud computing",
+      "question": "In the seasonal launch example, how does the retail team handle the expected traffic peak?",
+      "options": [
+        "It deploys extra cloud capacity, then scales down afterward",
+        "It buys extra physical servers months before the launch",
+        "It moves its entire datacenter to a new region",
+        "It caps incoming traffic so existing servers aren't overloaded"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "The team deploys additional compute capacity in the cloud for the launch period and scales down afterward, aligning spending to actual demand."
+    },
+    {
+      "section": "What is cloud computing",
+      "question": "At a fundamentals level, how does cloud computing change infrastructure planning?",
+      "options": [
+        "From long procurement cycles to on-demand provisioning",
+        "From on-demand provisioning to long procurement cycles",
+        "From shared hosting to dedicated physical hardware",
+        "From pay-as-you-go pricing to fixed yearly budgets"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Cloud computing changes planning from long procurement cycles to on-demand provisioning, so teams can test, recover, and adapt capacity faster."
+    },
+    {
+      "section": "What is cloud computing",
+      "question": "What does the global reach of cloud platforms let teams do?",
+      "options": [
+        "Place services closer to users without building datacenters",
+        "Avoid the regional regulations that apply to their data",
+        "Run every service from one central datacenter worldwide",
+        "Remove the need to design for regional resilience"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Global reach lets teams place services closer to users and design for regional resilience without building multiple physical datacenters."
+    },
+    {
+      "section": "Describe the shared responsibility model",
+      "question": "In the shared responsibility model, which responsibilities belong to the cloud provider? (Choose Three)",
+      "options": [
+        "Physical security",
+        "Power and cooling",
+        "Network connectivity",
+        "Access security"
+      ],
+      "answer": [
+        0,
+        1,
+        2
+      ],
+      "explanation": "Physical security, power, cooling, and network connectivity belong to the provider; access security stays with the consumer."
+    },
+    {
+      "section": "Describe the shared responsibility model",
+      "question": "Which responsibilities always stay with you when using a cloud provider? (Choose Three)",
+      "options": [
+        "Stored data and information",
+        "Devices allowed to connect",
+        "Accounts and identities",
+        "The physical hosts"
+      ],
+      "answer": [
+        0,
+        1,
+        2
+      ],
+      "explanation": "You're always responsible for the data in the cloud, the devices allowed to connect, and the accounts and identities; the provider owns the physical hosts."
+    },
+    {
+      "section": "Describe the shared responsibility model",
+      "question": "You deploy a VM and install a SQL database on it. Who is responsible for the database patches and updates?",
+      "options": [
+        "You, as the consumer of the virtual machine",
+        "The cloud provider, as with a cloud SQL database",
+        "The cloud provider and you, split evenly by contract",
+        "Nobody, because cloud databases are patched by default"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "With a SQL database on your own VM, you handle patches and updates and the data; with a cloud SQL database, the provider maintains the database itself."
+    },
+    {
+      "section": "Describe the shared responsibility model",
+      "question": "Which cloud service type places the most responsibility on the consumer?",
+      "options": [
+        "Infrastructure as a service (IaaS)",
+        "Platform as a service (PaaS)",
+        "Software as a service (SaaS)",
+        "Function as a service (FaaS)"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "IaaS places the most responsibility on the consumer; the provider handles the basics of physical security, power, and connectivity."
+    },
+    {
+      "section": "Describe the shared responsibility model",
+      "question": "How does PaaS distribute responsibility between the provider and the consumer?",
+      "options": [
+        "It sits in the middle, sharing responsibility evenly",
+        "It places almost all responsibility on the provider",
+        "It places almost all responsibility on the consumer",
+        "It leaves physical security to the consumer alone"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "PaaS is the middle ground between IaaS and SaaS and distributes responsibility evenly between the provider and the consumer."
+    },
+    {
+      "section": "Describe the shared responsibility model",
+      "question": "For which items does your service model determine the responsibility? (Choose Three)",
+      "options": [
+        "Operating systems",
+        "Network controls",
+        "Applications",
+        "The physical network"
+      ],
+      "answer": [
+        0,
+        1,
+        2
+      ],
+      "explanation": "The service model determines responsibility for operating systems, network controls, applications, and identity and access; the physical network is always the provider's."
+    },
+    {
+      "section": "Describe the shared responsibility model",
+      "question": "How is identity and access shared in PaaS and SaaS?",
+      "options": [
+        "You manage users and policies; the provider runs authentication",
+        "The provider manages your users, roles, and access policies",
+        "You run the authentication platform and the provider manages users",
+        "Identity and access shifts entirely to you once off-premises"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "You manage your own users, roles, and policies, while the provider runs the authentication platform, such as Microsoft Entra ID."
+    },
+    {
+      "section": "Describe the shared responsibility model",
+      "question": "When does responsibility for infrastructure shift entirely to the provider?",
+      "options": [
+        "As soon as you move off-premises to IaaS",
+        "After you move every one of your workloads to SaaS",
+        "When you adopt PaaS for most of your applications",
+        "Never, since the infrastructure remains with the consumer"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Infrastructure shifts entirely to the provider as soon as you move off-premises to IaaS."
+    },
+    {
+      "section": "Define cloud models",
+      "question": "What do cloud models define?",
+      "options": [
+        "The deployment type of cloud resources",
+        "The pricing tier of each cloud service",
+        "The service level agreement for each region",
+        "The programming languages a cloud supports"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Cloud models define the deployment type of cloud resources; the three main models are private, public, and hybrid."
+    },
+    {
+      "section": "Define cloud models",
+      "question": "Which statements describe a private cloud? (Choose Two)",
+      "options": [
+        "It is used by a single organization",
+        "It can be hosted by a third party",
+        "Any member of the public can buy resources",
+        "It costs less than a public cloud deployment"
+      ],
+      "answer": [
+        0,
+        1
+      ],
+      "explanation": "A private cloud is used by a single entity and may be hosted on-site or in a dedicated offsite datacenter, even by a third party; it costs more than public cloud."
+    },
+    {
+      "section": "Define cloud models",
+      "question": "What is a key difference between public and private clouds?",
+      "options": [
+        "General public availability of the cloud resources",
+        "Whether the resources use virtualization at all",
+        "Whether the cloud is reachable over the internet",
+        "Whether the provider charges for network traffic"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "With a public cloud, anyone who wants to purchase cloud services can use the resources; this general public availability is the key difference."
+    },
+    {
+      "section": "Define cloud models",
+      "question": "How can a hybrid cloud handle a temporary increase in demand?",
+      "options": [
+        "Deploy public cloud resources so the private cloud can surge",
+        "Buy extra hardware for the private cloud ahead of time",
+        "Move every workload permanently from the private cloud into public",
+        "Throttle users until the private cloud has enough spare capacity"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "A hybrid cloud lets a private cloud surge for increased, temporary demand by deploying public cloud resources."
+    },
+    {
+      "section": "Define cloud models",
+      "question": "Which characteristics are listed for a public cloud? (Choose Two)",
+      "options": [
+        "No capital expenditures to scale up",
+        "You pay for what you use",
+        "You have complete control over security",
+        "Data isn't collocated with other tenants"
+      ],
+      "answer": [
+        0,
+        1
+      ],
+      "explanation": "Public cloud has no capital expenditures to scale up and you pay for what you use; complete control and non-collocated data are private cloud traits."
+    },
+    {
+      "section": "Define cloud models",
+      "question": "Which aspect does the comparison table list for a hybrid cloud?",
+      "options": [
+        "It provides the most flexibility",
+        "It needs no hardware purchases",
+        "It has no capital expenditures",
+        "It removes your compliance obligations entirely"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "The table lists hybrid cloud as providing the most flexibility; you still determine where apps run and control security, compliance, and legal requirements."
+    },
+    {
+      "section": "Define cloud models",
+      "question": "What defines a multicloud scenario?",
+      "options": [
+        "Using two or more public cloud providers",
+        "Combining one public cloud with a private cloud",
+        "Running several private clouds in one datacenter",
+        "Using several regions of a single provider"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "In a multicloud scenario you use multiple public cloud providers and manage resources and security in each environment."
+    },
+    {
+      "section": "Define cloud models",
+      "question": "What is Azure Arc?",
+      "options": [
+        "A set of technologies that helps manage cloud environments",
+        "A service that migrates VMware workloads into Azure regions",
+        "A pricing model used for hybrid and multicloud environments",
+        "A private cloud product hosted in your own datacenter"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Azure Arc is a set of technologies that helps manage public, private, hybrid, and multicloud environments."
+    },
+    {
+      "section": "Define cloud models",
+      "question": "What does Azure VMware Solution let you do?",
+      "options": [
+        "Run your VMware workloads in Azure",
+        "Manage AWS and Google Cloud resources from Azure",
+        "Replace VMware licensing with Azure Arc licensing",
+        "Convert VMware VMs into Azure App Service apps"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Azure VMware Solution lets you run VMware workloads in Azure with seamless integration and scalability when moving to public or hybrid cloud."
+    },
+    {
+      "section": "Describe the consumption-based model",
+      "question": "Why is cloud computing classified as an operational expense?",
+      "options": [
+        "You pay for services as you consume them",
+        "You buy the servers up front at a discount",
+        "Operations teams take ownership of the provider's datacenters",
+        "Cloud spending gets deducted from yearly hardware budgets"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "OpEx is ongoing spending on services over time; because you pay for cloud services as you consume them, cloud computing is an operational expense."
+    },
+    {
+      "section": "Describe the consumption-based model",
+      "question": "What does capital expenditure (CapEx) refer to?",
+      "options": [
+        "Up-front spending on physical infrastructure",
+        "Ongoing spending on services over time",
+        "Monthly spending on software subscriptions",
+        "Spending on staff training and certification"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "CapEx is up-front spending on physical infrastructure such as servers, network hardware, and datacenter space; OpEx is ongoing spending on services."
+    },
+    {
+      "section": "Describe the consumption-based model",
+      "question": "Which benefits does the consumption-based model offer? (Choose Three)",
+      "options": [
+        "No upfront costs for hardware",
+        "Add resources as demand increases",
+        "Release resources as demand decreases",
+        "Fixed monthly bills regardless of usage"
+      ],
+      "answer": [
+        0,
+        1,
+        2
+      ],
+      "explanation": "Benefits include no upfront hardware costs, no underused capacity to manage, and adding or releasing resources as demand changes."
+    },
+    {
+      "section": "Describe the consumption-based model",
+      "question": "In a traditional datacenter, what happens if you underestimate future resource needs?",
+      "options": [
+        "Applications suffer degraded performance",
+        "You overspend on idle infrastructure",
+        "The provider adds capacity for free",
+        "Unused capacity is refunded to you"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Underestimating leads to degraded application performance; overestimating leads to overspending on idle infrastructure."
+    },
+    {
+      "section": "Describe the consumption-based model",
+      "question": "How does a cloud-based model handle peak demand?",
+      "options": [
+        "Scale out during peaks and back in afterward",
+        "Keep capacity fixed at the highest expected peak",
+        "Buy extra hardware a quarter ahead of each peak",
+        "Delay requests until the peak period has passed"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "In the cloud you scale out during peak demand and scale back in when traffic subsides, paying for what you use."
+    },
+    {
+      "section": "Describe the consumption-based model",
+      "question": "Which benefits of pay-as-you-go pricing does the module list? (Choose Three)",
+      "options": [
+        "Plan and manage operating costs",
+        "Run infrastructure more efficiently",
+        "Scale as workload needs change",
+        "Eliminate all ongoing cloud costs"
+      ],
+      "answer": [
+        0,
+        1,
+        2
+      ],
+      "explanation": "Pay-as-you-go helps you plan and manage operating costs, run infrastructure more efficiently, and scale as workload needs change."
+    },
+    {
+      "section": "Describe the consumption-based model",
+      "question": "Under pay-as-you-go pricing, what does the cloud provider maintain for you?",
+      "options": [
+        "Power, cooling, hardware, and networking",
+        "Your application code and its data",
+        "Your user accounts and device policies",
+        "Your budgets and cost forecasts"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "The provider maintains the underlying infrastructure, including power, cooling, hardware, and networking, so you can focus on business problems."
+    },
+    {
+      "section": "Summary",
+      "question": "According to the summary, what do you and the cloud provider share responsibility for?",
+      "options": [
+        "Keeping your information in the cloud secure",
+        "Paying the salaries of the provider's datacenter staff",
+        "Writing the code of every cloud application",
+        "Setting the price of each cloud service"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "The summary describes the shared responsibility model as you and your provider sharing the responsibility of keeping your information in the cloud secure."
+    }
+  ]
+}

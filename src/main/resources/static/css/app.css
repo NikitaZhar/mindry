@@ -152,3 +152,31 @@ dialog.wide { width: min(1200px, 96vw); }
 .unit .part { scroll-margin-top: 16px; }
 .unit .part > h2 { margin-top: 32px; }
 .unit .part > h3 { margin-top: 24px; }
+
+/* Вопросы главы: число «пора повторить» в оглавлении и окно прохождения. Светлое, как всё приложение. */
+.due { margin-left: 8px; color: var(--muted); font-size: 14px; }
+.done { color: #1a7f37; font-size: 14px; }
+.error ul { margin: 4px 0 0; padding-left: 20px; }
+dialog.quiz { width: min(860px, 96vw); padding: 0; }
+dialog.quiz header { padding: 20px 28px; border-bottom: 1px solid var(--line); }
+dialog.quiz header h2 { margin: 0; font-size: 20px; }
+.quiz-body { padding: 20px 28px 24px; }
+.quiz-status { display: flex; justify-content: space-between; color: var(--muted); font-size: 14px; }
+.quiz-bar { height: 6px; margin: 8px 0 16px; background: var(--surface); border-radius: 3px; overflow: hidden; }
+.quiz-bar div { height: 100%; background: var(--accent); }
+.quiz-chip { display: inline-block; padding: 2px 12px; border: 1px solid var(--line); border-radius: 999px;
+    font-size: 14px; color: var(--accent); text-decoration: none; }
+.quiz-question { font-size: 20px; line-height: 1.4; margin: 16px 0; }
+.quiz-options { display: flex; flex-direction: column; gap: 10px; }
+.quiz-option { display: flex; gap: 12px; align-items: baseline; padding: 12px 16px; border: 1px solid var(--line);
+    border-radius: 8px; cursor: pointer; }
+.quiz-option b { color: var(--accent); }
+.quiz-option.correct { border-color: #1a7f37; background: #dafbe1; }
+.quiz-option.wrong { border-color: var(--danger); background: #ffebe9; }
+.quiz-result .verdict { margin: 16px 0 4px; font-weight: 600; }
+.quiz-result .verdict.ok { color: #1a7f37; }
+.quiz-result .verdict.fail { color: var(--danger); }
+.quiz-result .explanation { margin: 0 0 8px; }
+.quiz-comment { width: 100%; min-height: 60px; font: inherit; font-size: 14px; padding: 8px; border: 1px solid var(--line);
+    border-radius: 6px; }
+.quiz-body .actions { margin-top: 18px; }

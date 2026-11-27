@@ -21,6 +21,7 @@ import com.mindry.library.SectionPosition;
 import com.mindry.library.SectionReading;
 import com.mindry.library.SectionService;
 import com.mindry.library.SourceService;
+import com.mindry.quiz.QuizService;
 
 /**
  * Страница раздела {@code /sections/{id}} с правкой (весь раздел с подразделами) и удалением, рисунки разделов
@@ -36,10 +37,12 @@ public class SectionController {
 
     private final SectionService sections;
     private final SourceService sources;
+    private final QuizService quiz;
 
-    public SectionController(SectionService sections, SourceService sources) {
+    public SectionController(SectionService sections, SourceService sources, QuizService quiz) {
         this.sections = sections;
         this.sources = sources;
+        this.quiz = quiz;
     }
 
     /**
@@ -55,7 +58,8 @@ public class SectionController {
         SectionReading reading = sections.reading(id);
         // Текст для окна «Изменить» — только у главы: кнопка есть только у неё.
         model.addAttribute("editForm", SectionForm.of(reading.editable() ? sections.editorMarkdown(id) : ""));
-        return render(model, reading, null);
+        // Окно и ошибки после загрузки вопросов приходят из перенаправления (flash-атрибуты).
+        return render(model, reading, (String) model.getAttribute("openDialog"));
     }
 
     /**
@@ -84,8 +88,13 @@ public class SectionController {
 
     private String render(Model model, SectionReading reading, String openDialog) {
         model.addAttribute("reading", reading);
-        model.addAttribute("source", sources.get(reading.section().position().sourceId()));
+        long sourceId = reading.section().position().sourceId();
+        model.addAttribute("source", sources.get(sourceId));
         model.addAttribute("openDialog", openDialog);
+        model.addAttribute("due", quiz.due(sourceId));
+        if (reading.editable()) {
+            model.addAttribute("quiz", quiz.counts(reading.section().id()));
+        }
         return "section";
     }
 

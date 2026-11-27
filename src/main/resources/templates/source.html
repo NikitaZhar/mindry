@@ -44,12 +44,14 @@
                 <ul class="toc toc-prerequisites">
                     <li th:each="node : ${prerequisites}">
                         <a th:href="@{/sections/{id}(id=${node.section().id()})}" th:text="${node.section().heading().title()}">AZ-900</a>
+                        <span class="due" th:if="${due.containsKey(node.section().id())}" th:text="'повторить: ' + ${due.get(node.section().id())}"></span>
                     </li>
                 </ul>
             </th:block>
             <ul th:unless="${main.isEmpty()}" class="toc toc-main">
                 <li th:each="node : ${main}">
                     <a th:href="@{/sections/{id}(id=${node.section().id()})}" th:text="${node.section().heading().title()}">AZ-104: Prerequisites</a>
+                        <span class="due" th:if="${due.containsKey(node.section().id())}" th:text="'повторить: ' + ${due.get(node.section().id())}"></span>
                 </li>
             </ul>
         </th:block>

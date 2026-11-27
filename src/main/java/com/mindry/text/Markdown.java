@@ -128,6 +128,39 @@ public final class Markdown {
     }
 
     /** Самый крупный уровень заголовка вне блоков кода; нет заголовков — 1. */
+    /**
+     * Опускает заголовки текста так, чтобы самый крупный стал уровня {@code minLevel} (не глубже 6), сохраняя их
+     * соотношение; строки внутри блоков кода не меняются. Нужен для текста unit с сайта в общем тексте главы:
+     * его собственные заголовки ({@code <h2>}) не должны совпасть с заголовками разделов и стать разделами.
+     *
+     * @param text     текст Markdown
+     * @param minLevel уровень самого крупного заголовка после сдвига
+     * @return текст со сдвинутыми заголовками; если заголовки уже не крупнее {@code minLevel} — без изменений
+     */
+    public static String demoteHeadings(String text, int minLevel) {
+        List<String> lines = text.replace("\r\n", "\n").lines().toList();
+        int shift = minLevel - topLevel(lines);
+        if (shift <= 0 || lines.stream().noneMatch(line -> HEADING.matcher(line).matches())) {
+            return text;
+        }
+        StringBuilder out = new StringBuilder();
+        boolean inCode = false;
+        for (String line : lines) {
+            if (FENCE.matcher(line).find()) {
+                inCode = !inCode;
+            }
+            Matcher heading = inCode ? null : HEADING.matcher(line);
+            if (heading != null && heading.matches()) {
+                int level = Math.min(heading.group(1).length() + shift, 6);
+                out.append("#".repeat(level)).append(' ').append(heading.group(2));
+            } else {
+                out.append(line);
+            }
+            out.append('\n');
+        }
+        return out.toString();
+    }
+
     private static int topLevel(List<String> lines) {
         int top = Integer.MAX_VALUE;
         boolean inCode = false;

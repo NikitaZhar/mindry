@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import org.jsoup.Jsoup;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -29,6 +30,8 @@ public class SectionService {
     /** Адрес раздела текста: у вставленного текста адреса на сайте нет, адрес только отличает разделы друг от друга. */
     private static final String TEXT_ADDRESS = "text:";
     private static final int MAX_HEADING_LEVEL = 6;
+    /** Меньше стольких слов — у раздела нет своего текста для вопросов ({@link #hasText}). */
+    public static final int MIN_TEXT_WORDS = 20;
     /** Ссылка текста на рисунок приложения: {@code /assets/12}. */
     private static final Pattern ASSET_REFERENCE = Pattern.compile("/assets/(\\d+)");
 
@@ -76,6 +79,43 @@ public class SectionService {
     }
 
     /**
+     * @return раздел
+     * @throws SectionNotFoundException если раздела нет
+     */
+    public Section section(long id) {
+        return sections.findById(id).orElseThrow(() -> new SectionNotFoundException(id));
+    }
+
+    /**
+     * @return роль раздела в его источнике
+     * @throws SectionNotFoundException если раздела нет
+     */
+    public SectionRole role(long id) {
+        Section section = section(id);
+        return Outline.roles(Outline.build(sections.findBySource(section.position().sourceId()))).get(id);
+    }
+
+    /**
+     * @return вложенные разделы раздела деревом; пусто, если их нет
+     * @throws SectionNotFoundException если раздела нет
+     */
+    public List<OutlineNode> subtree(long id) {
+        Section section = section(id);
+        return Outline.childrenOf(sections.findBySource(section.position().sourceId()), id);
+    }
+
+    /**
+     * @return у раздела есть свой текст для вопросов: не меньше {@link #MIN_TEXT_WORDS} слов. Короткие заглушки
+     *         (у Module assessment с сайта — одна строка «Choose the best response…») текстом не считаются.
+     */
+    public boolean hasText(long id) {
+        return sections.findContent(id)
+                .map(html -> Jsoup.parse(html).text().strip())
+                .map(text -> !text.isEmpty() && text.split("\\s+").length >= MIN_TEXT_WORDS)
+                .orElse(false);
+    }
+
+    /**
      * @param id номер раздела
      * @return раздел, на странице которого он показан: сам раздел или — у подраздела — раздел над ним
      * @throws SectionNotFoundException если раздела нет
@@ -117,7 +157,10 @@ public class SectionService {
 
     private void appendEditable(OutlineNode node, int level, StringBuilder text) {
         long id = node.section().id();
-        String body = sections.findMarkdown(id).orElseGet(() -> HtmlMarkdown.convert(sections.findContent(id).orElse("")));
+        // Текст с сайта переводится из HTML; его заголовки опускаются ниже уровней разделов (####), иначе при
+        // сохранении главы они стали бы разделами.
+        String body = sections.findMarkdown(id).orElseGet(() -> Markdown.demoteHeadings(
+                HtmlMarkdown.convert(sections.findContent(id).orElse("")), Markdown.SECTION_LEVELS + 1));
         text.append("#".repeat(Math.min(level, MAX_HEADING_LEVEL))).append(' ').append(node.section().heading().title()).append("\n\n");
         if (!body.isBlank()) {
             text.append(body.strip()).append("\n\n");

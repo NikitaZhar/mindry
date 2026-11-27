@@ -19,6 +19,11 @@
         <h1 th:text="${heading.title()}">Раздел</h1>
         <!-- Изменить — только глава (разделы и подразделы правятся в её тексте); удалить — глава и подтема. -->
         <div class="actions" th:if="${reading.deletable()}">
+            <!-- Вопросы — только у главы: «Вопросы (N)» — N пора повторить; если повторять нечего, идут все вопросы. -->
+            <button type="button" th:if="${reading.editable() and quiz.total() > 0}" data-quiz-open
+                    th:text="${quiz.due() > 0} ? 'Вопросы (' + ${quiz.due()} + ')' : 'Вопросы'">Вопросы</button>
+            <button type="button" th:if="${reading.editable()}" class="secondary"
+                    onclick="document.getElementById('questions-dialog').showModal()">Подготовить вопросы</button>
             <button type="button" th:if="${reading.editable()}"
                     onclick="document.getElementById('edit-dialog').showModal()">Изменить</button>
             <button type="button" class="danger" onclick="document.getElementById('delete-dialog').showModal()">Удалить</button>
@@ -31,8 +36,10 @@
     <!-- Страница по роли раздела, одинаково для книг и сайта. Подтема и глава: оглавление один раз в начале —
          ссылки на страницы глав или разделов. Глава и раздел: свой текст; раздел — ещё и все подразделы подряд. -->
     <nav class="contents" th:unless="${reading.contents().isEmpty()}">
-        <a th:each="item : ${reading.contents()}" th:href="@{/sections/{id}(id=${item.id()})}"
-           th:text="${item.heading().title()}">Раздел</a>
+        <span th:each="item : ${reading.contents()}">
+            <a th:href="@{/sections/{id}(id=${item.id()})}" th:text="${item.heading().title()}">Раздел</a>
+            <span class="due" th:if="${due.containsKey(item.id())}" th:text="'повторить: ' + ${due.get(item.id())}"></span>
+        </span>
     </nav>
 
     <!-- HTML очищен при сохранении (SafeHtml, разрешённые теги jsoup), поэтому выводится без экранирования. -->
@@ -76,6 +83,37 @@
             <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>
         </div>
     </form>
+</dialog>
+
+<dialog id="questions-dialog" th:if="${reading.editable()}">
+    <h2>Подготовить вопросы</h2>
+    <p class="hint">1. Скачайте текст главы и вставьте его в чат с ассистентом. 2. Загрузите полученный файл вопросов
+        (<code>.json</code>). Повторная загрузка заменяет вопросы главы; у вопросов с тем же текстом повторение и
+        комментарий остаются.</p>
+    <p><a th:href="@{/sections/{id}/chapter.md(id=${reading.section().id()})}" download>Получить текст главы</a></p>
+    <form method="post" enctype="multipart/form-data" class="source-form"
+          th:action="@{/sections/{id}/questions(id=${reading.section().id()})}">
+        <input type="file" name="file" accept=".json,application/json" required>
+        <p class="done" th:if="${quizLoaded != null}" th:text="'Загружено вопросов: ' + ${quizLoaded}"></p>
+        <div class="error" th:if="${quizProblems != null}">
+            <p>Файл не загружен:</p>
+            <ul><li th:each="problem : ${quizProblems}" th:text="${problem}"></li></ul>
+        </div>
+        <div class="actions">
+            <button type="submit">Загрузить вопросы</button>
+            <button type="button" class="secondary" onclick="this.closest('dialog').close()">Закрыть</button>
+        </div>
+    </form>
+</dialog>
+
+<!-- Прохождение вопросов главы: вопросы приходят с сервера (JSON), ответ проверяется здесь и сразу записывается. -->
+<dialog id="quiz-dialog" class="quiz" th:if="${reading.editable() and quiz.total() > 0}"
+        th:attr="data-quiz-url=@{/sections/{id}/quiz(id=${reading.section().id()})},
+                 data-answer-url=@{/questions/},
+                 data-section-url=@{/sections/},
+                 data-quiz-title=${reading.section().heading().title()}">
+    <header><h2 th:text="${reading.section().heading().title()} + ' — Quiz'">Quiz</h2></header>
+    <div class="quiz-body"></div>
 </dialog>
 
 <dialog id="delete-dialog" th:if="${reading.deletable()}">
