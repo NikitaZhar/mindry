@@ -1,0 +1,37 @@
+# Значения по умолчанию — для локальной базы из compose.yaml; любое меняется переменной окружения.
+spring:
+  application:
+    name: mindry
+  datasource:
+    url: jdbc:postgresql://localhost:${MINDRY_DB_PORT:5435}/mindry
+    username: ${MINDRY_DB_USER:mindry}
+    password: ${MINDRY_DB_PASSWORD:mindry}
+  web:
+    resources:
+      chain:
+        strategy:
+          content:            # адрес скрипта и стилей с контрольной суммой: после правки браузер берёт новый файл
+            enabled: true
+            paths: /**
+  servlet:
+    multipart:
+      max-file-size: 300MB      # файл PDF в режиме «Скопировать фрагмент» (самая большая книга владельца — 104 МБ)
+      max-request-size: 300MB
+
+server:
+  port: ${MINDRY_PORT:8080}
+
+mindry:
+  pdf:
+    max-pages: 200           # страниц за один фрагмент: память и время чтения ограничены
+    image-dpi: 120           # разрешение вырезки рисунков и таблиц со страницы
+    junk-patterns:           # строки-мусор книг (регулярные выражения): удаляются из фрагмента
+      - '^©'                                 # авторские права на первой странице главы (Apress)
+      - 't\.me/'                             # водяной знак Telegram-канала (Pro Spring 6)
+      - 'doi\.org/'                          # ссылка на издание внизу первой страницы главы (Apress)
+      - '^Click here to view code image$'    # подпись к листингу в электронной книге (OCP Java SE 21/17)
+  mslearn:
+    catalog-url: https://learn.microsoft.com/api/catalog/
+    locale: en-us
+    connect-timeout: 10s     # подключение к learn.microsoft.com
+    request-timeout: 30s     # ответ на один запрос (страница, рисунок, каталог)

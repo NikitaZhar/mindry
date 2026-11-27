@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${source.card().title()})}"></head>
+<body th:attr="data-open-dialog=${openDialog}">
+<header th:replace="~{fragments/layout :: menu}"></header>
+
+<main th:with="card=${source.card()}">
+    <p class="crumbs"><a th:href="@{/library}">Библиотека</a> · <span th:text="${card.technology()}">Azure</span></p>
+
+    <div class="page-title">
+        <h1 th:text="${card.title()}">Название</h1>
+        <div class="actions">
+            <button type="button" onclick="document.getElementById('source-dialog').showModal()">Изменить карточку</button>
+            <button type="button" class="danger" onclick="document.getElementById('delete-dialog').showModal()">Удалить</button>
+        </div>
+    </div>
+
+    <dl class="card">
+        <dt>Вид</dt>
+        <dd th:text="${card.kind().label}">Курс</dd>
+        <dt>Технология</dt>
+        <dd th:text="${card.technology()}">Azure</dd>
+        <dt>Версия</dt>
+        <dd th:text="${card.productVersion()} ?: '—'">—</dd>
+        <dt>Адрес</dt>
+        <dd th:switch="${card.address() != null and card.address().startsWith('http')}">
+            <a th:case="true" th:href="${card.address()}" th:text="${card.address()}" target="_blank" rel="noopener">ссылка</a>
+            <span th:case="*" th:text="${card.address()} ?: '—'">—</span>
+        </dd>
+        <dt>Дата добавления</dt>
+        <dd th:text="${#temporals.format(source.addedOn(), 'dd.MM.yyyy')}">26.11.2026</dd>
+    </dl>
+
+    <section>
+        <div class="page-title">
+            <h2>Оглавление</h2>
+            <button type="button" onclick="document.getElementById('import-dialog').showModal()">Добавить раздел</button>
+        </div>
+        <p th:if="${outline.isEmpty()}" class="empty">Оглавление не загружено.</p>
+        <!-- Сначала пререквизиты источника под своим подзаголовком, затем остальные разделы (выборка SpEL .?[…]). -->
+        <th:block th:with="prerequisites=${outline.?[section().prerequisite()]}, main=${outline.?[!section().prerequisite()]}">
+            <th:block th:unless="${prerequisites.isEmpty()}">
+                <h3 class="toc-group">Prerequisites</h3>
+                <ul class="toc toc-prerequisites">
+                    <li th:each="node : ${prerequisites}">
+                        <a th:href="@{/sections/{id}(id=${node.section().id()})}" th:text="${node.section().heading().title()}">AZ-900</a>
+                    </li>
+                </ul>
+            </th:block>
+            <ul th:unless="${main.isEmpty()}" class="toc toc-main">
+                <li th:each="node : ${main}">
+                    <a th:href="@{/sections/{id}(id=${node.section().id()})}" th:text="${node.section().heading().title()}">AZ-104: Prerequisites</a>
+                </li>
+            </ul>
+        </th:block>
+    </section>
+</main>
+
+<dialog id="source-dialog">
+    <h2>Карточка источника</h2>
+    <form th:replace="~{fragments/source-form :: form(@{/sources/{id}(id=${source.id()})}, 'Обновить', false)}"></form>
+</dialog>
+
+<dialog id="import-dialog">
+    <h2>Добавить раздел</h2>
+    <form method="post" th:action="@{/sources/{id}/sections(id=${source.id()})}" th:object="${importForm}"
+          class="source-form" enctype="multipart/form-data" data-loading-dialog="loading-dialog">
+        <div class="mode-switch">
+            <label class="checkbox"><input type="radio" name="mode" value="link"
+                   th:checked="${!importForm.fragment}"> Ссылка</label>
+            <label class="checkbox"><input type="radio" name="mode" value="fragment"
+                   th:checked="${importForm.fragment}"> Скопировать фрагмент</label>
+        </div>
+
+        <div data-mode="link" th:hidden="${importForm.fragment}">
+            <label>Ссылка
+                <input type="url" th:field="*{address}" maxlength="2000" placeholder="адрес раздела на сайте">
+            </label>
+            <p class="error" th:if="${#fields.hasErrors('address')}" th:errors="*{address}"></p>
+            <p class="hint">Повторный импорт той же ссылки обновляет раздел.</p>
+        </div>
+
+        <div data-mode="fragment" th:hidden="${!importForm.fragment}">
+            <label>Файл PDF
+                <input type="file" name="file" accept="application/pdf,.pdf">
+            </label>
+            <p class="error" th:if="${#fields.hasErrors('file')}" th:errors="*{file}"></p>
+            <div class="pages">
+                <label>Страницы с <input type="number" th:field="*{fromPage}" min="1" placeholder="1"></label>
+                <label>по <input type="number" th:field="*{toPage}" min="1" placeholder="конец"></label>
+            </div>
+            <p class="error" th:if="${#fields.hasErrors('fromPage')}" th:errors="*{fromPage}"></p>
+            <p class="error" th:if="${#fields.hasErrors('toPage')}" th:errors="*{toPage}"></p>
+            <p class="hint">Страницы — как в просмотрщике PDF, не как напечатаны в книге. Текст откроется для правки
+                перед сохранением: код, заголовки, рисунки и таблицы уже размечены.</p>
+        </div>
+
+        <label class="checkbox">
+            <input type="checkbox" th:field="*{prerequisite}">
+            <span>Пререквизит для «<span th:text="${source.card().title()}">источника</span>»</span>
+        </label>
+        <div class="actions">
+            <button type="submit">Продолжить</button>
+            <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="editor-dialog" class="wide">
+    <h2>Проверьте фрагмент</h2>
+    <form method="post" th:action="@{/sources/{id}/sections(id=${source.id()})}" th:object="${importForm}"
+          class="source-form" data-loading-dialog="loading-dialog">
+        <input type="hidden" name="mode" value="text">
+        <input type="hidden" th:field="*{prerequisite}">
+        <p class="hint">Markdown, как в Obsidian. Заголовки строят оглавление: самый крупный уровень — разделы
+            источника, два следующих — их подразделы. Код — в блоках <code>```</code>; врезка — <code>&gt; [!NOTE]</code>
+            (а также <code>[!TIP]</code>, <code>[!WARNING]</code>…), цитата — <code>&gt;</code>; сноска —
+            <code>[^1]</code> и <code>[^1]: текст</code>; рисунки и таблицы — <code>![…](/assets/…)</code>:
+            удалённая ссылка удаляет и рисунок. Предпросмотр идёт за курсором.</p>
+        <div class="editor">
+            <textarea th:field="*{markdown}" spellcheck="false" data-preview="markdown-preview"
+                      th:attr="data-preview-url=@{/markdown/preview}"></textarea>
+            <article id="markdown-preview" class="unit preview"></article>
+        </div>
+        <p class="error" th:if="${#fields.hasErrors('markdown')}" th:errors="*{markdown}"></p>
+        <div class="actions">
+            <button type="submit">Добавить</button>
+            <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="loading-dialog" class="loading">
+    <h2>Идёт загрузка</h2>
+    <p>Загрузка со всеми страницами и рисунками может занять до минуты — не закрывайте страницу.</p>
+</dialog>
+
+<dialog id="delete-dialog">
+    <h2>Удалить источник?</h2>
+    <p>«<span th:text="${source.card().title()}">Название</span>» будет удалён из библиотеки вместе со всеми разделами. Восстановить его нельзя.</p>
+    <form method="post" th:action="@{/sources/{id}/delete(id=${source.id()})}" class="actions">
+        <button type="submit" class="danger">Удалить</button>
+        <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>
+    </form>
+</dialog>
+
+</body>
+</html>

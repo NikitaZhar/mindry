@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${reading.section().heading().title()})}"></head>
+<body th:attr="data-open-dialog=${openDialog}">
+<header th:replace="~{fragments/layout :: menu}"></header>
+
+<main th:with="section=${reading.section()}, heading=${reading.section().heading()},
+               ownText=${reading.html() != null and !reading.html().isEmpty()},
+               fromSite=${reading.section().heading().kind().name() != 'TEXT'}">
+    <p class="crumbs">
+        <a th:href="@{/library}">Библиотека</a> ·
+        <a th:href="@{/sources/{id}(id=${source.id()})}" th:text="${source.card().title()}">Источник</a>
+        <th:block th:each="above : ${reading.trail()}"> ·
+            <a th:href="@{/sections/{id}(id=${above.id()})}" th:text="${above.heading().title()}">Модуль</a>
+        </th:block>
+    </p>
+
+    <div class="page-title">
+        <h1 th:text="${heading.title()}">Раздел</h1>
+        <!-- Изменить — только глава (разделы и подразделы правятся в её тексте); удалить — глава и подтема. -->
+        <div class="actions" th:if="${reading.deletable()}">
+            <button type="button" th:if="${reading.editable()}"
+                    onclick="document.getElementById('edit-dialog').showModal()">Изменить</button>
+            <button type="button" class="danger" onclick="document.getElementById('delete-dialog').showModal()">Удалить</button>
+        </div>
+    </div>
+    <p class="source-link" th:if="${fromSite}">
+        <a th:href="${heading.address()}" target="_blank" rel="noopener">Открыть оригинал</a>
+    </p>
+
+    <!-- Страница по роли раздела, одинаково для книг и сайта. Подтема и глава: оглавление один раз в начале —
+         ссылки на страницы глав или разделов. Глава и раздел: свой текст; раздел — ещё и все подразделы подряд. -->
+    <nav class="contents" th:unless="${reading.contents().isEmpty()}">
+        <a th:each="item : ${reading.contents()}" th:href="@{/sections/{id}(id=${item.id()})}"
+           th:text="${item.heading().title()}">Раздел</a>
+    </nav>
+
+    <!-- HTML очищен при сохранении (SafeHtml, разрешённые теги jsoup), поэтому выводится без экранирования. -->
+    <article class="unit" th:if="${ownText or !reading.parts().isEmpty()}">
+        <th:block th:if="${ownText}" th:utext="${reading.html()}"></th:block>
+        <section th:each="part : ${reading.parts()}" th:id="'section-' + ${part.section().id()}" class="part">
+            <h2 th:if="${part.level() == 2}" th:text="${part.section().heading().title()}">Подраздел</h2>
+            <h3 th:if="${part.level() > 2}" th:text="${part.section().heading().title()}">Подраздел</h3>
+            <th:block th:utext="${part.html()}"></th:block>
+        </section>
+    </article>
+    <p class="empty" th:if="${reading.role().name() == 'SECTION' and !ownText and reading.parts().isEmpty()}">
+        У этой страницы нет текста для чтения — например, это проверка знаний, ответы на которую сайт проверяет у себя.
+    </p>
+
+    <nav class="pager" th:with="pager=${reading.pager()}"
+         th:if="${reading.pager().previous() != null or reading.pager().next() != null}">
+        <a th:if="${pager.previous()}" th:href="@{/sections/{id}(id=${pager.previous().id()})}"
+           th:text="'← ' + ${pager.previous().heading().title()}">← Предыдущий</a>
+        <span th:unless="${pager.previous()}"></span>
+        <a th:if="${pager.next()}" th:href="@{/sections/{id}(id=${pager.next().id()})}"
+           th:text="${pager.next().heading().title()} + ' →'">Следующий →</a>
+    </nav>
+</main>
+
+<dialog id="edit-dialog" class="wide" th:if="${reading.editable()}">
+    <h2>Изменить главу</h2>
+    <form method="post" th:action="@{/sections/{id}(id=${reading.section().id()})}" th:object="${editForm}" class="source-form">
+        <p class="hint">Вся глава одним текстом: первый заголовок <code>#</code> — название главы, <code>##</code> —
+            разделы (у каждого своя страница), <code>###</code> — подразделы на странице раздела; добавленный заголовок
+            создаст раздел или подраздел, удалённый — удалит его. Рисунок без ссылки в тексте удаляется. Повторный импорт
+            с сайта заменит правки.</p>
+        <div class="editor">
+            <textarea th:field="*{markdown}" spellcheck="false" data-preview="edit-preview"
+                      th:attr="data-preview-url=@{/markdown/preview}"></textarea>
+            <article id="edit-preview" class="unit preview"></article>
+        </div>
+        <p class="error" th:if="${#fields.hasErrors('markdown')}" th:errors="*{markdown}"></p>
+        <div class="actions">
+            <button type="submit">Сохранить</button>
+            <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="delete-dialog" th:if="${reading.deletable()}">
+    <h2 th:text="${reading.editable()} ? 'Удалить главу?' : 'Удалить подтему?'">Удалить главу?</h2>
+    <p>«<span th:text="${reading.section().heading().title()}">Раздел</span>» будет удалено вместе со всеми разделами
+        и рисунками. Восстановить нельзя.</p>
+    <form method="post" th:action="@{/sections/{id}/delete(id=${reading.section().id()})}" class="actions">
+        <button type="submit" class="danger">Удалить</button>
+        <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>
+    </form>
+</dialog>
+</body>
+</html>

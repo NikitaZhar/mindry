@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--
+  Оглавление: узлы одного уровня; фрагмент вызывает сам себя для вложенных разделов.
+  Только названия — ссылки на страницы разделов; раздел с вложенными — заголовком, под ним вложенные. Описание и требования с сайта хранятся, но не показываются:
+  у MS Learn они часто повторяют название или ни о чём не говорят (решение владельца 26.11).
+-->
+<ul th:fragment="nodes(nodes)" class="outline">
+    <li th:each="node : ${nodes}" th:with="section=${node.section()}, heading=${node.section().heading()}"
+        th:class="${'outline-' + #strings.toLowerCase(heading.kind())}">
+        <th:block th:if="${node.children().isEmpty()}">
+            <a th:href="@{/sections/{id}(id=${section.id()})}" th:text="${heading.title()}">Introduction</a>
+        </th:block>
+        <th:block th:unless="${node.children().isEmpty()}">
+            <div class="outline-heading">
+                <a th:href="@{/sections/{id}(id=${section.id()})}" th:text="${heading.title()}">Название</a>
+            </div>
+            <ul th:replace="~{fragments/outline :: nodes(${node.children()})}"></ul>
+        </th:block>
+    </li>
+</ul>
+</body>
+</html>

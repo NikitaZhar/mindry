@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<!-- Общие части страниц: заголовок документа и верхнее меню. -->
+<head th:fragment="head(pageTitle)">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${pageTitle} + ' · Mindry'">Mindry</title>
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+    <script th:src="@{/js/app.js}" defer></script>
+</head>
+<body>
+<header th:fragment="menu" class="menu">
+    <a class="brand" th:href="@{/library}">Mindry</a>
+    <nav>
+        <a th:href="@{/library}">Библиотека</a>
+    </nav>
+</header>
+</body>
+</html>

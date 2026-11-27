@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--
+  Форма карточки источника — одна для «Создать» и «Обновить».
+  action — куда отправить; submitLabel — надпись кнопки; creating — показывать ли поле даты
+  (при изменении дата не меняется и уходит скрытым полем, чтобы прошла проверка формы).
+-->
+<form th:fragment="form(action, submitLabel, creating)" th:action="${action}" th:object="${form}"
+      method="post" class="source-form">
+    <label>Название
+        <input type="text" th:field="*{title}" maxlength="300" required autofocus>
+    </label>
+    <p class="error" th:if="${#fields.hasErrors('title')}" th:errors="*{title}"></p>
+
+    <label>Вид
+        <select th:field="*{kind}" required>
+            <option value="">— выберите —</option>
+            <option th:each="kind : ${kinds}" th:value="${kind}" th:text="${kind.label}">Книга</option>
+        </select>
+    </label>
+    <p class="error" th:if="${#fields.hasErrors('kind')}" th:errors="*{kind}"></p>
+
+    <label>Технология
+        <input type="text" th:field="*{technology}" list="technology-options" maxlength="100" required>
+    </label>
+    <datalist id="technology-options">
+        <option th:each="technology : ${technologies}" th:value="${technology}"></option>
+    </datalist>
+    <p class="error" th:if="${#fields.hasErrors('technology')}" th:errors="*{technology}"></p>
+
+    <label>Версия
+        <input type="text" th:field="*{productVersion}" maxlength="100" placeholder="например, Java 21">
+    </label>
+    <p class="error" th:if="${#fields.hasErrors('productVersion')}" th:errors="*{productVersion}"></p>
+
+    <label>Адрес
+        <input type="text" th:field="*{address}" maxlength="2000" placeholder="ссылка или имя файла">
+    </label>
+    <p class="error" th:if="${#fields.hasErrors('address')}" th:errors="*{address}"></p>
+
+    <th:block th:if="${creating}">
+        <label>Дата добавления
+            <input type="date" th:field="*{addedOn}" required>
+        </label>
+        <p class="error" th:if="${#fields.hasErrors('addedOn')}" th:errors="*{addedOn}"></p>
+    </th:block>
+    <input th:unless="${creating}" type="hidden" th:field="*{addedOn}">
+
+    <div class="actions">
+        <button type="submit" th:text="${submitLabel}">Создать</button>
+        <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>
+    </div>
+</form>
+</body>
+</html>

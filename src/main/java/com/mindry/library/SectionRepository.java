@@ -1,0 +1,146 @@
+package com.mindry.library;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Array;
+import java.util.List;
+import java.util.Optional;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+/**
+ * Доступ к таблице {@code lib_section} явным SQL. Текст unit ({@code content}) читается только {@link #findContent},
+ * чтобы оглавление не тянуло тексты всех страниц.
+ */
+@Repository
+public class SectionRepository {
+
+    private static final String SELECT = """
+            select id, source_id, parent_id, ord, kind, title, address, summary, prerequisites, prerequisite
+            from lib_section""";
+
+    /** Пункты требований передаются одной строкой через перевод строки, база режет её в {@code text[]}. */
+    private static final String ITEM_SEPARATOR = "\n";
+
+    private final JdbcClient jdbc;
+
+    public SectionRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    /** @return все разделы источника, без текста unit */
+    public List<Section> findBySource(long sourceId) {
+        return jdbc.sql(SELECT + " where source_id = :sourceId").param("sourceId", sourceId)
+                .query(SectionRepository::mapRow).list();
+    }
+
+    public Optional<Section> findById(long id) {
+        return jdbc.sql(SELECT + " where id = :id").param("id", id).query(SectionRepository::mapRow).optional();
+    }
+
+    /** @return все разделы источника с этим адресом — один модуль может стоять в нескольких learning paths */
+    public List<Section> findByAddress(long sourceId, String address) {
+        return jdbc.sql(SELECT + " where source_id = :sourceId and address = :address order by id")
+                .param("sourceId", sourceId).param("address", address)
+                .query(SectionRepository::mapRow).list();
+    }
+
+    /** @return раздел с этим адресом у этого родителя ({@code null} — верхний уровень) или пусто */
+    public Optional<Section> findAt(long sourceId, Long parentId, String address) {
+        String parentCondition = parentId == null ? "parent_id is null" : "parent_id = :parentId";
+        JdbcClient.StatementSpec statement = jdbc.sql(
+                        SELECT + " where source_id = :sourceId and address = :address and " + parentCondition)
+                .param("sourceId", sourceId).param("address", address);
+        if (parentId != null) {
+            statement = statement.param("parentId", parentId);
+        }
+        return statement.query(SectionRepository::mapRow).optional();
+    }
+
+    /** @return текст unit или пусто, если текста нет */
+    public Optional<String> findContent(long id) {
+        return jdbc.sql("select content from lib_section where id = :id and content is not null").param("id", id)
+                .query(String.class).optional();
+    }
+
+    /** @return следующий свободный порядок среди разделов этого родителя ({@code null} — верхний уровень) */
+    public int nextOrd(long sourceId, Long parentId) {
+        String parentCondition = parentId == null ? "parent_id is null" : "parent_id = :parentId";
+        JdbcClient.StatementSpec statement = jdbc.sql(
+                        "select coalesce(max(ord) + 1, 0) from lib_section where source_id = :sourceId and " + parentCondition)
+                .param("sourceId", sourceId);
+        if (parentId != null) {
+            statement = statement.param("parentId", parentId);
+        }
+        return statement.query(Integer.class).single();
+    }
+
+    /** Удаляет раздел вместе с вложенными разделами и рисунками ({@code on delete cascade}). */
+    public void delete(long id) {
+        jdbc.sql("delete from lib_section where id = :id").param("id", id).update();
+    }
+
+    /**
+     * @param content      текст unit или {@code null}
+     * @param prerequisite раздел — пререквизит источника
+     * @return номер нового раздела
+     */
+    public long insert(SectionPosition position, SectionHeading heading, SectionNotes notes, String content,
+                       boolean prerequisite) {
+        return jdbc.sql("""
+                        insert into lib_section
+                            (source_id, parent_id, ord, kind, title, address, summary, prerequisites, content, prerequisite)
+                        values (:sourceId, :parentId, :ord, :kind, :title, :address, :summary,
+                                string_to_array(:prerequisites, E'\\n'), :content, :prerequisite)
+                        returning id""")
+                .param("sourceId", position.sourceId())
+                .param("parentId", position.parentId())
+                .param("ord", position.ord())
+                .param("kind", heading.kind().name())
+                .param("title", heading.title())
+                .param("address", heading.address())
+                .param("summary", notes.summary())
+                .param("prerequisites", notes.prerequisites().isEmpty() ? null : String.join(ITEM_SEPARATOR, notes.prerequisites()))
+                .param("content", content)
+                .param("prerequisite", prerequisite)
+                .query(Long.class).single();
+    }
+
+    /** @return исходный Markdown раздела из фрагмента или пусто (у разделов с сайта его нет) */
+    public Optional<String> findMarkdown(long id) {
+        return jdbc.sql("select markdown from lib_section where id = :id and markdown is not null").param("id", id)
+                .query(String.class).optional();
+    }
+
+    /** Меняет название, Markdown и HTML раздела из фрагмента. */
+    public void updateText(long id, String title, String markdown, String content) {
+        jdbc.sql("update lib_section set title = :title, markdown = :markdown, content = :content where id = :id")
+                .param("title", title).param("markdown", markdown).param("content", content).param("id", id).update();
+    }
+
+    /** Исходный Markdown раздела текста — для правки. */
+    public void updateMarkdown(long id, String markdown) {
+        jdbc.sql("update lib_section set markdown = :markdown where id = :id")
+                .param("markdown", markdown).param("id", id).update();
+    }
+
+    public void updateContent(long id, String content) {
+        jdbc.sql("update lib_section set content = :content where id = :id")
+                .param("content", content).param("id", id).update();
+    }
+
+    /** Столбец {@code text[]} как список; {@code null} — пустой список. */
+    private static List<String> textArray(Array array) throws SQLException {
+        return array == null ? List.of() : List.of((String[]) array.getArray());
+    }
+
+    private static Section mapRow(ResultSet row, int rowNumber) throws SQLException {
+        SectionPosition position = new SectionPosition(row.getLong("source_id"),
+                row.getObject("parent_id", Long.class), row.getInt("ord"));
+        SectionHeading heading = new SectionHeading(SectionKind.valueOf(row.getString("kind")),
+                row.getString("title"), row.getString("address"));
+        SectionNotes notes = new SectionNotes(row.getString("summary"), textArray(row.getArray("prerequisites")));
+        return new Section(row.getLong("id"), position, heading, notes, row.getBoolean("prerequisite"));
+    }
+}

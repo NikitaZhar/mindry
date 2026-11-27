@@ -1,0 +1,83 @@
+package com.mindry.text;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.Test;
+
+/** Деление текста Markdown по заголовкам и превращение в очищенный HTML. */
+class MarkdownTest {
+
+    @Test
+    void topLevelIsLargestHeadingAndOnlyThreeLevelsBecomeSections() {
+        Markdown.Split split = Markdown.split("""
+                ## Operators
+                Intro
+                ### Unary
+                #### Increment
+                ##### Small note
+                Text
+                """);
+
+        assertThat(split.leading()).isEmpty();
+        assertThat(split.parts()).extracting(Markdown.Part::title).containsExactly("Operators", "Unary", "Increment");
+        assertThat(split.parts()).extracting(Markdown.Part::depth).containsExactly(0, 1, 2);
+        assertThat(split.parts().get(2).markdown()).isEqualTo("##### Small note\nText");
+    }
+
+    @Test
+    void hashInsideCodeBlockIsNotHeading() {
+        Markdown.Split split = Markdown.split("""
+                # Shell
+                ```bash
+                # comment, not a heading
+                az login
+                ```
+                """);
+
+        assertThat(split.parts()).hasSize(1);
+        assertThat(split.parts().getFirst().markdown()).contains("# comment, not a heading");
+    }
+
+    @Test
+    void textBeforeFirstHeadingIsLeading() {
+        assertThat(Markdown.split("Copied text\n# Heading").leading()).isEqualTo("Copied text");
+    }
+
+    @Test
+    void htmlHasTablesAndCodeButNoScripts() {
+        String html = Markdown.toHtml("""
+                | Operator | Example |
+                |---|---|
+                | ++ | a++ |
+
+                <script>alert(1)</script>
+                """);
+
+        assertThat(html).contains("<table>", "<th>Operator</th>", "<td>a++</td>").doesNotContain("script", "alert");
+    }
+
+    @Test
+    void obsidianCalloutBecomesNoteBlockAndPlainQuoteStays() {
+        String html = Markdown.toHtml("""
+                > [!TIP] Remember
+                > Use `var` only for local variables.
+
+                > [!note]
+                > Classic mode only.
+
+                > Just a quote.
+                """);
+
+        assertThat(html).contains("<div class=\"callout callout-tip\">", "<p class=\"callout-title\">Remember</p>",
+                "<code>var</code>", "<div class=\"callout callout-note\">", "<p class=\"callout-title\">Note</p>",
+                "<blockquote>").doesNotContain("[!");
+    }
+
+    @Test
+    void previewMarksTopBlocksWithTheirFirstLine() {
+        String html = Markdown.previewHtml("# Title\n\nText\n\n```java\nint a;\n```\n");
+
+        assertThat(html).contains("<h1 data-line=\"0\">", "<p data-line=\"2\">", "<pre data-line=\"4\">");
+        assertThat(Markdown.toHtml("# Title")).doesNotContain("data-line");
+    }
+}

@@ -1,0 +1,19 @@
+# База данных Mindry для локальной работы. Запуск: docker compose up -d
+# Имя проекта задано явно, чтобы не пересечься с контейнером и томом прежнего пилота.
+name: mindry-app
+
+services:
+  db:
+    # PostgreSQL 17 с расширением pgvector (понадобится для поиска по смыслу на следующих этапах)
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: mindry
+      POSTGRES_USER: ${MINDRY_DB_USER:-mindry}
+      POSTGRES_PASSWORD: ${MINDRY_DB_PASSWORD:-mindry}
+    ports:
+      - "${MINDRY_DB_PORT:-5435}:5432"
+    volumes:
+      - mindry-data:/var/lib/postgresql/data
+
+volumes:
+  mindry-data:

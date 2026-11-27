@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Библиотека')}"></head>
+<body th:attr="data-open-dialog=${openDialog}">
+<header th:replace="~{fragments/layout :: menu}"></header>
+
+<main>
+    <div class="page-title">
+        <h1>Библиотека</h1>
+        <button type="button" onclick="document.getElementById('source-dialog').showModal()">Добавить</button>
+    </div>
+
+    <p th:if="${groups.isEmpty()}" class="empty">В библиотеке пока нет источников.</p>
+
+    <section th:each="group : ${groups}" class="group">
+        <h2 th:text="${group.technology()}">Azure</h2>
+        <ul>
+            <li th:each="source : ${group.sources()}">
+                <a th:href="@{/sources/{id}(id=${source.id()})}" th:text="${source.card().title()}">Название</a>
+            </li>
+        </ul>
+    </section>
+</main>
+
+<dialog id="source-dialog">
+    <h2>Новый источник</h2>
+    <form th:replace="~{fragments/source-form :: form(@{/library/sources}, 'Создать', true)}"></form>
+</dialog>
+</body>
+</html>

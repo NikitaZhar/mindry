@@ -1,0 +1,10 @@
+target/
+.DS_Store
+# Eclipse / IntelliJ
+.classpath
+.project
+.settings/
+.idea/
+*.iml
+# Исходные книги — большие файлы чужого авторства, в репозиторий не кладутся
+library-src/

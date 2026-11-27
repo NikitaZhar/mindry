@@ -1,0 +1,316 @@
+package com.mindry.library;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import com.mindry.text.HtmlMarkdown;
+import com.mindry.text.Markdown;
+
+/**
+ * Оглавление источника, страница фрагмента и импорт раздела.
+ * <p>Импорт в два хода: сначала раздел целиком загружается с сайта (без базы — это может занять десятки секунд),
+ * затем сохраняется одной транзакцией: раздел появляется целиком или не появляется вовсе.
+ * Повторный импорт адреса заменяет раздел только на том же месте (тот же родитель); другие места не трогаются —
+ * один модуль может стоять в нескольких learning paths. Unit встаёт в каждое место, где стоит его модуль.
+ */
+@Service
+public class SectionService {
+
+    private static final String ASSET_PATH = "/assets/";
+    /** Адрес раздела текста: у вставленного текста адреса на сайте нет, адрес только отличает разделы друг от друга. */
+    private static final String TEXT_ADDRESS = "text:";
+    private static final int MAX_HEADING_LEVEL = 6;
+    /** Ссылка текста на рисунок приложения: {@code /assets/12}. */
+    private static final Pattern ASSET_REFERENCE = Pattern.compile("/assets/(\\d+)");
+
+    private final SectionRepository sections;
+    private final AssetRepository assets;
+    private final SourceRepository sources;
+    private final SectionLoader loader;
+    private final TransactionTemplate transactions;
+
+    public SectionService(SectionRepository sections, AssetRepository assets, SourceRepository sources,
+                          SectionLoader loader, TransactionTemplate transactions) {
+        this.sections = sections;
+        this.assets = assets;
+        this.sources = sources;
+        this.loader = loader;
+        this.transactions = transactions;
+    }
+
+    /** @return оглавление источника; пусто, если разделов нет */
+    public List<OutlineNode> outline(long sourceId) {
+        return Outline.build(sections.findBySource(sourceId));
+    }
+
+    /**
+     * @param id номер раздела
+     * @return страница раздела по его роли: оглавление главы или подтемы, текст раздела с подразделами, соседи
+     * @throws SectionNotFoundException если раздела нет
+     */
+    public SectionReading reading(long id) {
+        Section section = sections.findById(id).orElseThrow(() -> new SectionNotFoundException(id));
+        List<Section> all = sections.findBySource(section.position().sourceId());
+        List<OutlineNode> tree = Outline.build(all);
+        Map<Long, SectionRole> roles = Outline.roles(tree);
+        SectionRole role = roles.get(id);
+        List<OutlineNode> children = Outline.childrenOf(all, id);
+        List<Section> contents = role == SectionRole.SUBTOPIC || role == SectionRole.CHAPTER
+                ? children.stream().map(OutlineNode::section).toList()
+                : List.of();
+        List<SectionReading.Part> parts = new ArrayList<>();
+        if (role == SectionRole.SECTION) {
+            appendParts(children, 2, parts);
+        }
+        return new SectionReading(section, role, sections.findContent(id).orElse(null), Outline.trail(all, section),
+                contents, List.copyOf(parts), Outline.neighbours(Outline.pages(tree, roles), id));
+    }
+
+    /**
+     * @param id номер раздела
+     * @return раздел, на странице которого он показан: сам раздел или — у подраздела — раздел над ним
+     * @throws SectionNotFoundException если раздела нет
+     */
+    public long pageOf(long id) {
+        Section section = sections.findById(id).orElseThrow(() -> new SectionNotFoundException(id));
+        List<Section> all = sections.findBySource(section.position().sourceId());
+        Map<Long, SectionRole> roles = Outline.roles(Outline.build(all));
+        Map<Long, Section> byId = new HashMap<>();
+        all.forEach(each -> byId.put(each.id(), each));
+        Section page = section;
+        while (!roles.get(page.id()).hasPage()) {
+            page = byId.get(page.position().parentId());
+        }
+        return page.id();
+    }
+
+    private void appendParts(List<OutlineNode> nodes, int level, List<SectionReading.Part> parts) {
+        for (OutlineNode node : nodes) {
+            long id = node.section().id();
+            parts.add(new SectionReading.Part(node.section(), level, sections.findContent(id).orElse("")));
+            appendParts(node.children(), Math.min(level + 1, 3), parts);
+        }
+    }
+
+    /**
+     * Весь раздел одним текстом для окна «Изменить раздел»: заголовок раздела — {@code #}, подразделы — {@code ##},
+     * {@code ###} и т. д., под каждым его текст. Текст разделов с сайта переводится из HTML ({@link HtmlMarkdown}).
+     *
+     * @throws SectionNotFoundException если раздела нет
+     */
+    public String editorMarkdown(long id) {
+        Section section = sections.findById(id).orElseThrow(() -> new SectionNotFoundException(id));
+        OutlineNode root = new OutlineNode(section, Outline.childrenOf(sections.findBySource(section.position().sourceId()), id));
+        StringBuilder text = new StringBuilder();
+        appendEditable(root, 1, text);
+        return text.toString().strip() + "\n";
+    }
+
+    private void appendEditable(OutlineNode node, int level, StringBuilder text) {
+        long id = node.section().id();
+        String body = sections.findMarkdown(id).orElseGet(() -> HtmlMarkdown.convert(sections.findContent(id).orElse("")));
+        text.append("#".repeat(Math.min(level, MAX_HEADING_LEVEL))).append(' ').append(node.section().heading().title()).append("\n\n");
+        if (!body.isBlank()) {
+            text.append(body.strip()).append("\n\n");
+        }
+        node.children().forEach(child -> appendEditable(child, level + 1, text));
+    }
+
+    /**
+     * Сохраняет раздел из окна «Изменить раздел». Первый заголовок — название раздела, текст под ним — его текст;
+     * более мелкие заголовки (два уровня) — подразделы: прежние подразделы удаляются, новые создаются по тексту
+     * (вид — раздел текста). Вид и адрес самого раздела не меняются. Рисунки поддерева переходят в те разделы,
+     * где на них ссылка; рисунки без ссылки удаляются. Всё — одной транзакцией.
+     *
+     * @throws SectionNotFoundException если раздела нет
+     * @throws ImportException          если текст не начинается с заголовка или заголовков верхнего уровня больше одного
+     */
+    public void saveSection(long id, String markdown) {
+        Section section = sections.findById(id).orElseThrow(() -> new SectionNotFoundException(id));
+        Markdown.Split split = Markdown.split(markdown == null ? "" : markdown);
+        List<Markdown.Part> parts = split.parts();
+        boolean oneRoot = !parts.isEmpty() && parts.stream().filter(part -> part.depth() == 0).count() == 1
+                && parts.getFirst().depth() == 0;
+        if (!split.leading().isEmpty() || !oneRoot) {
+            throw new ImportException("Текст раздела начинается с его заголовка «# Название», и такой заголовок один");
+        }
+        long sourceId = section.position().sourceId();
+        List<OutlineNode> children = Outline.childrenOf(sections.findBySource(sourceId), id);
+        transactions.executeWithoutResult(status -> {
+            List<Long> subtree = new ArrayList<>(List.of(id));
+            children.forEach(child -> collectIds(child, subtree));
+            assets.detach(subtree);
+            children.forEach(child -> sections.delete(child.section().id()));
+            Markdown.Part root = parts.getFirst();
+            sections.updateText(id, root.title(), root.markdown(), Markdown.toHtml(root.markdown()));
+            attachImages(sourceId, id, root.markdown());
+            saveParts(sourceId, id, parts.subList(1, parts.size()), false);
+            assets.deleteDrafts(sourceId);
+        });
+    }
+
+    private static void collectIds(OutlineNode node, List<Long> ids) {
+        ids.add(node.section().id());
+        node.children().forEach(child -> collectIds(child, ids));
+    }
+
+    /**
+     * Удаляет раздел со всеми подразделами и рисунками.
+     *
+     * @return место удалённого раздела: источник и родитель ({@code null} — раздел был верхнего уровня) — куда вернуться
+     * @throws SectionNotFoundException если раздела нет
+     */
+    public SectionPosition delete(long id) {
+        Section section = sections.findById(id).orElseThrow(() -> new SectionNotFoundException(id));
+        sections.delete(id);
+        return section.position();
+    }
+
+    /** @return сохранённый рисунок или пусто */
+    public Optional<Asset> asset(long id) {
+        return assets.findById(id);
+    }
+
+    /** @return очищенный HTML текста Markdown с номерами строк блоков — для предпросмотра в редакторе */
+    public String preview(String markdown) {
+        return Markdown.previewHtml(markdown);
+    }
+
+    /**
+     * Добавляет вставленный текст Markdown разделами источника: заголовки верхнего уровня становятся разделами
+     * верхнего уровня (последними в оглавлении), следующие два уровня — их подразделами ({@link Markdown#split}).
+     * У каждого раздела — свой текст под заголовком.
+     *
+     * @param sourceId     источник
+     * @param markdown     вставленный текст
+     * @param prerequisite разделы верхнего уровня — пререквизиты источника
+     * @throws SourceNotFoundException если источника нет
+     * @throws ImportException         если текст не начинается с заголовка
+     */
+    public void importText(long sourceId, String markdown, boolean prerequisite) {
+        sources.findById(sourceId).orElseThrow(() -> new SourceNotFoundException(sourceId));
+        Markdown.Split split = Markdown.split(markdown);
+        if (!split.leading().isEmpty() || split.parts().isEmpty()) {
+            throw new ImportException("Начните текст с заголовка — строки «# Название»: из заголовков строится оглавление");
+        }
+        transactions.executeWithoutResult(status -> {
+            saveParts(sourceId, null, split.parts(), prerequisite);
+            assets.deleteDrafts(sourceId);
+        });
+    }
+
+    /**
+     * Разделы текста по порядку; родитель раздела — последний раздел уровнем выше. Черновые рисунки фрагмента,
+     * на которые ссылается текст раздела, отдаются разделу; остальные черновые рисунки источника удаляются.
+     */
+    private void saveParts(long sourceId, Long rootId, List<Markdown.Part> parts, boolean prerequisite) {
+        Long[] lastAtDepth = new Long[Markdown.SECTION_LEVELS];
+        lastAtDepth[0] = rootId;
+        Map<Long, Integer> nextOrd = new HashMap<>();
+        for (Markdown.Part part : parts) {
+            Long parentId = null;
+            for (int depth = part.depth() - 1; depth >= 0 && parentId == null; depth--) {
+                parentId = lastAtDepth[depth];
+            }
+            int ord = parentId == null
+                    ? sections.nextOrd(sourceId, null)
+                    : nextOrd.merge(parentId, 1, Integer::sum) - 1;
+            SectionHeading heading = new SectionHeading(SectionKind.TEXT, part.title(), TEXT_ADDRESS + UUID.randomUUID());
+            long id = sections.insert(new SectionPosition(sourceId, parentId, ord), heading,
+                    new SectionNotes(null, List.of()), Markdown.toHtml(part.markdown()), prerequisite && parentId == null);
+            sections.updateMarkdown(id, part.markdown());
+            attachImages(sourceId, id, part.markdown());
+            lastAtDepth[part.depth()] = id;
+            for (int deeper = part.depth() + 1; deeper < Markdown.SECTION_LEVELS; deeper++) {
+                lastAtDepth[deeper] = null;
+            }
+        }
+    }
+
+    /**
+     * Импортирует раздел по адресу в источник.
+     *
+     * @param sourceId     источник
+     * @param address      адрес learning path, модуля или unit
+     * @param prerequisite раздел — пререквизит источника (относится к самому разделу, не к вложенным)
+     * @throws SourceNotFoundException если источника нет
+     * @throws ImportException         если адрес не подходит, сайт не ответил или для unit в источнике нет его модуля
+     */
+    public void importSection(long sourceId, String address, boolean prerequisite) {
+        sources.findById(sourceId).orElseThrow(() -> new SourceNotFoundException(sourceId));
+        ImportedSection root = loader.load(address);
+        transactions.executeWithoutResult(status -> replace(sourceId, root, prerequisite));
+    }
+
+    /** В каждом месте: прежний раздел с этим адресом удаляется, новый встаёт на его место или последним. */
+    private void replace(long sourceId, ImportedSection root, boolean prerequisite) {
+        String address = root.heading().address();
+        for (Long parentId : parentsFor(sourceId, root)) {
+            Optional<Section> existing = sections.findAt(sourceId, parentId, address);
+            SectionPosition position = existing.map(Section::position)
+                    .orElseGet(() -> new SectionPosition(sourceId, parentId, sections.nextOrd(sourceId, parentId)));
+            existing.ifPresent(previous -> sections.delete(previous.id()));
+            save(position, root, prerequisite);
+        }
+    }
+
+    /**
+     * Куда встаёт раздел: unit — в каждый модуль источника с адресом его модуля; остальное — на верхний уровень
+     * ({@code null}).
+     */
+    private List<Long> parentsFor(long sourceId, ImportedSection root) {
+        if (root.heading().kind() != SectionKind.UNIT) {
+            return Collections.singletonList(null);
+        }
+        String moduleAddress = parentAddress(root.heading().address());
+        List<Long> modules = sections.findByAddress(sourceId, moduleAddress).stream().map(Section::id).toList();
+        if (modules.isEmpty()) {
+            throw new ImportException("Сначала добавьте модуль этого unit: " + moduleAddress);
+        }
+        return modules;
+    }
+
+    private void save(SectionPosition position, ImportedSection section, boolean prerequisite) {
+        UnitContent content = section.content();
+        long id = sections.insert(position, section.heading(), section.notes(),
+                content == null ? null : content.html(), prerequisite);
+        if (content != null && !content.images().isEmpty()) {
+            Map<String, String> local = new HashMap<>();
+            for (ImportedFile image : content.images()) {
+                local.put(image.url(), ASSET_PATH + assets.insert(position.sourceId(), id, image));
+            }
+            sections.updateContent(id, ImageSources.replace(content.html(), local));
+        }
+        List<ImportedSection> children = section.children();
+        for (int ord = 0; ord < children.size(); ord++) {
+            save(new SectionPosition(position.sourceId(), id, ord), children.get(ord), false);
+        }
+    }
+
+    /** Черновые рисунки источника, на которые ссылается текст раздела, отдаются разделу. */
+    private void attachImages(long sourceId, long sectionId, String markdown) {
+        List<Long> images = assetIds(markdown);
+        if (!images.isEmpty()) {
+            assets.attach(sourceId, sectionId, images);
+        }
+    }
+
+    /** @return номера рисунков приложения, на которые ссылается текст ({@code /assets/12}) */
+    private static List<Long> assetIds(String markdown) {
+        return ASSET_REFERENCE.matcher(markdown).results().map(found -> Long.parseLong(found.group(1))).distinct().toList();
+    }
+
+    /** Адрес модуля unit — адрес unit без последней части: {@code …/modules/m/1-introduction} → {@code …/modules/m/}. */
+    static String parentAddress(String unitAddress) {
+        return unitAddress.substring(0, unitAddress.lastIndexOf('/') + 1);
+    }
+}

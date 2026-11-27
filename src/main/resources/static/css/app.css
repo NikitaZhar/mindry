@@ -1,0 +1,154 @@
+/* Оформление Mindry: спокойная типографика для чтения, без сторонних библиотек. */
+:root {
+    --text: #1f2328;
+    --muted: #656d76;
+    --line: #d0d7de;
+    --accent: #0969da;
+    --danger: #cf222e;
+    --surface: #f6f8fa;
+}
+
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    color: var(--text);
+}
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+.menu {
+    display: flex;
+    align-items: center;
+    gap: 32px;
+    padding: 12px 32px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+}
+.menu .brand { font-weight: 600; color: var(--text); }
+.menu nav { display: flex; gap: 20px; }
+
+main { max-width: 880px; margin: 0 auto; padding: 24px 32px 48px; }
+
+.page-title { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+h1 { font-size: 28px; margin: 8px 0 16px; }
+h2 { font-size: 18px; margin: 28px 0 8px; }
+
+.group ul { margin: 0; padding-left: 20px; }
+.group li { margin: 4px 0; }
+
+.crumbs { margin: 0; color: var(--muted); font-size: 14px; }
+.empty { color: var(--muted); }
+
+.card { display: grid; grid-template-columns: 180px 1fr; gap: 8px 16px; margin: 0; }
+.card dt { color: var(--muted); }
+.card dd { margin: 0; overflow-wrap: anywhere; }
+
+.actions { display: flex; gap: 8px; }
+
+button {
+    font: inherit;
+    padding: 6px 14px;
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    background: var(--accent);
+    color: #fff;
+    cursor: pointer;
+}
+button.secondary { background: #fff; color: var(--text); border-color: var(--line); }
+button.danger { background: #fff; color: var(--danger); border-color: var(--danger); }
+
+dialog {
+    width: min(520px, 92vw);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 20px 24px;
+}
+dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
+dialog h2 { margin-top: 0; }
+
+.source-form label { display: block; margin-top: 12px; font-size: 14px; color: var(--muted); }
+.source-form input, .source-form select {
+    display: block;
+    width: 100%;
+    margin-top: 4px;
+    padding: 6px 8px;
+    font: inherit;
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+}
+.source-form .actions { margin-top: 20px; }
+.error { margin: 4px 0 0; color: var(--danger); font-size: 14px; }
+
+/* Оглавление источника */
+.outline { list-style: none; padding-left: 0; margin: 4px 0 0; }
+.outline .outline { padding-left: 20px; margin-bottom: 12px; }
+.outline li { margin: 4px 0; }
+.outline-heading { font-weight: 600; margin-top: 12px; }
+.hint { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+
+/* Страница фрагмента */
+.source-link { margin: -8px 0 16px; font-size: 14px; }
+.unit { line-height: 1.6; }
+.unit img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 4px; }
+.unit pre { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 12px; overflow-x: auto; }
+.unit code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; }
+.unit :not(pre) > code { background: var(--surface); padding: 1px 4px; border-radius: 4px; }
+.unit table { border-collapse: collapse; margin: 12px 0; }
+.unit th, .unit td { border: 1px solid var(--line); padding: 6px 10px; vertical-align: top; text-align: left; }
+.unit .NOTE, .unit .TIP, .unit .IMPORTANT, .unit .WARNING, .unit .CAUTION {
+    border-left: 4px solid var(--accent); background: #f0f6ff; padding: 4px 14px; margin: 12px 0; border-radius: 4px;
+}
+.unit .WARNING, .unit .CAUTION { border-left-color: var(--danger); background: #fff5f5; }
+.unit .NOTE > p:first-child, .unit .TIP > p:first-child, .unit .IMPORTANT > p:first-child,
+.unit .WARNING > p:first-child, .unit .CAUTION > p:first-child { font-weight: 600; margin-bottom: 4px; }
+.unit .variant { border: 1px solid var(--line); border-radius: 6px; padding: 4px 14px; margin: 12px 0; }
+.unit .variant-label { font-weight: 600; color: var(--accent); margin: 8px 0 4px; }
+.pager { display: flex; justify-content: space-between; gap: 16px; margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--line); }
+
+/* Оглавление источника: строки разделов верхнего уровня */
+.toc { list-style: none; padding-left: 0; margin: 0; }
+.toc li { margin: 4px 0; }
+.toc-group { margin: 8px 0 6px; font-size: 17px; font-weight: 400; color: var(--text); }
+.toc-prerequisites { padding-left: 20px; }
+.toc-prerequisites li { margin: 1px 0; }
+.toc-main { margin-top: 20px; }
+.source-form .checkbox { display: flex; align-items: center; gap: 8px; color: var(--text); }
+.source-form .checkbox input { display: inline; width: auto; margin: 0; }
+dialog.loading::backdrop { background: rgba(0, 0, 0, 0.5); }
+
+/* Окно «Добавить раздел»: переключатель и редактор Markdown с предпросмотром */
+.mode-switch { display: flex; gap: 20px; }
+dialog.wide { width: min(1200px, 96vw); }
+.editor { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
+.editor textarea {
+    width: 100%; height: 60vh; padding: 8px; resize: vertical;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.5;
+    border: 1px solid var(--line); border-radius: 6px;
+}
+.editor .preview { height: 60vh; overflow: auto; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; }
+.pages { display: flex; gap: 12px; }
+.pages label { flex: 1; }
+
+/* Врезки Obsidian (> [!NOTE] …): вид — по классу callout-<вид> */
+.unit .callout { border-left: 4px solid var(--accent); background: #f0f6ff; padding: 4px 14px; margin: 12px 0; border-radius: 4px; }
+.unit .callout-tip, .unit .callout-success, .unit .callout-hint { border-left-color: #1a7f37; background: #effbf1; }
+.unit .callout-warning, .unit .callout-caution, .unit .callout-attention { border-left-color: #bf8700; background: #fff8e5; }
+.unit .callout-danger, .unit .callout-error, .unit .callout-bug { border-left-color: var(--danger); background: #fff5f5; }
+.unit .callout-title { font-weight: 600; margin: 6px 0 4px; }
+.unit blockquote { border-left: 4px solid var(--line); margin: 12px 0; padding: 0 14px; color: var(--muted); }
+.editor .preview { position: relative; }
+
+/* Раздел текста: переходы к подразделам в начале страницы и подразделы подряд. */
+.contents { display: flex; flex-direction: column; gap: 2px; margin: 0 0 24px; padding: 10px 14px;
+    border-left: 3px solid var(--line); }
+.contents a { text-decoration: none; }
+.contents a:hover { text-decoration: underline; }
+.unit .part { scroll-margin-top: 16px; }
+.unit .part > h2 { margin-top: 32px; }
+.unit .part > h3 { margin-top: 24px; }
