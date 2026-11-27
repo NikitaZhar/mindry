@@ -97,4 +97,31 @@ class MarkdownTest {
         assertThat(split.parts()).extracting(Markdown.Part::title).containsExactly("Page", "Part");
         assertThat(split.parts().get(1).markdown()).isEqualTo("B.\n### Detail\nC.");
     }
+
+    @Test
+    void sectionTitleIsPlainText() {
+        assertThat(Markdown.split("# The `ResourceLoader` Interface\nText.").parts().getFirst().title())
+                .isEqualTo("The ResourceLoader Interface");
+        assertThat(Markdown.plainTitle("Using **bold** and *italic* with [a link](https://x.io) and SCOPE_SESSION \\*"))
+                .isEqualTo("Using bold and italic with a link and SCOPE_SESSION *");
+    }
+
+    @Test
+    void pageAddressUnderHeadingBecomesOriginOfPart() {
+        Markdown.Split split = Markdown.split("""
+                # The IoC Container
+                <!-- source: https://docs.spring.io/core/beans.html -->
+
+                Intro.
+                ## Dependencies
+                <!-- source: https://docs.spring.io/core/beans/dependencies.html -->
+                ## Bean Scopes
+                Text.
+                """);
+
+        assertThat(split.parts()).extracting(Markdown.Part::origin).containsExactly(
+                "https://docs.spring.io/core/beans.html", "https://docs.spring.io/core/beans/dependencies.html", null);
+        assertThat(split.parts()).extracting(Markdown.Part::markdown).containsExactly("Intro.", "", "Text.");
+        assertThat(Markdown.toHtml("<!-- source: https://x.io -->\n\nText.")).isEqualTo("<p>Text.</p>");
+    }
 }

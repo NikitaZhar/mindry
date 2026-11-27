@@ -163,6 +163,11 @@ public class SectionService {
         String body = sections.findMarkdown(id).orElseGet(() -> Markdown.demoteHeadings(
                 HtmlMarkdown.convert(sections.findContent(id).orElse("")), Markdown.SECTION_LEVELS + 1));
         text.append("#".repeat(Math.min(level, MAX_HEADING_LEVEL))).append(' ').append(node.section().heading().title()).append("\n\n");
+        // Адрес страницы подраздела — пометкой под заголовком: при сохранении главы подраздел пересоздаётся с ним.
+        String address = node.section().heading().address();
+        if (level > 1 && address != null && address.startsWith("http")) {
+            text.append(Markdown.originMark(address)).append("\n\n");
+        }
         if (!body.isBlank()) {
             text.append(body.strip()).append("\n\n");
         }
@@ -261,7 +266,7 @@ public class SectionService {
             throw new ImportException("Начните текст с заголовка — строки «# Название»: из заголовков строится оглавление");
         }
         List<Markdown.Part> parts = parentId == null ? split.parts() : split.parts().stream()
-                .map(part -> new Markdown.Part(part.title(), part.depth() + 1, part.markdown())).toList();
+                .map(part -> new Markdown.Part(part.title(), part.depth() + 1, part.markdown(), part.origin())).toList();
         transactions.executeWithoutResult(status -> {
             saveParts(sourceId, parentId, parts, prerequisite && parentId == null);
             assets.deleteDrafts(sourceId);
@@ -274,13 +279,14 @@ public class SectionService {
      *
      * @param parentId     подтема этого источника или {@code null} — верхний уровень
      * @param title        название
+     * @param origin       адрес страницы вводного текста («Открыть оригинал») или {@code null}
      * @param html         очищенный HTML вводного текста или {@code null}; черновые рисунки источника, на которые он
      *                     ссылается ({@code /assets/N}), отдаются подтеме, остальные удаляются
      * @param prerequisite подтема верхнего уровня — пререквизит источника
      * @return номер подтемы
      * @throws ImportException если название пусто или родитель — не подтема источника
      */
-    public long addSubtopic(long sourceId, Long parentId, String title, String html, boolean prerequisite) {
+    public long addSubtopic(long sourceId, Long parentId, String title, String origin, String html, boolean prerequisite) {
         sources.findById(sourceId).orElseThrow(() -> new SourceNotFoundException(sourceId));
         if (title == null || title.isBlank()) {
             throw new ImportException("Введите название подтемы");
@@ -289,7 +295,8 @@ public class SectionService {
             throw new ImportException("Подтема добавляется в источник или в другую подтему");
         }
         return transactions.execute(status -> {
-            SectionHeading heading = new SectionHeading(SectionKind.PART, title.strip(), PART_ADDRESS + UUID.randomUUID());
+            String address = origin != null && origin.startsWith("http") ? origin.strip() : PART_ADDRESS + UUID.randomUUID();
+            SectionHeading heading = new SectionHeading(SectionKind.PART, title.strip(), address);
             long id = sections.insert(new SectionPosition(sourceId, parentId, sections.nextOrd(sourceId, parentId)),
                     heading, new SectionNotes(null, List.of()), html == null || html.isBlank() ? null : html,
                     prerequisite && parentId == null);
@@ -330,7 +337,9 @@ public class SectionService {
             int ord = parentId == null
                     ? sections.nextOrd(sourceId, null)
                     : nextOrd.compute(parentId, (key, last) -> last == null ? sections.nextOrd(sourceId, parent) : last + 1);
-            SectionHeading heading = new SectionHeading(SectionKind.TEXT, part.title(), TEXT_ADDRESS + UUID.randomUUID());
+            // Адрес — страница, из которой текст («Открыть оригинал»), иначе служебный.
+            String address = part.origin() != null ? part.origin() : TEXT_ADDRESS + UUID.randomUUID();
+            SectionHeading heading = new SectionHeading(SectionKind.TEXT, part.title(), address);
             long id = sections.insert(new SectionPosition(sourceId, parentId, ord), heading,
                     new SectionNotes(null, List.of()), Markdown.toHtml(part.markdown()), prerequisite && parentId == null);
             sections.updateMarkdown(id, part.markdown());

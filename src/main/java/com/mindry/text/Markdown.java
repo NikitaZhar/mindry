@@ -49,9 +49,38 @@ public final class Markdown {
      *
      * @param title    текст заголовка
      * @param depth    0 — раздел верхнего уровня, 1 — его подраздел, 2 — подраздел подраздела
-     * @param markdown текст под заголовком до следующего заголовка-раздела (без самого заголовка)
+     * @param markdown текст под заголовком до следующего заголовка-раздела (без самого заголовка и пометки адреса)
+     * @param origin   адрес страницы, из которой текст ({@link #ORIGIN_MARK}), или {@code null}
      */
-    public record Part(String title, int depth, String markdown) {
+    public record Part(String title, int depth, String markdown, String origin) {
+
+        /** Часть без адреса страницы — текст из PDF или набранный вручную. */
+        public Part(String title, int depth, String markdown) {
+            this(title, depth, markdown, null);
+        }
+    }
+
+    /**
+     * Строка-пометка адреса страницы сразу под заголовком: {@code <!-- source: https://… -->}. Её ставит импорт
+     * веб-страницы и окно правки главы; в предпросмотре и на странице её не видно (комментарии HTML удаляются).
+     */
+    public static final String ORIGIN_MARK = "<!-- source: %s -->";
+    private static final Pattern ORIGIN = Pattern.compile("^<!--\\s*source:\\s*(https?://\\S+?)\\s*-->\\s*$");
+
+    /** @return строка-пометка адреса страницы для текста под заголовком */
+    public static String originMark(String url) {
+        return ORIGIN_MARK.formatted(url);
+    }
+
+    /** Часть по заголовку: адрес страницы — из пометки в первой строке текста; сама пометка в текст не входит. */
+    private static Part part(String title, int depth, String body) {
+        String text = body.strip();
+        int end = text.indexOf('\n');
+        Matcher origin = ORIGIN.matcher(end < 0 ? text : text.substring(0, end));
+        if (origin.matches()) {
+            return new Part(title, depth, end < 0 ? "" : text.substring(end + 1).strip(), origin.group(1));
+        }
+        return new Part(title, depth, text);
     }
 
     /**
@@ -86,9 +115,9 @@ public final class Markdown {
             Matcher heading = inCode ? null : HEADING.matcher(line);
             if (heading != null && heading.matches() && heading.group(1).length() - top < levels) {
                 if (title != null) {
-                    parts.add(new Part(title, depth, body.toString().strip()));
+                    parts.add(part(title, depth, body.toString()));
                 }
-                title = heading.group(2);
+                title = plainTitle(heading.group(2));
                 depth = heading.group(1).length() - top;
                 body = new StringBuilder();
             } else {
@@ -96,7 +125,7 @@ public final class Markdown {
             }
         }
         if (title != null) {
-            parts.add(new Part(title, depth, body.toString().strip()));
+            parts.add(part(title, depth, body.toString()));
         }
         return new Split(leading.toString().strip(), parts);
     }
@@ -136,6 +165,25 @@ public final class Markdown {
     }
 
     /** Самый крупный уровень заголовка вне блоков кода; нет заголовков — 1. */
+    private static final Pattern LINK = Pattern.compile("!?\\[([^\\]]*)\\]\\([^)]*\\)");
+    /** Жирный и курсив звёздочками; подчёркивания не трогаются — они бывают в именах ({@code SCOPE_SESSION}). */
+    private static final Pattern EMPHASIS = Pattern.compile("(\\*\\*|\\*)(\\S(?:.*?\\S)?)\\1");
+    private static final Pattern ESCAPE = Pattern.compile("\\\\([\\\\`*_{}\\[\\]()#+\\-.!<>|])");
+
+    /**
+     * @return название раздела из заголовка без разметки: код, жирный и курсив, ссылки — текстом
+     *         («The `ResourceLoader` Interface» → «The ResourceLoader Interface»); название показывается простым текстом
+     */
+    static String plainTitle(String heading) {
+        String title = LINK.matcher(heading).replaceAll("$1").replace("`", "");
+        String previous;
+        do {
+            previous = title;
+            title = EMPHASIS.matcher(title).replaceAll("$2");
+        } while (!title.equals(previous));
+        return ESCAPE.matcher(title).replaceAll("$1").strip();
+    }
+
     /**
      * Опускает заголовки текста так, чтобы самый крупный стал уровня {@code minLevel} (не глубже 6), сохраняя их
      * соотношение; строки внутри блоков кода не меняются. Нужен для текста unit с сайта в общем тексте главы:

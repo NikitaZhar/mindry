@@ -6,7 +6,7 @@
 
 <main th:with="section=${reading.section()}, heading=${reading.section().heading()},
                ownText=${reading.html() != null and !reading.html().isEmpty()},
-               fromSite=${reading.section().heading().kind().name() != 'TEXT'}">
+               fromSite=${#strings.startsWith(reading.section().heading().address(), 'http')}">
     <p class="crumbs">
         <a th:href="@{/library}">Библиотека</a> ·
         <a th:href="@{/sources/{id}(id=${source.id()})}" th:text="${source.card().title()}">Источник</a>

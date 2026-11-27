@@ -210,12 +210,15 @@ class SectionServiceTest {
         when(sections.nextOrd(SOURCE, 1L)).thenReturn(8);
         when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(20L, 21L);
 
-        service.importText(SOURCE, 1L, "# Cloud page\nText.\n## Detail\nMore.\n### Deep\nDeepest.", true);
+        service.importText(SOURCE, 1L, "# Cloud page\n<!-- source: https://docs.spring.io/a.html -->\nText.\n## Detail\nMore.\n### Deep\nDeepest.", true);
 
         org.mockito.ArgumentCaptor<SectionPosition> position = org.mockito.ArgumentCaptor.forClass(SectionPosition.class);
         verify(sections, org.mockito.Mockito.times(2)).insert(position.capture(), any(), any(), any(), eq(false));
         assertThat(position.getAllValues()).containsExactly(
                 new SectionPosition(SOURCE, 1L, 8), new SectionPosition(SOURCE, 20L, 0));
+        verify(sections).insert(eq(new SectionPosition(SOURCE, 1L, 8)),
+                eq(new SectionHeading(SectionKind.TEXT, "Cloud page", "https://docs.spring.io/a.html")), any(), any(), eq(false));
+        verify(sections).updateMarkdown(20L, "Text.");
         verify(sections).updateMarkdown(21L, "More.\n### Deep\nDeepest.");
     }
 
@@ -239,7 +242,8 @@ class SectionServiceTest {
         when(sections.nextOrd(SOURCE, null)).thenReturn(3);
         when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(40L);
 
-        long id = service.addSubtopic(SOURCE, null, " Core Technologies ", "<p>Intro</p><img src=\"/assets/7\">", true);
+        long id = service.addSubtopic(SOURCE, null, " Core Technologies ", "https://docs.spring.io/core.html",
+                "<p>Intro</p><img src=\"/assets/7\">", true);
 
         assertThat(id).isEqualTo(40L);
         org.mockito.ArgumentCaptor<SectionHeading> heading = org.mockito.ArgumentCaptor.forClass(SectionHeading.class);
@@ -247,13 +251,14 @@ class SectionServiceTest {
                 eq("<p>Intro</p><img src=\"/assets/7\">"), eq(true));
         assertThat(heading.getValue().kind()).isEqualTo(SectionKind.PART);
         assertThat(heading.getValue().title()).isEqualTo("Core Technologies");
+        assertThat(heading.getValue().address()).isEqualTo("https://docs.spring.io/core.html");
         verify(assets).attach(SOURCE, 40L, List.of(7L));
         verify(assets).deleteDrafts(SOURCE);
 
         Section chapter = text(5, null, 0, "Chapter");
         when(sections.findById(5)).thenReturn(Optional.of(chapter));
         when(sections.findBySource(SOURCE)).thenReturn(List.of(chapter));
-        assertThatThrownBy(() -> service.addSubtopic(SOURCE, 5L, "Inside chapter", null, false))
+        assertThatThrownBy(() -> service.addSubtopic(SOURCE, 5L, "Inside chapter", null, null, false))
                 .isInstanceOf(ImportException.class);
     }
 
@@ -296,7 +301,8 @@ class SectionServiceTest {
         when(sections.findBySource(SOURCE)).thenReturn(List.of(module, unit));
         when(sections.findContent(91)).thenReturn(Optional.of("<p>Use <code>az</code>.</p>"));
 
-        assertThat(service.editorMarkdown(90)).isEqualTo("# Cloud Shell\n\n## Introduction\n\nUse `az`.\n");
+        assertThat(service.editorMarkdown(90))
+                .isEqualTo("# Cloud Shell\n\n## Introduction\n\n<!-- source: " + UNIT + " -->\n\nUse `az`.\n");
     }
 
     @Test

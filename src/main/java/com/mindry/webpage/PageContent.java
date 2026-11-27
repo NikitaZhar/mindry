@@ -33,8 +33,9 @@ public final class PageContent {
     /**
      * @param title название страницы: первый заголовок {@code h1} текста или {@code <title>}
      * @param html  очищенный HTML основного текста ({@link SafeHtml}) с полными адресами ссылок и рисунков
+     * @param url   адрес страницы — окончательный, после перенаправлений
      */
-    public record Page(String title, String html) {
+    public record Page(String title, String html, String url) {
     }
 
     /** @param page страница, разобранная jsoup с её адресом ({@code Jsoup.parse(html, url)}) */
@@ -42,7 +43,7 @@ public final class PageContent {
         String title = page.title().strip();
         if (page.selectFirst("#module-unit-content") != null) {
             Element heading = page.selectFirst("h1");
-            return new Page(heading == null ? title : heading.text().strip(), MsLearnPages.unitHtml(page));
+            return new Page(heading == null ? title : heading.text().strip(), MsLearnPages.unitHtml(page), page.location());
         }
         Element content = main(page);
         // Название — до чистки: заголовок h1 часто стоит в <header> статьи, который чистка удаляет.
@@ -53,9 +54,12 @@ public final class PageContent {
         }
         content.select(CHROME).remove();
         admonitions(content);
+        tabs(content);
+        calloutLists(content);
         content.select("a[href]").forEach(link -> link.attr("href", link.absUrl("href")));
         content.select("img[src]").forEach(image -> image.attr("src", image.absUrl("src")));
-        return new Page(title.isEmpty() ? page.location() : title, SafeHtml.clean(content.html(), page.location()));
+        return new Page(title.isEmpty() ? page.location() : title, SafeHtml.clean(content.html(), page.location()),
+                page.location());
     }
 
     private static Element main(Document page) {
@@ -66,6 +70,46 @@ public final class PageContent {
             }
         }
         return page.body() == null ? new Element("div") : page.body().clone();
+    }
+
+    /**
+     * Вкладки с вариантами кода (Java / Kotlin у документации Spring): список названий вкладок и панели по порядку →
+     * каждая панель с подписью «название» перед ней ({@code p.variant-label} → жирная строка), как варианты CLI /
+     * PowerShell у MS Learn. Список названий удаляется.
+     */
+    private static void tabs(Element content) {
+        for (Element block : content.select("div.tabs")) {
+            List<Element> panels = block.select(".tabpanel, [role=tabpanel]");
+            Element tabList = block.selectFirst(".tablist, [role=tablist]");
+            List<String> labels = tabList == null ? List.of() : tabList.select("li, [role=tab]").eachText();
+            if (panels.isEmpty() || labels.size() < panels.size()) {
+                continue;
+            }
+            Element variants = new Element("div");
+            for (int index = 0; index < panels.size(); index++) {
+                variants.appendElement("p").addClass("variant-label").text(labels.get(index));
+                variants.appendChildren(panels.get(index).childNodesCopy());
+            }
+            block.replaceWith(variants);
+        }
+    }
+
+    /**
+     * Пояснения к коду (Asciidoctor {@code div.colist}: таблица «номер — текст» под листингом) → нумерованный список.
+     */
+    private static void calloutLists(Element content) {
+        for (Element block : content.select("div.colist")) {
+            Element list = new Element("ol");
+            for (Element row : block.select("tr")) {
+                List<Element> cells = row.select("td");
+                if (!cells.isEmpty()) {
+                    list.appendElement("li").html(cells.get(cells.size() - 1).html());
+                }
+            }
+            if (list.childrenSize() > 0) {
+                block.replaceWith(list);
+            }
+        }
     }
 
     /** {@code div.admonitionblock.note} с таблицей «значок — текст» → {@code div.NOTE} с текстом. */

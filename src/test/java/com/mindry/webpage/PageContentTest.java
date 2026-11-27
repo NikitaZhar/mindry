@@ -48,4 +48,34 @@ class PageContentTest {
         assertThat(page.title()).isEqualTo("Guide");
         assertThat(page.html()).isEqualTo("<p>Text.</p>");
     }
+
+    @Test
+    void codeTabsGetLabelsAndCalloutTableBecomesList() {
+        String html = """
+                <html><body><article>
+                <p>Load the context.</p>
+                <div id="_tabs_1" class="openblock tabs is-sync is-loading"><div class="content">
+                  <div class="ulist tablist"><ul>
+                    <li id="_tabs_1_java" class="tab"><p>Java</p></li>
+                    <li id="_tabs_1_kotlin" class="tab"><p>Kotlin</p></li></ul></div>
+                  <div class="tabpanel" aria-labelledby="_tabs_1_java"><div class="listingblock"><div class="content">
+                    <pre class="highlightjs highlight"><code class="language-java hljs">var context = load();</code></pre></div></div></div>
+                  <div class="tabpanel" aria-labelledby="_tabs_1_kotlin"><div class="listingblock"><div class="content">
+                    <pre class="highlightjs highlight"><code class="language-kotlin hljs">val context = load()</code></pre></div></div></div>
+                </div></div>
+                <div class="colist arabic"><table><tbody>
+                  <tr><td><i class="conum" data-value="1"></i><b>1</b></td><td>The <code>id</code> attribute names the bean.</td></tr>
+                  <tr><td><i class="conum" data-value="2"></i><b>2</b></td><td>The <code>class</code> attribute is its type.</td></tr>
+                </tbody></table></div>
+                </article></body></html>""";
+
+        String markdown = HtmlMarkdown.convert(PageContent.extract(Jsoup.parse(html, URL)).html());
+
+        assertThat(markdown).contains("**Java**").contains("```java\nvar context = load();\n```")
+                .contains("**Kotlin**").contains("```kotlin\nval context = load()\n```")
+                .contains("1. The `id` attribute names the bean.").contains("2. The `class` attribute is its type.")
+                .doesNotContain("- Java").doesNotContain("|");
+        assertThat(markdown.indexOf("**Java**")).isLessThan(markdown.indexOf("```java"));
+        assertThat(markdown.indexOf("**Kotlin**")).isLessThan(markdown.indexOf("```kotlin"));
+    }
 }

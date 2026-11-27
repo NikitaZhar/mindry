@@ -138,14 +138,16 @@ public class SourceController {
     private long addSubtopic(long sourceId, ImportForm form) {
         String title = form.getTitle();
         String html = null;
+        String origin = null;
         if (form.getAddress() != null && !form.getAddress().isBlank()) {
             PageContent.Page page = pages.intro(sourceId, form.getAddress());
             html = page.html();
+            origin = page.url();
             if (title == null || title.isBlank()) {
                 title = page.title();
             }
         }
-        return sections.addSubtopic(sourceId, form.getParentId(), title, html, form.isPrerequisite());
+        return sections.addSubtopic(sourceId, form.getParentId(), title, origin, html, form.isPrerequisite());
     }
 
     /** Поле, обязательное в режиме формы, заполнено. */

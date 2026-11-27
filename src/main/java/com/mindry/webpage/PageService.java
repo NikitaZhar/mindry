@@ -45,7 +45,8 @@ public class PageService {
      * @param sourceId источник
      * @param address  адрес страницы
      * @param subpages со вложенными страницами по меню сайта
-     * @return текст: заголовок {@code #} — название страницы. Одна страница: её заголовки — от {@code ##}.
+     * @return текст: заголовок {@code #} — название страницы; под заголовками страниц — пометка их адреса
+     *         ({@link Markdown#ORIGIN_MARK}). Одна страница: её заголовки — от {@code ##}.
      *         Со вложенными: страницы первого уровня меню — {@code ##}, второго — {@code ###}, глубже — {@code ####}
      *         и мельче; заголовки внутри страниц — ниже заголовка своей страницы и не крупнее {@code ####}, чтобы не
      *         стать разделами. Рисунки — {@code /assets/N}
@@ -56,7 +57,8 @@ public class PageService {
         sources.findById(sourceId).orElseThrow(() -> new SourceNotFoundException(sourceId));
         Document document = fetch(address);
         PageContent.Page page = PageContent.extract(document);
-        StringBuilder text = new StringBuilder("# ").append(page.title()).append("\n\n");
+        StringBuilder text = new StringBuilder("# ").append(page.title()).append("\n\n")
+                .append(Markdown.originMark(page.url())).append("\n\n");
         String body = body(sourceId, page, subpages ? Markdown.SECTION_LEVELS + 1 : 2);
         if (body.isEmpty() && !subpages) {
             throw new ImportException("На странице не найден текст — возможно, сайт собирает её скриптом в браузере");
@@ -81,7 +83,7 @@ public class PageService {
     public PageContent.Page intro(long sourceId, String address) {
         sources.findById(sourceId).orElseThrow(() -> new SourceNotFoundException(sourceId));
         PageContent.Page page = PageContent.extract(fetch(address));
-        return new PageContent.Page(page.title(), localImages(sourceId, page.html()));
+        return new PageContent.Page(page.title(), localImages(sourceId, page.html()), page.url());
     }
 
     private void appendPages(long sourceId, List<PageNav.Item> items, int level, int[] loaded, StringBuilder text) {
@@ -92,6 +94,9 @@ public class PageService {
             }
             loaded[0]++;
             text.append("#".repeat(Math.min(level, 6))).append(' ').append(item.title()).append("\n\n");
+            if (level <= Markdown.SECTION_LEVELS) {
+                text.append(Markdown.originMark(item.url())).append("\n\n");   // у разделов и подразделов — их страница
+            }
             try {
                 PageContent.Page page = PageContent.extract(fetch(item.url()));
                 String body = body(sourceId, page, Math.max(level + 1, Markdown.SECTION_LEVELS + 1));
