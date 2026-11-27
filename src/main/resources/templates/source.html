@@ -63,57 +63,17 @@
     <form th:replace="~{fragments/source-form :: form(@{/sources/{id}(id=${source.id()})}, 'Обновить', false)}"></form>
 </dialog>
 
-<dialog id="import-dialog">
-    <h2>Добавить раздел</h2>
-    <form method="post" th:action="@{/sources/{id}/sections(id=${source.id()})}" th:object="${importForm}"
-          class="source-form" enctype="multipart/form-data" data-loading-dialog="loading-dialog">
-        <div class="mode-switch">
-            <label class="checkbox"><input type="radio" name="mode" value="link"
-                   th:checked="${!importForm.fragment}"> Ссылка</label>
-            <label class="checkbox"><input type="radio" name="mode" value="fragment"
-                   th:checked="${importForm.fragment}"> Скопировать фрагмент</label>
-        </div>
-
-        <div data-mode="link" th:hidden="${importForm.fragment}">
-            <label>Ссылка
-                <input type="url" th:field="*{address}" maxlength="2000" placeholder="адрес раздела на сайте">
-            </label>
-            <p class="error" th:if="${#fields.hasErrors('address')}" th:errors="*{address}"></p>
-            <p class="hint">Повторный импорт той же ссылки обновляет раздел.</p>
-        </div>
-
-        <div data-mode="fragment" th:hidden="${!importForm.fragment}">
-            <label>Файл PDF
-                <input type="file" name="file" accept="application/pdf,.pdf">
-            </label>
-            <p class="error" th:if="${#fields.hasErrors('file')}" th:errors="*{file}"></p>
-            <div class="pages">
-                <label>Страницы с <input type="number" th:field="*{fromPage}" min="1" placeholder="1"></label>
-                <label>по <input type="number" th:field="*{toPage}" min="1" placeholder="конец"></label>
-            </div>
-            <p class="error" th:if="${#fields.hasErrors('fromPage')}" th:errors="*{fromPage}"></p>
-            <p class="error" th:if="${#fields.hasErrors('toPage')}" th:errors="*{toPage}"></p>
-            <p class="hint">Страницы — как в просмотрщике PDF, не как напечатаны в книге. Текст откроется для правки
-                перед сохранением: код, заголовки, рисунки и таблицы уже размечены.</p>
-        </div>
-
-        <label class="checkbox">
-            <input type="checkbox" th:field="*{prerequisite}">
-            <span>Пререквизит для «<span th:text="${source.card().title()}">источника</span>»</span>
-        </label>
-        <div class="actions">
-            <button type="submit">Продолжить</button>
-            <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>
-        </div>
-    </form>
-</dialog>
+<dialog th:replace="~{fragments/add-dialog :: dialog(${source.id()}, ${parentTitle}, ${parentRole})}"></dialog>
 
 <dialog id="editor-dialog" class="wide">
-    <h2>Проверьте фрагмент</h2>
+    <h2>Проверьте текст</h2>
     <form method="post" th:action="@{/sources/{id}/sections(id=${source.id()})}" th:object="${importForm}"
           class="source-form" data-loading-dialog="loading-dialog">
         <input type="hidden" name="mode" value="text">
         <input type="hidden" th:field="*{prerequisite}">
+        <input type="hidden" th:field="*{parentId}">
+        <p class="hint" th:if="${parentTitle != null}">В «<span th:text="${parentTitle}">Глава</span>»:
+            <span th:text="${parentRole == 'CHAPTER'} ? 'самый крупный заголовок текста — её разделы, следующий уровень — их подразделы.' : 'самый крупный заголовок текста — её главы, два следующих уровня — их разделы и подразделы.'"></span></p>
         <p class="hint">Markdown, как в Obsidian. Заголовки строят оглавление: самый крупный уровень — разделы
             источника, два следующих — их подразделы. Код — в блоках <code>```</code>; врезка — <code>&gt; [!NOTE]</code>
             (а также <code>[!TIP]</code>, <code>[!WARNING]</code>…), цитата — <code>&gt;</code>; сноска —

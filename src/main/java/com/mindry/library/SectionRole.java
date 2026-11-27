@@ -5,7 +5,7 @@ package com.mindry.library;
  * раздела и роли родителя ({@link Outline#roles}), в базе не хранится.
  */
 public enum SectionRole {
-    /** Подтема (learning path): страница — список её глав. */
+    /** Подтема (часть книги или документации, learning path): вводный текст и список её глав и подтем. */
     SUBTOPIC,
     /** Глава (модуль, верхний заголовок текста): свой текст и оглавление — ссылки на страницы её разделов. */
     CHAPTER,
@@ -22,12 +22,12 @@ public enum SectionRole {
     /**
      * @param kind   вид раздела
      * @param parent роль родителя; {@code null} — раздел верхнего уровня источника
-     * @return роль раздела: learning path — подтема, модуль — глава; unit и раздел текста — глава в теме или подтеме,
-     *         раздел в главе, подраздел глубже
+     * @return роль раздела: подтема и learning path — подтема (в теме или в другой подтеме), модуль — глава; unit
+     *         и раздел текста — глава в теме или подтеме, раздел в главе, подраздел глубже
      */
     static SectionRole of(SectionKind kind, SectionRole parent) {
         return switch (kind) {
-            case LEARNING_PATH -> SUBTOPIC;
+            case LEARNING_PATH, PART -> SUBTOPIC;
             case MODULE -> CHAPTER;
             case UNIT, TEXT -> parent == null || parent == SUBTOPIC ? CHAPTER
                     : parent == CHAPTER ? SECTION : SUBSECTION;

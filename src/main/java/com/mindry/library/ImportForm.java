@@ -6,13 +6,17 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 
 /**
- * Формы добавления раздела. Окно «Добавить раздел»: ссылка на раздел сайта ({@link #LINK_MODE}) или фрагмент файла
- * PDF — файл и страницы ({@link #FRAGMENT_MODE}). Фрагмент открывается в окне правки текста ({@link #TEXT_MODE}),
- * оттуда текст сохраняется. Обязательность полей зависит от режима — её проверяет контроллер.
+ * Формы добавления раздела. Окно «Добавить раздел»: подтема — название и, если нужно, вводный текст страницы
+ * ({@link #SUBTOPIC_MODE}), ссылка на раздел MS Learn ({@link #LINK_MODE}), веб-страница любого сайта, одна или со
+ * вложенными по меню ({@link #PAGE_MODE}), или фрагмент файла PDF — файл и страницы ({@link #FRAGMENT_MODE}). Страница и
+ * фрагмент открываются в окне правки текста ({@link #TEXT_MODE}), оттуда текст сохраняется — в источник или, если
+ * задана {@link #getParentId() глава}, в неё. Обязательность полей зависит от режима — её проверяет контроллер.
  */
 public class ImportForm {
 
     public static final String LINK_MODE = "link";
+    public static final String PAGE_MODE = "page";
+    public static final String SUBTOPIC_MODE = "subtopic";
     public static final String FRAGMENT_MODE = "fragment";
     public static final String TEXT_MODE = "text";
 
@@ -33,6 +37,48 @@ public class ImportForm {
 
     /** Разделы — пререквизиты источника: в оглавлении первыми. */
     private boolean prerequisite;
+
+    /** Подтема или глава, в которую добавляется текст или подтема, или {@code null} — верхний уровень источника. */
+    private Long parentId;
+
+    /** Режим «Подтема»: название; пусто — название страницы по адресу. */
+    @Size(max = 300, message = "Не длиннее 300 знаков")
+    private String title;
+
+    /** Режим «Веб-страница»: со вложенными страницами по меню сайта. */
+    private boolean subpages;
+
+    public boolean isSubtopic() {
+        return SUBTOPIC_MODE.equals(mode);
+    }
+
+    public String getTitle() {
+        return title;
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
+    }
+
+    public boolean isSubpages() {
+        return subpages;
+    }
+
+    public void setSubpages(boolean subpages) {
+        this.subpages = subpages;
+    }
+
+    public boolean isPage() {
+        return PAGE_MODE.equals(mode);
+    }
+
+    public Long getParentId() {
+        return parentId;
+    }
+
+    public void setParentId(Long parentId) {
+        this.parentId = parentId;
+    }
 
     public boolean isFragment() {
         return FRAGMENT_MODE.equals(mode);

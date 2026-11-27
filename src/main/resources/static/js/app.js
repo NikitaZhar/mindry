@@ -21,13 +21,15 @@ document.addEventListener('submit', event => {
     loading.showModal();
 });
 
-// Окно «Добавить раздел»: переключатель режима (<input name="mode">) показывает блок своего режима (data-mode).
+// Окно «Добавить раздел»: переключатель режима (<input name="mode">) показывает блоки своего режима
+// (data-mode — один режим или несколько через пробел). Поля скрытых блоков выключаются — они не уходят с формой.
 document.addEventListener('change', event => {
     if (event.target.name !== 'mode') {
         return;
     }
-    event.target.form.querySelectorAll('[data-mode]')
-        .forEach(part => part.hidden = part.dataset.mode !== event.target.value);
+    event.target.form.querySelectorAll('[data-mode]').forEach(part => {
+        part.hidden = !part.dataset.mode.split(' ').includes(event.target.value);
+    });
 });
 
 // Предпросмотр Markdown (<textarea data-preview="id блока" data-preview-url="…">): через полсекунды после

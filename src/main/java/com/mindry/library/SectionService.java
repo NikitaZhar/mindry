@@ -29,6 +29,7 @@ public class SectionService {
     private static final String ASSET_PATH = "/assets/";
     /** Адрес раздела текста: у вставленного текста адреса на сайте нет, адрес только отличает разделы друг от друга. */
     private static final String TEXT_ADDRESS = "text:";
+    private static final String PART_ADDRESS = "part:";
     private static final int MAX_HEADING_LEVEL = 6;
     /** Меньше стольких слов — у раздела нет своего текста для вопросов ({@link #hasText}). */
     public static final int MIN_TEXT_WORDS = 20;
@@ -240,15 +241,74 @@ public class SectionService {
      * @throws ImportException         если текст не начинается с заголовка
      */
     public void importText(long sourceId, String markdown, boolean prerequisite) {
+        importText(sourceId, null, markdown, prerequisite);
+    }
+
+    /**
+     * Как {@link #importText(long, String, boolean)}, но внутрь подтемы или главы. В подтему: верхние заголовки
+     * текста — её главы, два следующих уровня — их разделы и подразделы. В главу: верхние заголовки — её разделы,
+     * следующий уровень — подразделы. Новые разделы встают в конец родителя.
+     *
+     * @param parentId подтема или глава этого источника; {@code null} — верхний уровень источника
+     * @throws ImportException если текст не начинается с заголовка или родитель — не подтема и не глава источника
+     */
+    public void importText(long sourceId, Long parentId, String markdown, boolean prerequisite) {
         sources.findById(sourceId).orElseThrow(() -> new SourceNotFoundException(sourceId));
-        Markdown.Split split = Markdown.split(markdown);
+        SectionRole parent = parentId == null ? null : parentRole(sourceId, parentId);
+        int levels = parent == SectionRole.CHAPTER ? Markdown.SECTION_LEVELS - 1 : Markdown.SECTION_LEVELS;
+        Markdown.Split split = Markdown.split(markdown, levels);
         if (!split.leading().isEmpty() || split.parts().isEmpty()) {
             throw new ImportException("Начните текст с заголовка — строки «# Название»: из заголовков строится оглавление");
         }
+        List<Markdown.Part> parts = parentId == null ? split.parts() : split.parts().stream()
+                .map(part -> new Markdown.Part(part.title(), part.depth() + 1, part.markdown())).toList();
         transactions.executeWithoutResult(status -> {
-            saveParts(sourceId, null, split.parts(), prerequisite);
+            saveParts(sourceId, parentId, parts, prerequisite && parentId == null);
             assets.deleteDrafts(sourceId);
         });
+    }
+
+    /**
+     * Добавляет подтему — в конец верхнего уровня источника или подтемы. Подтема группирует главы и другие подтемы;
+     * у неё может быть вводный текст.
+     *
+     * @param parentId     подтема этого источника или {@code null} — верхний уровень
+     * @param title        название
+     * @param html         очищенный HTML вводного текста или {@code null}; черновые рисунки источника, на которые он
+     *                     ссылается ({@code /assets/N}), отдаются подтеме, остальные удаляются
+     * @param prerequisite подтема верхнего уровня — пререквизит источника
+     * @return номер подтемы
+     * @throws ImportException если название пусто или родитель — не подтема источника
+     */
+    public long addSubtopic(long sourceId, Long parentId, String title, String html, boolean prerequisite) {
+        sources.findById(sourceId).orElseThrow(() -> new SourceNotFoundException(sourceId));
+        if (title == null || title.isBlank()) {
+            throw new ImportException("Введите название подтемы");
+        }
+        if (parentId != null && parentRole(sourceId, parentId) != SectionRole.SUBTOPIC) {
+            throw new ImportException("Подтема добавляется в источник или в другую подтему");
+        }
+        return transactions.execute(status -> {
+            SectionHeading heading = new SectionHeading(SectionKind.PART, title.strip(), PART_ADDRESS + UUID.randomUUID());
+            long id = sections.insert(new SectionPosition(sourceId, parentId, sections.nextOrd(sourceId, parentId)),
+                    heading, new SectionNotes(null, List.of()), html == null || html.isBlank() ? null : html,
+                    prerequisite && parentId == null);
+            if (html != null) {
+                attachImages(sourceId, id, html);
+            }
+            assets.deleteDrafts(sourceId);
+            return id;
+        });
+    }
+
+    /** @return роль родителя, в который добавляется текст или подтема: подтема или глава этого источника */
+    private SectionRole parentRole(long sourceId, long parentId) {
+        Section parent = section(parentId);
+        SectionRole role = role(parentId);
+        if (parent.position().sourceId() != sourceId || role != SectionRole.SUBTOPIC && role != SectionRole.CHAPTER) {
+            throw new ImportException("Добавлять можно в подтему или главу этого источника");
+        }
+        return role;
     }
 
     /**
@@ -256,7 +316,8 @@ public class SectionService {
      * на которые ссылается текст раздела, отдаются разделу; остальные черновые рисунки источника удаляются.
      */
     private void saveParts(long sourceId, Long rootId, List<Markdown.Part> parts, boolean prerequisite) {
-        Long[] lastAtDepth = new Long[Markdown.SECTION_LEVELS];
+        // Глубина части — от родителя: текст, добавленный в подтему или главу, начинается с глубины 1.
+        Long[] lastAtDepth = new Long[Markdown.SECTION_LEVELS + 1];
         lastAtDepth[0] = rootId;
         Map<Long, Integer> nextOrd = new HashMap<>();
         for (Markdown.Part part : parts) {
@@ -264,16 +325,18 @@ public class SectionService {
             for (int depth = part.depth() - 1; depth >= 0 && parentId == null; depth--) {
                 parentId = lastAtDepth[depth];
             }
+            // Порядок — после разделов, что уже есть у родителя (текст, добавленный в главу, встаёт в её конец).
+            Long parent = parentId;
             int ord = parentId == null
                     ? sections.nextOrd(sourceId, null)
-                    : nextOrd.merge(parentId, 1, Integer::sum) - 1;
+                    : nextOrd.compute(parentId, (key, last) -> last == null ? sections.nextOrd(sourceId, parent) : last + 1);
             SectionHeading heading = new SectionHeading(SectionKind.TEXT, part.title(), TEXT_ADDRESS + UUID.randomUUID());
             long id = sections.insert(new SectionPosition(sourceId, parentId, ord), heading,
                     new SectionNotes(null, List.of()), Markdown.toHtml(part.markdown()), prerequisite && parentId == null);
             sections.updateMarkdown(id, part.markdown());
             attachImages(sourceId, id, part.markdown());
             lastAtDepth[part.depth()] = id;
-            for (int deeper = part.depth() + 1; deeper < Markdown.SECTION_LEVELS; deeper++) {
+            for (int deeper = part.depth() + 1; deeper < lastAtDepth.length; deeper++) {
                 lastAtDepth[deeper] = null;
             }
         }

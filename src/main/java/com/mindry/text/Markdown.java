@@ -63,6 +63,14 @@ public final class Markdown {
      * @return текст до первого заголовка ({@code leading}, может быть пустым) и части по порядку
      */
     public static Split split(String text) {
+        return split(text, SECTION_LEVELS);
+    }
+
+    /**
+     * Деление по заголовкам, как {@link #split(String)}, но разделами становятся только {@code levels} уровней:
+     * текст, добавляемый в главу, даёт её разделы и подразделы — два уровня.
+     */
+    public static Split split(String text, int levels) {
         List<String> lines = text.replace("\r\n", "\n").lines().toList();
         int top = topLevel(lines);
         List<Part> parts = new ArrayList<>();
@@ -76,7 +84,7 @@ public final class Markdown {
                 inCode = !inCode;
             }
             Matcher heading = inCode ? null : HEADING.matcher(line);
-            if (heading != null && heading.matches() && heading.group(1).length() - top < SECTION_LEVELS) {
+            if (heading != null && heading.matches() && heading.group(1).length() - top < levels) {
                 if (title != null) {
                     parts.add(new Part(title, depth, body.toString().strip()));
                 }

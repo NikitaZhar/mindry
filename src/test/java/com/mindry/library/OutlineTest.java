@@ -38,6 +38,9 @@ class OutlineTest {
         assertThat(SectionRole.of(SectionKind.TEXT, SectionRole.CHAPTER)).isEqualTo(SectionRole.SECTION);
         assertThat(SectionRole.of(SectionKind.TEXT, SectionRole.SECTION)).isEqualTo(SectionRole.SUBSECTION);
         assertThat(SectionRole.of(SectionKind.MODULE, null)).isEqualTo(SectionRole.CHAPTER);
+        assertThat(SectionRole.of(SectionKind.PART, null)).isEqualTo(SectionRole.SUBTOPIC);
+        assertThat(SectionRole.of(SectionKind.PART, SectionRole.SUBTOPIC)).isEqualTo(SectionRole.SUBTOPIC);
+        assertThat(SectionRole.of(SectionKind.TEXT, SectionRole.SUBTOPIC)).isEqualTo(SectionRole.CHAPTER);
     }
 
     @Test

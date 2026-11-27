@@ -203,6 +203,71 @@ class SectionServiceTest {
     }
 
     @Test
+    void textAddedToChapterGoesToItsEndAsSections() {
+        Section chapter = text(1, null, 0, "Describe cloud computing");
+        when(sections.findById(1)).thenReturn(Optional.of(chapter));
+        when(sections.findBySource(SOURCE)).thenReturn(List.of(chapter));
+        when(sections.nextOrd(SOURCE, 1L)).thenReturn(8);
+        when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(20L, 21L);
+
+        service.importText(SOURCE, 1L, "# Cloud page\nText.\n## Detail\nMore.\n### Deep\nDeepest.", true);
+
+        org.mockito.ArgumentCaptor<SectionPosition> position = org.mockito.ArgumentCaptor.forClass(SectionPosition.class);
+        verify(sections, org.mockito.Mockito.times(2)).insert(position.capture(), any(), any(), any(), eq(false));
+        assertThat(position.getAllValues()).containsExactly(
+                new SectionPosition(SOURCE, 1L, 8), new SectionPosition(SOURCE, 20L, 0));
+        verify(sections).updateMarkdown(21L, "More.\n### Deep\nDeepest.");
+    }
+
+    @Test
+    void textAddedToSubtopicBecomesItsChapters() {
+        Section part = new Section(1, new SectionPosition(SOURCE, null, 0),
+                new SectionHeading(SectionKind.PART, "Part II", "part:1"), new SectionNotes(null, List.of()), false);
+        when(sections.findById(1)).thenReturn(Optional.of(part));
+        when(sections.findBySource(SOURCE)).thenReturn(List.of(part));
+        when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(20L, 21L, 22L);
+
+        service.importText(SOURCE, 1L, "# Declarations\nA.\n## Arrays\nB.\n### Array Initializers\nC.", false);
+
+        org.mockito.ArgumentCaptor<SectionPosition> position = org.mockito.ArgumentCaptor.forClass(SectionPosition.class);
+        verify(sections, org.mockito.Mockito.times(3)).insert(position.capture(), any(), any(), any(), eq(false));
+        assertThat(position.getAllValues()).extracting(SectionPosition::parentId).containsExactly(1L, 20L, 21L);
+    }
+
+    @Test
+    void subtopicGoesIntoSourceOrSubtopicWithIntroImages() {
+        when(sections.nextOrd(SOURCE, null)).thenReturn(3);
+        when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(40L);
+
+        long id = service.addSubtopic(SOURCE, null, " Core Technologies ", "<p>Intro</p><img src=\"/assets/7\">", true);
+
+        assertThat(id).isEqualTo(40L);
+        org.mockito.ArgumentCaptor<SectionHeading> heading = org.mockito.ArgumentCaptor.forClass(SectionHeading.class);
+        verify(sections).insert(eq(new SectionPosition(SOURCE, null, 3)), heading.capture(), any(),
+                eq("<p>Intro</p><img src=\"/assets/7\">"), eq(true));
+        assertThat(heading.getValue().kind()).isEqualTo(SectionKind.PART);
+        assertThat(heading.getValue().title()).isEqualTo("Core Technologies");
+        verify(assets).attach(SOURCE, 40L, List.of(7L));
+        verify(assets).deleteDrafts(SOURCE);
+
+        Section chapter = text(5, null, 0, "Chapter");
+        when(sections.findById(5)).thenReturn(Optional.of(chapter));
+        when(sections.findBySource(SOURCE)).thenReturn(List.of(chapter));
+        assertThatThrownBy(() -> service.addSubtopic(SOURCE, 5L, "Inside chapter", null, false))
+                .isInstanceOf(ImportException.class);
+    }
+
+    @Test
+    void textIsAddedOnlyIntoChapter() {
+        Section chapter = text(1, null, 0, "Chapter");
+        Section section = text(2, 1L, 0, "Section");
+        when(sections.findById(2)).thenReturn(Optional.of(section));
+        when(sections.findBySource(SOURCE)).thenReturn(List.of(chapter, section));
+
+        assertThatThrownBy(() -> service.importText(SOURCE, 2L, "# Page\nText.", false)).isInstanceOf(ImportException.class);
+    }
+
+    @Test
     void draftImagesGoToTheSectionThatShowsThem() {
         when(sections.nextOrd(SOURCE, null)).thenReturn(0);
         when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(70L, 71L);

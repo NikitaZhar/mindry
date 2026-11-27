@@ -24,6 +24,9 @@
                     th:text="${quiz.due() > 0} ? 'Вопросы (' + ${quiz.due()} + ')' : 'Вопросы'">Вопросы</button>
             <button type="button" th:if="${reading.editable()}" class="secondary"
                     onclick="document.getElementById('questions-dialog').showModal()">Подготовить вопросы</button>
+            <button type="button" th:if="${importForm != null}" class="secondary"
+                    onclick="document.getElementById('import-dialog').showModal()"
+                    th:text="${reading.editable()} ? 'Добавить раздел' : 'Добавить'">Добавить</button>
             <button type="button" th:if="${reading.editable()}"
                     onclick="document.getElementById('edit-dialog').showModal()">Изменить</button>
             <button type="button" class="danger" onclick="document.getElementById('delete-dialog').showModal()">Удалить</button>
@@ -114,6 +117,16 @@
                  data-quiz-title=${reading.section().heading().title()}">
     <header><h2 th:text="${reading.section().heading().title()} + ' — Quiz'">Quiz</h2></header>
     <div class="quiz-body"></div>
+</dialog>
+
+<!-- Добавить в подтему или главу: то же окно, что у источника (fragments/add-dialog). -->
+<th:block th:if="${importForm != null}">
+    <dialog th:replace="~{fragments/add-dialog :: dialog(${source.id()}, ${reading.section().heading().title()}, ${reading.role().name()})}"></dialog>
+</th:block>
+
+<dialog id="loading-dialog" class="loading">
+    <h2>Идёт загрузка</h2>
+    <p>Страница или фрагмент с рисунками могут загружаться до минуты — не закрывайте страницу.</p>
 </dialog>
 
 <dialog id="delete-dialog" th:if="${reading.deletable()}">

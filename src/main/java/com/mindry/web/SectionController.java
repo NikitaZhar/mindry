@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseBody;
 
 import com.mindry.library.ImportException;
+import com.mindry.library.ImportForm;
 import com.mindry.library.SectionForm;
 import com.mindry.library.SectionPosition;
 import com.mindry.library.SectionReading;
@@ -94,6 +95,13 @@ public class SectionController {
         model.addAttribute("due", quiz.due(sourceId));
         if (reading.editable()) {
             model.addAttribute("quiz", quiz.counts(reading.section().id()));
+        }
+        // В подтему и главу можно добавлять: окно «Добавить» (форма — как у источника, с родителем).
+        if (reading.deletable()) {
+            ImportForm importForm = new ImportForm();
+            importForm.setParentId(reading.section().id());
+            importForm.setMode(ImportForm.PAGE_MODE);
+            model.addAttribute("importForm", importForm);
         }
         return "section";
     }

@@ -89,4 +89,12 @@ class MarkdownTest {
                 .isEqualTo("Intro.\n\n#### Private cloud\n\nText.\n\n##### Detail\n\n```\n## not a heading\n```\n");
         assertThat(Markdown.demoteHeadings("#### Already deep\n", 4)).isEqualTo("#### Already deep\n");
     }
+
+    @Test
+    void textForChapterSplitsTwoLevels() {
+        Markdown.Split split = Markdown.split("# Page\nA.\n## Part\nB.\n### Detail\nC.", 2);
+
+        assertThat(split.parts()).extracting(Markdown.Part::title).containsExactly("Page", "Part");
+        assertThat(split.parts().get(1).markdown()).isEqualTo("B.\n### Detail\nC.");
+    }
 }
