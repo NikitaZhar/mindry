@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Темы')}"></head>
+<body th:attr="data-open-dialog=${openDialog}">
+<header th:replace="~{fragments/layout :: menu}"></header>
+
+<main>
+    <div class="page-title">
+        <h1>Темы</h1>
+        <button type="button" onclick="document.getElementById('topic-dialog').showModal()">Добавить</button>
+    </div>
+    <p class="hint">Тема — подборка источников библиотеки по блокам: что изучать и где об этом читать.</p>
+
+    <p th:if="${topics.isEmpty()}" class="empty">Тем пока нет.</p>
+    <ul class="toc toc-main" th:unless="${topics.isEmpty()}">
+        <li th:each="topic : ${topics}">
+            <a th:href="@{/topics/{id}(id=${topic.id()})}" th:text="${topic.title()}">REST API на Spring Boot</a>
+        </li>
+    </ul>
+</main>
+
+<dialog id="topic-dialog">
+    <h2>Новая тема</h2>
+    <form method="post" th:action="@{/topics}" class="source-form">
+        <label>Название <input type="text" name="title" maxlength="300" required th:value="${title}"
+                               placeholder="например, REST API на Spring Boot"></label>
+        <div class="error" th:if="${problems != null}">
+            <p th:each="problem : ${problems}" th:text="${problem}"></p>
+        </div>
+        <div class="actions">
+            <button type="submit">Создать</button>
+            <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>
+        </div>
+    </form>
+</dialog>
+</body>
+</html>
