@@ -106,28 +106,6 @@ public class SectionService {
     }
 
     /**
-     * @return разделы источника со своей страницей (подтемы, главы, разделы) по порядку оглавления, с глубиной —
-     *         для выгрузки оглавления библиотеки
-     */
-    public List<PageEntry> pageOutline(long sourceId) {
-        List<OutlineNode> tree = Outline.build(sections.findBySource(sourceId));
-        Map<Long, SectionRole> roles = Outline.roles(tree);
-        List<PageEntry> entries = new ArrayList<>();
-        appendPages(tree, roles, 0, entries);
-        return entries;
-    }
-
-    private static void appendPages(List<OutlineNode> nodes, Map<Long, SectionRole> roles, int depth, List<PageEntry> entries) {
-        for (OutlineNode node : nodes) {
-            SectionRole role = roles.get(node.section().id());
-            if (role.hasPage()) {
-                entries.add(new PageEntry(node.section(), role, depth));
-                appendPages(node.children(), roles, depth + 1, entries);
-            }
-        }
-    }
-
-    /**
      * @return у раздела есть свой текст для вопросов: не меньше {@link #MIN_TEXT_WORDS} слов. Короткие заглушки
      *         (у Module assessment с сайта — одна строка «Choose the best response…») текстом не считаются.
      */
