@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--
+  План темы — дерево узлов любой глубины; под названием — HTML текста узла (материалы списком). Фрагмент вызывает сам себя для вложенных узлов; рекурсия кончается
+  на узлах без вложенных (пустой список — ни одного li). Узел свёрнут (details): при десятках этапов видны только названия.
+-->
+<ul th:fragment="nodes(items)" th:unless="${items.isEmpty()}" class="plan">
+    <li th:each="item : ${items}">
+        <details>
+            <summary th:text="${item.title()}">Этап 0. Пререквизиты</summary>
+            <div class="plan-text" th:unless="${item.html().isEmpty()}" th:utext="${item.html()}"></div>
+            <ul th:replace="~{fragments/plan :: nodes(${item.children()})}"></ul>
+        </details>
+    </li>
+</ul>
+</body>
+</html>

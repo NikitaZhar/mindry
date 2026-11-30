@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--
+  Форма темы обучения — одна для «Создать» и «Изменить».
+  action — куда отправить; submitLabel — надпись кнопки. Оформление — как у формы источника (класс source-form).
+-->
+<form th:fragment="form(action, submitLabel)" th:action="${action}" th:object="${form}"
+      method="post" class="source-form">
+    <label>Название
+        <input type="text" th:field="*{title}" maxlength="300" required autofocus
+               placeholder="например, AZ-104 или Java в Azure">
+    </label>
+    <p class="error" th:if="${#fields.hasErrors('title')}" th:errors="*{title}"></p>
+
+    <label>Состояние
+        <select th:field="*{state}" required>
+            <option th:each="state : ${states}" th:value="${state}" th:text="${state.label}">Изучаю</option>
+        </select>
+    </label>
+    <p class="error" th:if="${#fields.hasErrors('state')}" th:errors="*{state}"></p>
+
+    <div class="actions">
+        <button type="submit" th:text="${submitLabel}">Создать</button>
+        <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>
+    </div>
+</form>
+</body>
+</html>

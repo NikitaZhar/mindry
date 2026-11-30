@@ -1,0 +1,134 @@
+package com.mindry.web;
+
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+import com.mindry.study.PlanException;
+import com.mindry.study.PlanService;
+import com.mindry.study.TopicForm;
+import com.mindry.study.TopicService;
+import com.mindry.study.TopicState;
+
+import jakarta.validation.Valid;
+
+/**
+ * Раздел «Обучение»: страница {@code /study} — темы по состоянию и окно «Добавить»;
+ * страница темы {@code /study/topics/{id}} — план, его правка в редакторе Markdown и загрузка из файла, изменение и
+ * удаление темы с подтверждением.
+ * Неизвестный номер — ответ 404.
+ * После сохранения — переход (Post/Redirect/Get); при ошибке в форме страница возвращается с открытым окном.
+ */
+@Controller
+public class StudyController {
+
+    private static final String TOPIC_DIALOG = "topic-dialog";
+    private static final String PLAN_DIALOG = "plan-dialog";
+    private static final String EDITOR_DIALOG = "plan-editor";
+
+    private final TopicService topics;
+    private final PlanService plans;
+
+    public StudyController(TopicService topics, PlanService plans) {
+        this.topics = topics;
+        this.plans = plans;
+    }
+
+    @GetMapping("/study")
+    public String study(Model model) {
+        return renderList(model, TopicForm.empty(), null);
+    }
+
+    /** @return страница новой темы или «Обучение» с открытым окном и ошибками */
+    @PostMapping("/study/topics")
+    public String create(@Valid @ModelAttribute("form") TopicForm form, BindingResult binding, Model model) {
+        if (binding.hasErrors()) {
+            return renderList(model, form, TOPIC_DIALOG);
+        }
+        return "redirect:/study/topics/" + topics.create(form);
+    }
+
+    @GetMapping("/study/topics/{id}")
+    public String topic(@PathVariable long id, Model model) {
+        model.addAttribute("form", TopicForm.of(topics.get(id)));
+        model.addAttribute("planText", plans.text(id));
+        return renderTopic(id, model, null);
+    }
+
+    /** @return страница темы или она же с открытым окном и ошибками; название на странице — сохранённое */
+    @PostMapping("/study/topics/{id}")
+    public String update(@PathVariable long id, @Valid @ModelAttribute("form") TopicForm form,
+                         BindingResult binding, Model model) {
+        if (binding.hasErrors()) {
+            model.addAttribute("planText", plans.text(id));
+            return renderTopic(id, model, TOPIC_DIALOG);
+        }
+        topics.update(id, form);
+        return "redirect:/study/topics/" + id;
+    }
+
+    /**
+     * Файл плана {@code .md} → очищенный текст в окне редактора на той же странице; план сохранится только по
+     * «Сохранить». При ошибке — страница темы с открытым окном загрузки и причиной (flash-атрибуты переживают
+     * переход Post/Redirect/Get).
+     */
+    @PostMapping("/study/topics/{id}/plan/file")
+    public String loadPlan(@PathVariable long id, @RequestParam("file") MultipartFile file, Model model,
+                           RedirectAttributes redirect) {
+        try {
+            if (file.isEmpty()) {
+                throw new PlanException("Выберите файл плана.");
+            }
+            model.addAttribute("form", TopicForm.of(topics.get(id)));
+            model.addAttribute("planText", plans.fromFile(file.getBytes()));
+            return renderTopic(id, model, EDITOR_DIALOG);
+        } catch (PlanException refused) {
+            redirect.addFlashAttribute("planProblem", refused.getMessage());
+        } catch (java.io.IOException unreadable) {
+            redirect.addFlashAttribute("planProblem", "Файл не прочитан: " + unreadable.getMessage());
+        }
+        redirect.addFlashAttribute("openDialog", PLAN_DIALOG);
+        return "redirect:/study/topics/" + id;
+    }
+
+    /** Сохраняет текст плана из окна редактора, заменяя прежний. */
+    @PostMapping("/study/topics/{id}/plan")
+    public String savePlan(@PathVariable long id, @RequestParam("markdown") String markdown) {
+        plans.save(id, markdown);
+        return "redirect:/study/topics/" + id;
+    }
+
+    /** Удаляет тему после подтверждения в окне и возвращает в «Обучение». */
+    @PostMapping("/study/topics/{id}/delete")
+    public String delete(@PathVariable long id) {
+        topics.delete(id);
+        return "redirect:/study";
+    }
+
+    /** @param openDialog окно, открытое сразу (форма вернулась с ошибками), или {@code null} */
+    private String renderList(Model model, TopicForm form, String openDialog) {
+        model.addAttribute("groups", topics.groupedByState());
+        model.addAttribute("form", form);
+        model.addAttribute("states", TopicState.values());
+        model.addAttribute("openDialog", openDialog);
+        return "study";
+    }
+
+    /** @param openDialog окно, открытое сразу (форма вернулась с ошибками), или {@code null} */
+    private String renderTopic(long id, Model model, String openDialog) {
+        model.addAttribute("topic", topics.get(id));
+        model.addAttribute("plan", plans.plan(id));
+        model.addAttribute("states", TopicState.values());
+        if (openDialog != null || !model.containsAttribute("openDialog")) {
+            model.addAttribute("openDialog", openDialog);
+        }
+        return "topic";
+    }
+}

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${topic.title()})}"></head>
+<body th:attr="data-open-dialog=${openDialog}">
+<header th:replace="~{fragments/layout :: menu}"></header>
+
+<main>
+    <p class="crumbs"><a th:href="@{/study}">Обучение</a> · <span th:text="${topic.state().label}">Изучаю</span></p>
+
+    <div class="page-title">
+        <h1 th:text="${topic.title()}">AZ-104</h1>
+        <div class="actions">
+            <button type="button" onclick="document.getElementById('topic-dialog').showModal()">Изменить</button>
+            <button type="button" class="danger" onclick="document.getElementById('delete-dialog').showModal()">Удалить</button>
+        </div>
+    </div>
+
+    <section>
+        <div class="page-title">
+            <h2>План</h2>
+            <div class="actions">
+                <button type="button" onclick="document.getElementById('plan-editor').showModal()">Изменить план</button>
+                <button type="button" class="secondary" onclick="document.getElementById('plan-dialog').showModal()">Загрузить из файла</button>
+            </div>
+        </div>
+        <p th:if="${plan.isEmpty()}" class="empty">План не загружен.</p>
+        <div class="plan-leading" th:unless="${plan.leadingHtml().isEmpty()}" th:utext="${plan.leadingHtml()}"></div>
+        <ul th:replace="~{fragments/plan :: nodes(${plan.items()})}"></ul>
+    </section>
+</main>
+
+<dialog id="topic-dialog">
+    <h2>Изменить тему</h2>
+    <form th:replace="~{fragments/topic-form :: form(@{/study/topics/{id}(id=${topic.id()})}, 'Сохранить')}"></form>
+</dialog>
+
+<dialog id="plan-editor" class="wide">
+    <h2>План</h2>
+    <form method="post" th:action="@{/study/topics/{id}/plan(id=${topic.id()})}" class="source-form">
+        <p class="hint">Заголовки — узлы плана: <code>#</code> — верхний уровень (блок или этап), <code>##</code> и
+            мельче — вложенные. Под заголовком — материалы строками списка <code>- 📘 [Название](ссылка)</code>;
+            всё, что написано под заголовком, показывается в плане как есть. Строки и целые части переставляются
+            вырезанием и вставкой.</p>
+        <div class="editor">
+            <textarea name="markdown" th:text="${planText}" spellcheck="false" data-preview="plan-preview"
+                      th:attr="data-preview-url=@{/markdown/preview}"></textarea>
+            <article id="plan-preview" class="unit preview"></article>
+        </div>
+        <div class="actions">
+            <button type="submit">Сохранить</button>
+            <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="plan-dialog">
+    <h2>Загрузить из файла</h2>
+    <p>Файл Markdown (<code>.md</code>). Первым узлом «Источники» — рекомендованные источники из части файла до
+        заголовка «… Учебный план» (название и ссылка, без оценок) и строка «Обозначения»; дальше план: заголовки —
+        блоки, этапы и разделы, строки со ссылками и пункты списка — материалы; остальной текст не берётся. Результат
+        откроется в редакторе; план заменится только по «Сохранить».</p>
+    <form method="post" enctype="multipart/form-data" th:action="@{/study/topics/{id}/plan/file(id=${topic.id()})}" class="source-form">
+        <input type="file" name="file" accept=".md,text/markdown" required>
+        <p class="error" th:if="${planProblem}" th:text="${planProblem}"></p>
+        <div class="actions">
+            <button type="submit">Загрузить</button>
+            <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="delete-dialog">
+    <h2>Удалить тему?</h2>
+    <p>«<span th:text="${topic.title()}">AZ-104</span>» будет удалена. Восстановить её нельзя.</p>
+    <form method="post" th:action="@{/study/topics/{id}/delete(id=${topic.id()})}" class="actions">
+        <button type="submit" class="danger">Удалить</button>
+        <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>
+    </form>
+</dialog>
+
+</body>
+</html>

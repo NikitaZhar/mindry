@@ -174,7 +174,7 @@ public final class Markdown {
      * @return название раздела из заголовка без разметки: код, жирный и курсив, ссылки — текстом
      *         («The `ResourceLoader` Interface» → «The ResourceLoader Interface»); название показывается простым текстом
      */
-    static String plainTitle(String heading) {
+    public static String plainTitle(String heading) {
         String title = LINK.matcher(heading).replaceAll("$1").replace("`", "");
         String previous;
         do {
