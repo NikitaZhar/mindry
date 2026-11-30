@@ -1,0 +1,25 @@
+# Сборка и тесты на GitHub Actions при каждом push и pull request в main.
+# Результат — вкладка Actions репозитория и отметка ✓/✗ у коммита.
+# База данных не нужна: тесты проверяют логику без неё (репозитории заменены заглушками Mockito).
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      # Код репозитория в рабочую папку машины GitHub
+      - uses: actions/checkout@v4
+      # Java 21 (как <java.version> в pom.xml); cache: maven — зависимости из ~/.m2 сохраняются между запусками
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      # -B — пакетный режим Maven: без цветов и интерактивных вопросов, читаемый журнал
+      - run: mvn -B test
