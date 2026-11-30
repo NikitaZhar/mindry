@@ -6,17 +6,25 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 import javax.imageio.ImageIO;
 
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.contentstream.PDFGraphicsStreamEngine;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineNode;
 import org.apache.pdfbox.rendering.ImageType;
@@ -37,9 +45,12 @@ import org.springframework.stereotype.Component;
 public class PdfReader {
 
     private static final Logger log = LoggerFactory.getLogger(PdfReader.class);
-    /** Рисунок меньше этого (пункты) — значок или маркер списка, не рисунок. */
+    /** Четверть оборота и полный оборот, градусы: поворот страницы ({@code /Rotate}) и направление букв. */
+    private static final int QUARTER = 90;
+    private static final int FULL_TURN = 360;
     /** Глубже закладки не читаются: в книгах до 5, больше — испорченное (закольцованное) дерево. */
     private static final int MAX_BOOKMARK_DEPTH = 16;
+    /** Рисунок меньше этого (пункты) — значок или маркер списка, не рисунок. */
     private static final float MIN_FIGURE = 40;
     /** Поле вокруг вырезки, пункты. */
     private static final float CROP_MARGIN = 3;
@@ -47,7 +58,7 @@ public class PdfReader {
     /** Приставка подмножества шрифта в PDF: {@code ABCDEF+SourceCodePro-Regular}. */
     private static final String SUBSET_PREFIX = "^[A-Z]{6}\\+";
     /** Подпись таблицы — строка с «Table N» / «TABLE N» жирным или курсивом. */
-    private static final java.util.regex.Pattern TABLE_CAPTION = java.util.regex.Pattern.compile("^(TABLE|Table)\\s*\\d");
+    private static final Pattern TABLE_CAPTION = Pattern.compile("^(TABLE|Table)\\s*\\d");
     /** Прямоугольник ниже этого (пункты) — линейка, а не ячейка. */
     private static final float RULE_HEIGHT = 2;
 
@@ -76,10 +87,7 @@ public class PdfReader {
                 throw new PdfException("За раз — не больше " + maxPages + " страниц; указано " + (last - from + 1));
             }
             PDFRenderer renderer = new PDFRenderer(document);
-            java.util.Map<Integer, List<Bookmark>> bookmarks = new java.util.HashMap<>();
-            if (document.getDocumentCatalog().getDocumentOutline() != null) {
-                collectBookmarks(document, document.getDocumentCatalog().getDocumentOutline(), 1, bookmarks);
-            }
+            Map<Integer, List<Bookmark>> bookmarks = bookmarks(document);
             List<PdfPage> pages = new ArrayList<>();
             for (int number = from; number <= last; number++) {
                 PdfPage read = page(document, renderer, number);
@@ -93,46 +101,76 @@ public class PdfReader {
     }
 
     /**
-     * Закладки PDF (оглавление-закладки издательства) по страницам, на которые они ведут: обход дерева закладок,
-     * глубина — от 1. Закладка без страницы (ведёт на действие, а не на место, на удалённую страницу или испорчена)
-     * пропускается: испорченные закладки не мешают читать страницы. Глубже {@link #MAX_BOOKMARK_DEPTH} не обходится
-     * (защита от закольцованного дерева).
+     * Закладки PDF (оглавление-закладки издательства) по страницам, на которые они ведут; глубина — от 1. Номера
+     * страниц собираются один раз (страница → номер), а не поиском по списку страниц для каждой закладки. Испорченное
+     * дерево закладок не мешает читать страницы: ошибка обхода — фрагмент без закладок (уровни по размеру шрифта).
      *
-     * @param pages номер страницы (с 1) → закладки на ней по порядку дерева
+     * @return номер страницы (с 1) → закладки на ней по порядку дерева
      */
-    private static void collectBookmarks(PDDocument document, PDOutlineNode node, int depth,
-                                         java.util.Map<Integer, List<Bookmark>> pages) {
+    private static Map<Integer, List<Bookmark>> bookmarks(PDDocument document) {
+        Map<Integer, List<Bookmark>> pages = new HashMap<>();
+        PDDocumentOutline outline = document.getDocumentCatalog().getDocumentOutline();
+        if (outline == null) {
+            return pages;
+        }
+        Map<COSDictionary, Integer> numbers = new IdentityHashMap<>();
+        for (PDPage page : document.getPages()) {
+            numbers.put(page.getCOSObject(), numbers.size() + 1);
+        }
+        try {
+            collectBookmarks(document, outline, 1, numbers, Collections.newSetFromMap(new IdentityHashMap<>()), pages);
+        } catch (RuntimeException broken) {
+            log.warn("pdf outline skipped: {}", broken.toString());
+            pages.clear();
+        }
+        return pages;
+    }
+
+    /**
+     * Обход дерева закладок. Закладка без страницы (ведёт на действие, а не на место, на удалённую страницу или
+     * испорчена — ошибка при поиске её страницы) пропускается одна. Закладка, уже пройденная (закольцованное дерево), и всё глубже
+     * {@link #MAX_BOOKMARK_DEPTH} не обходятся.
+     */
+    private static void collectBookmarks(PDDocument document, PDOutlineNode node, int depth, Map<COSDictionary, Integer> numbers,
+                                         Set<COSDictionary> seen, Map<Integer, List<Bookmark>> pages) {
         if (depth > MAX_BOOKMARK_DEPTH) {
             return;
         }
         for (PDOutlineItem item : node.children()) {
-            int index;
+            if (!seen.add(item.getCOSObject())) {
+                return;
+            }
+            Integer number;
             try {
                 PDPage target = item.findDestinationPage(document);
-                index = target == null ? -1 : document.getPages().indexOf(target);
+                number = target == null ? null : numbers.get(target.getCOSObject());
             } catch (IOException | RuntimeException broken) {
-                index = -1;
+                number = null;
             }
-            if (index >= 0 && item.getTitle() != null) {
-                pages.computeIfAbsent(index + 1, page -> new ArrayList<>()).add(new Bookmark(item.getTitle().strip(), depth));
+            if (number != null && item.getTitle() != null) {
+                pages.computeIfAbsent(number, page -> new ArrayList<>()).add(new Bookmark(item.getTitle().strip(), depth));
             }
-            collectBookmarks(document, item, depth + 1, pages);
+            collectBookmarks(document, item, depth + 1, numbers, seen, pages);
         }
     }
 
     private PdfPage page(PDDocument document, PDFRenderer renderer, int number) throws IOException {
         PDPage page = document.getPage(number - 1);
         PDRectangle box = page.getCropBox();
-        Shapes shapes = new Shapes(page, box);
+        // Страница с /Rotate показывается повёрнутой: всё считается так, как страница видна (и как её рисует PDFRenderer).
+        int rotation = Math.floorMod(Math.round(page.getRotation() / (float) QUARTER) * QUARTER, FULL_TURN);
+        boolean sideways = rotation % (2 * QUARTER) != 0;
+        float width = sideways ? box.getHeight() : box.getWidth();
+        float height = sideways ? box.getWidth() : box.getHeight();
+        Shapes shapes = new Shapes(page, box, rotation);
         shapes.processPage(page);
-        GlyphCollector collected = collect(document, number);
+        GlyphCollector collected = collect(document, number, rotation);
         List<Glyph> glyphs = collected.glyphs;
-        List<Area> tables = tables(glyphs, shapes, box);
-        // Повёрнутая таблица — картинкой; ложные «таблицы» из рамок её ячеек (в координатах страницы) — не нужны.
-        Area turned = TurnedTable.area(collected.turned);
-        if (turned != null) {
-            tables.removeIf(table -> table.touches(turned, 0));
-        }
+        List<Area> tables = tables(glyphs, shapes, width, height);
+        // Повёрнутые буквы — картинками по группам; ложные «таблицы» из рамок ячеек повёрнутой таблицы — не нужны.
+        List<List<TurnedTable.Letter>> turnedGroups = TurnedTable.groups(collected.turned);
+        List<Area> turned = turnedGroups.stream().map(TurnedTable::area).toList();
+        tables.removeIf(table -> turned.stream().anyMatch(group -> table.touches(group, 0)));
         List<Glyph> text = new ArrayList<>();
         List<List<Glyph>> inTables = new ArrayList<>();
         tables.forEach(table -> inTables.add(new ArrayList<>()));
@@ -150,42 +188,42 @@ public class PdfReader {
             rendered = rendered == null ? renderer.renderImageWithDPI(number - 1, imageDpi, ImageType.RGB) : rendered;
             figures.add(new Figure(tables.get(index), crop(rendered, tables.get(index)), plain(inTables.get(index))));
         }
-        if (turned != null) {
+        for (int index = 0; index < turned.size(); index++) {
             rendered = rendered == null ? renderer.renderImageWithDPI(number - 1, imageDpi, ImageType.RGB) : rendered;
-            BufferedImage readable = rotate(cut(rendered, turned), TurnedTable.clockwiseTurns(collected.turned));
-            figures.add(new Figure(turned, png(readable),
-                    plain(collected.turned.stream().map(TurnedTable.Letter::glyph).toList())));
+            List<TurnedTable.Letter> group = turnedGroups.get(index);
+            BufferedImage readable = rotate(cut(rendered, turned.get(index)), TurnedTable.clockwiseTurns(group));
+            figures.add(new Figure(turned.get(index), png(readable), plain(group.stream().map(TurnedTable.Letter::glyph).toList())));
         }
         for (Area image : shapes.images) {
             if (image.width() >= MIN_FIGURE && image.height() >= MIN_FIGURE && tables.stream().noneMatch(t -> t.touches(image, 0))
-                    && (turned == null || !turned.touches(image, 0))) {
+                    && turned.stream().noneMatch(group -> group.touches(image, 0))) {
                 rendered = rendered == null ? renderer.renderImageWithDPI(number - 1, imageDpi, ImageType.RGB) : rendered;
                 figures.add(new Figure(image, crop(rendered, image), ""));
             }
         }
-        return new PdfPage(text, figures, box.getHeight());
+        return new PdfPage(text, figures, height);
     }
 
     /**
      * Таблицы по рамкам ячеек (продолженные вниз по линейкам строк — {@link Tables#extendDown}) и по линейкам под
      * подписью, в которых хватает текста и нет листинга кода.
      */
-    private static List<Area> tables(List<Glyph> glyphs, Shapes shapes, PDRectangle box) {
+    private static List<Area> tables(List<Glyph> glyphs, Shapes shapes, float width, float height) {
         List<PdfMarkdown.Line> captions = PdfMarkdown.lines(glyphs).stream().filter(PdfReader::isTableCaption).toList();
-        List<Area> tables = new ArrayList<>(Tables.find(shapes.rectangles, box.getWidth(), box.getHeight()).stream()
-                .map(table -> Tables.extendDown(table, shapes.segments, box.getWidth(), box.getHeight(),
+        List<Area> tables = new ArrayList<>(Tables.find(shapes.rectangles, width, height).stream()
+                .map(table -> Tables.extendDown(table, shapes.segments, width, height,
                         captionBelow(captions, table)))
                 .filter(table -> Tables.isTable(inside(glyphs, table))).toList());
         // Шапка из 2–3 ячеек — таблица, только если под ней строки линейками (продолжение таблицы без подписи).
-        for (Area header : Tables.headers(shapes.rectangles, box.getWidth(), box.getHeight())) {
-            Area table = Tables.extendDown(header, shapes.segments, box.getWidth(), box.getHeight(), captionBelow(captions, header));
+        for (Area header : Tables.headers(shapes.rectangles, width, height)) {
+            Area table = Tables.extendDown(header, shapes.segments, width, height, captionBelow(captions, header));
             if (!table.equals(header) && tables.stream().noneMatch(other -> other.touches(table, 0))
                     && Tables.isTable(inside(glyphs, table))) {
                 tables.add(table);
             }
         }
         for (PdfMarkdown.Line line : captions) {
-            Area table = Tables.underCaption(line.bottom(), shapes.segments, box.getWidth(), box.getHeight());
+            Area table = Tables.underCaption(line.bottom(), shapes.segments, width, height);
             if (table != null && tables.stream().noneMatch(other -> other.touches(table, 0)) && Tables.isTable(inside(glyphs, table))) {
                 tables.add(table);
             }
@@ -216,8 +254,8 @@ public class PdfReader {
     }
 
     /** @return буквы страницы: обычные и повёрнутые ({@link TurnedTable}) — отдельно */
-    private static GlyphCollector collect(PDDocument document, int number) throws IOException {
-        GlyphCollector collector = new GlyphCollector();
+    private static GlyphCollector collect(PDDocument document, int number, int rotation) throws IOException {
+        GlyphCollector collector = new GlyphCollector(rotation);
         collector.setStartPage(number);
         collector.setEndPage(number);
         collector.getText(document);
@@ -251,11 +289,14 @@ public class PdfReader {
         return png(cut(page, area));
     }
 
-    /** @return часть картинки страницы под областью, с полем {@link #CROP_MARGIN} */
+    /**
+     * @return часть картинки страницы под областью, с полем {@link #CROP_MARGIN}; область за краем страницы (буквы
+     *         за обрезным полем) прижимается к краю, а не роняет вырезку
+     */
     private BufferedImage cut(BufferedImage page, Area area) {
         float scale = imageDpi / POINTS_PER_INCH;
-        int x = Math.max(0, Math.round((area.x0() - CROP_MARGIN) * scale));
-        int y = Math.max(0, Math.round((area.top() - CROP_MARGIN) * scale));
+        int x = Math.clamp(Math.round((area.x0() - CROP_MARGIN) * scale), 0, page.getWidth() - 1);
+        int y = Math.clamp(Math.round((area.top() - CROP_MARGIN) * scale), 0, page.getHeight() - 1);
         int width = Math.min(page.getWidth() - x, Math.round((area.width() + 2 * CROP_MARGIN) * scale));
         int height = Math.min(page.getHeight() - y, Math.round((area.height() + 2 * CROP_MARGIN) * scale));
         return page.getSubimage(x, y, Math.max(1, width), Math.max(1, height));
@@ -291,13 +332,21 @@ public class PdfReader {
 
     /**
      * Буквы страницы с местом и шрифтом: PDFTextStripper отдаёт каждую букву в {@code processTextPosition}.
-     * Повёрнутые буквы ({@code getDir()} не 0) — отдельно, с началом буквы на странице ({@code getX}, {@code getY} —
-     * отсчёт от левого верхнего угла): из них складывается повёрнутая таблица ({@link TurnedTable}).
+     * Направление буквы — как она видна: {@code getDir()} (по матрице текста) минус поворот страницы ({@code /Rotate},
+     * по часовой стрелке). Прямые буквы идут в текст: у них {@code getDir()} равно повороту страницы, и их место по
+     * направлению текста ({@code getXDirAdj}, {@code getYDirAdj}) — место на видимой странице. Повёрнутые на видимой
+     * странице — отдельно, с началом буквы на видимой странице ({@code getX}, {@code getY} — с учётом поворота
+     * страницы, отсчёт от левого верхнего угла): из них складывается повёрнутая таблица ({@link TurnedTable}).
      */
     private static final class GlyphCollector extends PDFTextStripper {
 
+        private final int rotation;
         private final List<Glyph> glyphs = new ArrayList<>();
         private final List<TurnedTable.Letter> turned = new ArrayList<>();
+
+        GlyphCollector(int rotation) {
+            this.rotation = rotation;
+        }
 
         @Override
         protected void processTextPosition(TextPosition position) {
@@ -311,7 +360,7 @@ public class PdfReader {
             String font = position.getFont() == null || position.getFont().getName() == null
                     ? "" : position.getFont().getName().replaceFirst(SUBSET_PREFIX, "");
             Glyph glyph = new Glyph(position.getUnicode(), area, position.getFontSizeInPt(), font);
-            int dir = Math.round(position.getDir());
+            int dir = Math.floorMod(Math.round(position.getDir()) - rotation, FULL_TURN);
             if (dir == TurnedTable.UPRIGHT) {
                 glyphs.add(glyph);
             } else {
@@ -322,13 +371,15 @@ public class PdfReader {
 
     /**
      * Рисунки, прямоугольники и горизонтальные линейки страницы. PDFGraphicsStreamEngine сообщает о каждой фигуре
-     * в координатах страницы (отсчёт от левого нижнего угла); здесь они переводятся в отсчёт от левого верхнего.
+     * в координатах страницы (отсчёт от левого нижнего угла); здесь они переводятся в координаты видимой страницы
+     * (с учётом {@code /Rotate}, отсчёт от левого верхнего угла, {@link #visible}).
      * Линейка — горизонтальный отрезок пути, который рисуется линией ({@code strokePath}), или прямоугольник ниже
      * {@link #RULE_HEIGHT}. Остальные операции рисования не нужны.
      */
     private static final class Shapes extends PDFGraphicsStreamEngine {
 
         private final PDRectangle box;
+        private final int rotation;
         private final List<Area> rectangles = new ArrayList<>();
         private final List<Area> images = new ArrayList<>();
         private final List<Area> segments = new ArrayList<>();
@@ -336,18 +387,16 @@ public class PdfReader {
         private final List<Area> pending = new ArrayList<>();
         private final Point2D.Float current = new Point2D.Float();
 
-        Shapes(PDPage page, PDRectangle box) {
+        Shapes(PDPage page, PDRectangle box, int rotation) {
             super(page);
             this.box = box;
+            this.rotation = rotation;
         }
 
         @Override
         public void appendRectangle(Point2D p0, Point2D p1, Point2D p2, Point2D p3) {
-            double minX = Math.min(Math.min(p0.getX(), p1.getX()), Math.min(p2.getX(), p3.getX()));
-            double maxX = Math.max(Math.max(p0.getX(), p1.getX()), Math.max(p2.getX(), p3.getX()));
-            double minY = Math.min(Math.min(p0.getY(), p1.getY()), Math.min(p2.getY(), p3.getY()));
-            double maxY = Math.max(Math.max(p0.getY(), p1.getY()), Math.max(p2.getY(), p3.getY()));
-            Area rectangle = area(minX, minY, maxX, maxY);
+            Area rectangle = area(List.of(visible(p0.getX(), p0.getY()), visible(p1.getX(), p1.getY()),
+                    visible(p2.getX(), p2.getY()), visible(p3.getX(), p3.getY())));
             if (rectangle.height() < RULE_HEIGHT) {
                 segments.add(rectangle);
             } else {
@@ -360,13 +409,29 @@ public class PdfReader {
             Matrix ctm = getGraphicsState().getCurrentTransformationMatrix();
             double x = ctm.getTranslateX();
             double y = ctm.getTranslateY();
-            images.add(area(x, y, x + ctm.getScalingFactorX(), y + ctm.getScalingFactorY()));
+            images.add(area(List.of(visible(x, y), visible(x + ctm.getScalingFactorX(), y + ctm.getScalingFactorY()))));
         }
 
-        private Area area(double minX, double minY, double maxX, double maxY) {
-            float left = box.getLowerLeftX();
-            float upper = box.getUpperRightY();
-            return new Area((float) (minX - left), (float) (upper - maxY), (float) (maxX - left), (float) (upper - minY));
+        /**
+         * @return точка страницы (отсчёт от левого нижнего угла, без поворота) на видимой странице: отсчёт от левого
+         *         верхнего угла, страница повёрнута по часовой стрелке на {@code /Rotate}
+         */
+        private Point2D.Float visible(double x, double y) {
+            float right = (float) (x - box.getLowerLeftX());
+            float up = (float) (y - box.getLowerLeftY());
+            return switch (rotation) {
+                case QUARTER -> new Point2D.Float(up, right);
+                case 2 * QUARTER -> new Point2D.Float(box.getWidth() - right, up);
+                case 3 * QUARTER -> new Point2D.Float(box.getHeight() - up, box.getWidth() - right);
+                default -> new Point2D.Float(right, box.getHeight() - up);
+            };
+        }
+
+        private static Area area(List<Point2D.Float> points) {
+            return new Area((float) points.stream().mapToDouble(point -> point.x).min().orElse(0),
+                    (float) points.stream().mapToDouble(point -> point.y).min().orElse(0),
+                    (float) points.stream().mapToDouble(point -> point.x).max().orElse(0),
+                    (float) points.stream().mapToDouble(point -> point.y).max().orElse(0));
         }
 
         @Override
@@ -380,9 +445,12 @@ public class PdfReader {
 
         @Override
         public void lineTo(float x, float y) {
-            // Точки пути PDFBox передаёт уже в координатах страницы (с учётом CTM), как и в appendRectangle.
-            if (Math.abs(current.y - y) < 1 && Math.abs(current.x - x) > 1) {
-                pending.add(area(Math.min(current.x, x), y, Math.max(current.x, x), y));
+            // Точки пути PDFBox передаёт уже в координатах страницы (с учётом CTM), как и в appendRectangle; линейка
+            // горизонтальна на видимой странице.
+            Point2D.Float from = visible(current.x, current.y);
+            Point2D.Float to = visible(x, y);
+            if (Math.abs(from.y - to.y) < 1 && Math.abs(from.x - to.x) > 1) {
+                pending.add(area(List.of(from, new Point2D.Float(to.x, from.y))));
             }
             current.setLocation(x, y);
         }

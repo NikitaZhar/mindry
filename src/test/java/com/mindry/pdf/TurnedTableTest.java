@@ -13,7 +13,7 @@ class TurnedTableTest {
     private static final float SIZE = 8;
 
     @Test
-    void enoughTurnedLettersGiveTableFrameWithMarginOfFontSize() {
+    void turnedTableIsOneGroupWithFrameMarginOfFontSize() {
         List<TurnedTable.Letter> letters = new ArrayList<>();
         for (int row = 0; row < 5; row++) {
             for (int column = 0; column < 4; column++) {
@@ -22,17 +22,26 @@ class TurnedTableTest {
         }
         letters.add(letter(" ", 10, 10, 90));
 
-        assertThat(TurnedTable.area(letters)).isEqualTo(new Area(100 - SIZE, 200 - SIZE, 180 + SIZE, 350 + SIZE));
+        List<List<TurnedTable.Letter>> groups = TurnedTable.groups(letters);
+
+        assertThat(groups).hasSize(1);
+        assertThat(TurnedTable.area(groups.getFirst())).isEqualTo(new Area(100 - SIZE, 200 - SIZE, 180 + SIZE, 350 + SIZE));
     }
 
     @Test
-    void fewTurnedLettersAreNotTable() {
-        List<TurnedTable.Letter> caption = new ArrayList<>();
-        for (int index = 0; index < Tables.MIN_GLYPHS - 1; index++) {
-            caption.add(letter("x", 50, 100 + index * 5, 90));
+    void farApartCaptionsAreSeparateGroupsAndShortOneIsKept() {
+        // Подписи осей двух графиков в разных концах страницы: две картинки, а не одна рамка через текст между ними.
+        List<TurnedTable.Letter> letters = new ArrayList<>();
+        for (int index = 0; index < 4; index++) {
+            letters.add(letter("y", 60, 150 + index * 5, 90));
+            letters.add(letter("t", 60, 550 + index * 5, 90));
         }
 
-        assertThat(TurnedTable.area(caption)).isNull();
+        List<List<TurnedTable.Letter>> groups = TurnedTable.groups(letters);
+
+        assertThat(groups).hasSize(2);
+        assertThat(TurnedTable.area(groups.get(0))).isEqualTo(new Area(60 - SIZE, 150 - SIZE, 60 + SIZE, 165 + SIZE));
+        assertThat(TurnedTable.area(groups.get(1))).isEqualTo(new Area(60 - SIZE, 550 - SIZE, 60 + SIZE, 565 + SIZE));
     }
 
     @Test

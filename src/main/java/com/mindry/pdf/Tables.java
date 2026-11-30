@@ -1,6 +1,7 @@
 package com.mindry.pdf;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -56,7 +57,7 @@ final class Tables {
      */
     static Area underCaption(float caption, List<Area> segments, float pageWidth, float pageHeight) {
         List<Area> rules = rules(segments, pageWidth).stream().filter(rule -> rule.top() > caption)
-                .sorted(java.util.Comparator.comparingDouble(Area::top)).toList();
+                .sorted(Comparator.comparingDouble(Area::top)).toList();
         if (rules.size() < 2) {
             return null;
         }
@@ -87,7 +88,7 @@ final class Tables {
         List<Area> below = rules(segments, pageWidth).stream()
                 .filter(rule -> rule.top() >= table.top() && rule.top() < stop)
                 .filter(rule -> rule.x0() < table.x1() && rule.x1() > table.x0())
-                .sorted(java.util.Comparator.comparingDouble(Area::top)).toList();
+                .sorted(Comparator.comparingDouble(Area::top)).toList();
         if (below.stream().noneMatch(rule -> Math.abs(rule.top() - table.bottom()) <= TOUCH)) {
             return table;
         }
@@ -114,7 +115,7 @@ final class Tables {
     /** Куски одной линейки — в одну; остаются линейки не уже доли страницы. */
     private static List<Area> rules(List<Area> segments, float pageWidth) {
         List<Area> sorted = new ArrayList<>(segments);
-        sorted.sort(java.util.Comparator.comparingDouble((Area segment) -> Math.round(segment.top()))
+        sorted.sort(Comparator.comparingDouble((Area segment) -> Math.round(segment.top()))
                 .thenComparingDouble(Area::x0));
         List<Area> merged = new ArrayList<>();
         for (Area segment : sorted) {

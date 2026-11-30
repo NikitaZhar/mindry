@@ -21,10 +21,10 @@ import com.mindry.text.Markdown;
  */
 public final class PlanText {
 
-    /** Заголовок ATX; закрывающие {@code #} — только после пробела, иначе «Learn C#» потерял бы «#». */
-    private static final Pattern HEADING = Pattern.compile("^(#{1,6})\\s+(.+?)(?:\\s+#+)?\\s*$");
+    /** Заголовок ATX — тот же, что у текста разделов ({@link Markdown#HEADING}). */
+    private static final Pattern HEADING = Markdown.HEADING;
     /** Начало и конец блока кода: строки внутри него — не заголовки. */
-    static final Pattern FENCE = Pattern.compile("^\\s{0,3}(```|~~~)");
+    static final Pattern FENCE = Markdown.FENCE;
     /** Ссылка Markdown на страницу раздела приложения: {@code ](/sections/45)}. */
     private static final Pattern SECTION_LINK = Pattern.compile("\\]\\(/sections/(\\d+)\\)");
     /** Знаки, которые в названии раздела ломают ссылку Markdown {@code [название](адрес)}: экранируются. */

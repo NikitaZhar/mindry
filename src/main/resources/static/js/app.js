@@ -370,8 +370,10 @@ document.addEventListener('DOMContentLoaded', () => {
             } else if (event.target.closest('[data-picker-back]')) {
                 showSources();
             } else if (choice) {
-                insertLine(editor, choice.dataset.insert);
+                // Сначала закрыть окно: пока модальное окно открыто, поле плана за ним не получает фокус, и вставка
+                // ушла бы в поле «Найти раздел…».
                 dialog.close();
+                insertLine(editor, choice.dataset.insert);
             }
         });
     });
@@ -389,7 +391,8 @@ function insertLine(editor, line) {
     editor.setSelectionRange(end, end);
     // insertText — как ввод с клавиатуры: вставка попадает в историю поля (Ctrl+Z её отменяет) и сама даёт событие
     // input (предпросмотр обновляется). Браузер без этой команды — запасной путь без истории.
-    if (!document.execCommand('insertText', false, insert)) {
+    // Команда пишет в поле с фокусом: если фокус не в поле плана — тоже запасной путь, а не вставка в чужое поле.
+    if (document.activeElement !== editor || !document.execCommand('insertText', false, insert)) {
         editor.setRangeText(insert, end, end, 'end');
         editor.dispatchEvent(new Event('input'));
     }

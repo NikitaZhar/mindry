@@ -57,11 +57,27 @@ class MarkdownTest {
                 ## Раздел 1
                 ### Подраздел
                 Текст.
-                """).parts());
+                """));
 
         assertThat(parts).extracting(Markdown.Part::title).containsExactly("Глава", "Раздел 1", "Подраздел");
         assertThat(parts.getFirst().markdown()).isEqualTo("Вступление.\n\n### Навыки главы\n\n- Skill 1.1");
         assertThat(parts.get(2).depth()).isEqualTo(2);
+    }
+
+    @Test
+    void mergedSubsectionKeepsItsHeadingLevelAndPageAddress() {
+        // Аудит §55, п. 7: текст главы с «##»; влитый «####» остаётся «####», пометка адреса страницы — под ним.
+        List<Markdown.Part> parts = Markdown.nested(Markdown.split("""
+                ## Глава
+                Вступление.
+                #### Деталь
+                <!-- source: https://learn.microsoft.com/a -->
+                Текст детали.
+                """));
+
+        assertThat(parts).hasSize(1);
+        assertThat(parts.getFirst().markdown()).isEqualTo(
+                "Вступление.\n\n#### Деталь\n<!-- source: https://learn.microsoft.com/a -->\n\nТекст детали.");
     }
 
     @Test

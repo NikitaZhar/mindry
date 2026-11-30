@@ -234,8 +234,8 @@ class PdfMarkdownTest {
         glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 350));
         glyphs.addAll(word("Virtual network rules", SANS_BOLD, 16.9f, 10, LEFT, 400));
         glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 450));
-        List<Bookmark> bookmarks = List.of(new Bookmark("Chapter 2 Implement storage", 0),
-                new Bookmark("Skill 2.1: Configure access to storage", 1), new Bookmark("Configure storage firewalls", 2));
+        List<Bookmark> bookmarks = List.of(new Bookmark("Chapter 2 Implement storage", 1),
+                new Bookmark("Skill 2.1: Configure access to storage", 2), new Bookmark("Configure storage firewalls", 3));
 
         String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks)), "", List.of()).markdown();
 
@@ -283,6 +283,73 @@ class PdfMarkdownTest {
 
         assertThat(markdown).startsWith("# CHAPTER 3 Introducing Operators\n")
                 .contains("\n## Working with Binary Arithmetic Operators\n", "\n### Storage firewall\n");
+    }
+
+    @Test
+    void sectionRightUnderChapterTitleStaysSeparateHeading() {
+        // Аудит §55: «Chapter 2 Operators» и через 40 пт «Overview» — вместе покрывают закладку главы, но «Overview» не
+        // кусок её названия: отдельный раздел.
+        String body = "Body text of the section with more words to be the main font of it.";
+        List<Glyph> glyphs = new ArrayList<>();
+        glyphs.addAll(word("Chapter 2 Operators", SANS_BOLD, 30, 16, LEFT, 100));
+        glyphs.addAll(word("Overview", SANS_BOLD, 21.2f, 12, LEFT, 140));
+        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 200));
+        List<Bookmark> bookmarks = List.of(new Bookmark("Chapter 2 Operators", 1), new Bookmark("Overview", 2));
+
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks)), "", List.of()).markdown();
+
+        assertThat(markdown).startsWith("# Chapter 2 Operators\n").contains("\n## Overview\n");
+    }
+
+    @Test
+    void finishedAddressAtLineEndKeepsSpaceBeforeNextWord() {
+        String text = "Body text of the section with more words to be the main font of it.";
+        List<Glyph> glyphs = new ArrayList<>();
+        glyphs.addAll(word(text, SERIF, 15, SERIF_WIDTH, LEFT, 100));
+        glyphs.addAll(word("For details visit https://learn.microsoft.com/", SERIF, 15, SERIF_WIDTH, LEFT, 100 + LEADING));
+        glyphs.addAll(word("to learn more about the service and its many options.", SERIF, 15, SERIF_WIDTH, LEFT, 100 + 2 * LEADING));
+
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
+
+        assertThat(markdown).contains("https://learn.microsoft.com/ to learn more");
+    }
+
+    @Test
+    void chapterOnlyBookmarksStillGiveSectionAndSubsectionLevels() {
+        // Решение владельца 30.11: закладки только у глав — разделы `##`, подразделы `###`, как по размеру шрифта.
+        String body = "Body text of the section with more words to be the main font of it.";
+        List<Glyph> glyphs = new ArrayList<>();
+        glyphs.addAll(word("Operators", SANS_BOLD, 30, 16, LEFT, 100));
+        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 150));
+        glyphs.addAll(word("Unary Operators", SANS_BOLD, 21.2f, 12, LEFT, 200));
+        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 250));
+        glyphs.addAll(word("Increment Operators", SANS_BOLD, 16.9f, 10, LEFT, 300));
+        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 350));
+
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT,
+                List.of(new Bookmark("Chapter 2 Operators", 1)))), "", List.of()).markdown();
+
+        assertThat(markdown).startsWith("# Operators\n").contains("\n## Unary Operators\n", "\n### Increment Operators\n");
+    }
+
+    @Test
+    void bodyTextLineEndingWithPageNumberIsKept() {
+        // Решение владельца 30.11: строка основного шрифта внизу страницы 61 с «61» на конце — текст, не колонтитул.
+        String[] heads = {"60 CHAPTER 1 Manage Azure identities", "Skill 1.1: Manage users CHAPTER 1 61",
+                "62 CHAPTER 1 Manage Azure identities"};
+        List<PdfPage> pages = new ArrayList<>();
+        for (String head : heads) {
+            List<Glyph> glyphs = new ArrayList<>(word(head, SERIF, 9, 5, LEFT, 40));
+            glyphs.addAll(word("Body text of the page with enough words to be the main font of it.", SERIF, 15, SERIF_WIDTH, LEFT, 300));
+            pages.add(new PdfPage(glyphs, List.of(), PAGE_HEIGHT));
+        }
+        List<Glyph> second = new ArrayList<>(pages.get(1).glyphs());
+        second.addAll(word("and the value of the counter is 61", SERIF, 15, SERIF_WIDTH, LEFT, 740));
+        pages.set(1, new PdfPage(second, List.of(), PAGE_HEIGHT));
+
+        String markdown = PdfMarkdown.build(pages, "", List.of()).markdown();
+
+        assertThat(markdown).contains("the value of the counter is 61").doesNotContain("Skill 1.1");
     }
 
     /** Слово или строка: буквы одна за другой, пробел — пустое место шириной в букву. */

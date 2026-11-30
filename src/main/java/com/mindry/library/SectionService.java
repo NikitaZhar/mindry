@@ -240,7 +240,7 @@ public class SectionService {
         Section section = sections.findById(id).orElseThrow(() -> new SectionNotFoundException(id));
         Markdown.Split split = Markdown.split(markdown == null ? "" : markdown);
         // Уровни в окне правки ставит пользователь: «###» без «##» над ним — заголовок в тексте, а не раздел.
-        List<Markdown.Part> parts = Markdown.nested(split.parts());
+        List<Markdown.Part> parts = Markdown.nested(split);
         boolean oneRoot = !parts.isEmpty() && parts.stream().filter(part -> part.depth() == 0).count() == 1
                 && parts.getFirst().depth() == 0;
         if (!split.leading().isEmpty() || !oneRoot) {

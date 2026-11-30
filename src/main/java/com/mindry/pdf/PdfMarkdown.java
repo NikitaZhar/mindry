@@ -1,17 +1,15 @@
 package com.mindry.pdf;
 
-import java.text.Normalizer;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.mindry.text.Footnotes;
@@ -37,8 +35,8 @@ import com.mindry.text.Footnotes;
  *   текст сноски {@code [^N]: …}; тексты сносок ставятся перед заголовком, следующим за ссылкой, метки без повторов между главами ({@link Footnotes}).</li>
  *   <li><b>Мусор.</b> Колонтитулы — строки в верхней и нижней 15% страницы, повторённые хотя бы на двух страницах
  *   (цифры не сравниваются), и строки поля с номером этой страницы в начале или в конце: номер книги = номер страницы
- *   фрагмента + сдвиг, сдвиг — по повторённым колонтитулам («Chapter summary CHAPTER 1 61» встречается раз в главе);
- *   номер страницы в поле; строки по шаблонам из настроек (водяные знаки и т. п.).</li>
+ *   фрагмента + сдвиг, сдвиг — по повторённым колонтитулам («Chapter summary CHAPTER 1 61» встречается раз в главе),
+ *   кроме строк основного шрифта («…the value is 61» внизу страницы 61 — текст); номер страницы в поле; строки по шаблонам из настроек (водяные знаки и т. п.).</li>
  *   <li><b>Рисунки и таблицы</b> — картинками на своём месте: {@code ![текст таблицы](figure:N)}.</li>
  * </ul>
  */
@@ -59,6 +57,8 @@ public final class PdfMarkdown {
     private static final Pattern MARKDOWN_SPECIAL = Pattern.compile("([\\\\`*_<\\[\\]])");
     /** Конец абзаца — адрес, перенесённый на следующую строку после «/» или «-»: строка продолжает адрес без пробела. */
     private static final Pattern BROKEN_URL = Pattern.compile("https?://\\S*[/-]$");
+    /** Знак или цифра в слове — оно часть адреса, а не обычное слово текста. */
+    private static final Pattern URL_TAIL = Pattern.compile("[\\d/.\\-_?=#&%~]");
     private static final Pattern PAGE_NUMBER = Pattern.compile("^(\\d{1,4}|[ivxlcdm]{1,8})$", Pattern.CASE_INSENSITIVE);
     private static final Pattern DIGITS = Pattern.compile("\\d+");
     /** Номер в начале или в конце строки поля: «61» в «Chapter summary CHAPTER 1 61», «60» в «60 CHAPTER 1 …». */
@@ -78,7 +78,7 @@ public final class PdfMarkdown {
     /** Межстрочный интервал строки не меньше её размера шрифта во столько раз (для врезок другим шрифтом). */
     private static final float MIN_LINE_SPACING = 1.25f;
     private static final float CODE_BLANK_SPACING = 1.6f;
-    private static final float HEADING_JOIN_SPACING = 1.6f;
+    static final float HEADING_JOIN_SPACING = 1.6f;
     private static final float DEFAULT_LEADING = 1.2f;
     private static final float INDENT_SHARE = 0.8f;
     private static final float SHORT_LINE_SHARE = 3;
@@ -86,14 +86,10 @@ public final class PdfMarkdown {
     private static final float HEADING_SIZE_RATIO = 1.3f;
     /** Врезка — шрифт не крупнее основного во столько раз. */
     private static final float NOTE_SIZE_RATIO = 1.3f;
-    private static final int HEADING_LEVELS = 3;
-    private static final int MAX_LEVEL = 6;
+    static final int HEADING_LEVELS = 3;
+    static final int MAX_LEVEL = 6;
     /** Строка заголовка — не короче (букв): одиночный знак другим шрифтом — не заголовок. */
-    private static final int MIN_HEADING_GLYPHS = 3;
-    /** Закладка, которая короче строки, совпадает с ней, если в ней не меньше стольких букв и цифр. */
-    private static final int MIN_TITLE_KEY = 4;
-    /** Заголовок совпадает с закладкой, если покрывает не меньше этой доли её названия (или она — его). */
-    private static final float MIN_COVER = 0.6f;
+    static final int MIN_HEADING_GLYPHS = 3;
     private static final float MARGIN_SHARE = 0.15f;
     private static final int RUNNING_PAGES = 2;
     /** Продолжение сноски — в нижней части страницы, ниже этой доли высоты. */
@@ -119,9 +115,9 @@ public final class PdfMarkdown {
      */
     public static Result build(List<PdfPage> pages, String language, List<Pattern> junk) {
         Body body = Body.of(pages);
-        List<List<Line>> lines = withoutJunk(pages, pages.stream().map(page -> lines(page.glyphs(), body.size())).toList(), junk);
+        List<List<Line>> lines = withoutJunk(pages, pages.stream().map(page -> lines(page.glyphs(), body.size())).toList(), junk, body);
         List<List<Bookmark>> bookmarks = pages.stream().map(PdfPage::bookmarks).toList();
-        Style style = new Style(body, headingLevels(lines, body), leading(lines, body), Outline.of(lines, bookmarks, body));
+        Style style = new Style(body, headingLevels(lines, body), leading(lines, body), BookmarkOutline.of(lines, bookmarks, body));
         Writer writer = new Writer(style, language);
         for (int index = 0; index < pages.size(); index++) {
             writer.page(lines.get(index), pages.get(index).figures(), pages.get(index).height());
@@ -150,7 +146,7 @@ public final class PdfMarkdown {
     }
 
     /** Основной шрифт текста: семейство и размер. */
-    private record Body(String family, float size) {
+    record Body(String family, float size) {
 
         static Body of(List<PdfPage> pages) {
             Map<String, Integer> counts = new HashMap<>();
@@ -194,11 +190,11 @@ public final class PdfMarkdown {
      * Всё, что измерено на фрагменте: основной шрифт, размеры заголовков по уровням (когда у PDF нет закладок),
      * межстрочный интервал, уровни по закладкам.
      */
-    private record Style(Body body, Map<Float, Integer> levels, float leading, Outline outline) {
+    private record Style(Body body, Map<Float, Integer> levels, float leading, BookmarkOutline outline) {
     }
 
     /** @return строка целиком набрана шрифтом заголовка одного размера */
-    private static boolean isHeadingLine(List<Glyph> visible, Body body) {
+    static boolean isHeadingLine(List<Glyph> visible, Body body) {
         if (visible.isEmpty()) {
             return false;
         }
@@ -206,168 +202,6 @@ public final class PdfMarkdown {
         return visible.stream().allMatch(glyph -> rounded(glyph.size()) == size && body.isHeadingFont(glyph.font(), size));
     }
 
-    /**
-     * Уровни заголовков по закладкам PDF. Насыщенность и семейство шрифта на уровень не влияют.
-     * <ul>
-     * <li>Сравниваются буквы и цифры строчными, без пробелов и знаков: {@link #key}.</li>
-     * <li>Строки шрифта заголовка, идущие подряд на странице, — один заголовок в несколько строк: сначала с закладкой
-     * сравнивается он целиком, не совпал — каждая строка отдельно.</li>
-     * <li>Совпадение — когда текст покрывает не меньше {@link #MIN_COVER} названия закладки: его буквы идут в названии по
-     * порядку («Chapter Operators» — «Chapter 2 Operators»), или название целиком внутри текста. Начало чужого названия
-     * («Storage firewall» — «Configure Azure Storage firewalls and virtual networks») не совпадение.</li>
-     * <li>Строка, которая покрывает меньше, но стоит вплотную к совпавшей строке той же закладки («CHAPTER 3» над
-     * «Introducing IoC and DI in Spring»), входит в тот же заголовок; на размеры уровней она не влияет.</li>
-     * <li>Уровень — место глубины закладки среди глубин совпавших закладок фрагмента: самая верхняя — {@code #}.</li>
-     * </ul>
-     *
-     * @param matched     строка → её закладка (по тождеству строки)
-     * @param attached    строки, вошедшие в заголовок соседней строки
-     * @param depthLevels глубина закладки → уровень; пусто — закладок нет или ни одна не совпала, уровни по размеру
-     * @param sizeLevels  размер совпавшего заголовка → уровень первого совпадения этого размера
-     * @param smallest    наименьший размер совпавшего заголовка
-     * @param extra       крупнейший размер заголовков мельче {@code smallest} (их нет в закладках) или 0
-     */
-    private record Outline(Map<Line, Bookmark> matched, Set<Line> attached, Map<Integer, Integer> depthLevels,
-                           Map<Float, Integer> sizeLevels, float smallest, float extra) {
-
-        static final Outline NONE = new Outline(Map.of(), Set.of(), Map.of(), Map.of(), 0, 0);
-
-        static Outline of(List<List<Line>> pages, List<List<Bookmark>> bookmarks, Body body) {
-            Map<Line, Bookmark> matched = new IdentityHashMap<>();
-            Set<Line> attached = Collections.newSetFromMap(new IdentityHashMap<>());
-            for (int index = 0; index < pages.size(); index++) {
-                if (!bookmarks.get(index).isEmpty()) {
-                    match(pages.get(index), bookmarks.get(index), body, matched, attached);
-                }
-            }
-            if (matched.isEmpty()) {
-                return NONE;
-            }
-            List<Integer> ordered = matched.values().stream().map(Bookmark::depth).distinct().sorted().toList();
-            Map<Integer, Integer> depthLevels = new HashMap<>();
-            for (int index = 0; index < ordered.size(); index++) {
-                depthLevels.put(ordered.get(index), Math.min(MAX_LEVEL, index + 1));
-            }
-            Map<Float, Integer> sizeLevels = new HashMap<>();
-            List<Float> unmatched = new ArrayList<>();
-            for (List<Line> lines : pages) {
-                for (Line line : lines) {
-                    List<Glyph> visible = visible(line);
-                    if (!isHeadingLine(visible, body)) {
-                        continue;
-                    }
-                    float size = rounded(visible.getFirst().size());
-                    Bookmark bookmark = matched.get(line);
-                    if (bookmark == null) {
-                        if (visible.size() >= MIN_HEADING_GLYPHS) {
-                            unmatched.add(size);
-                        }
-                    } else if (!attached.contains(line)) {
-                        sizeLevels.putIfAbsent(size, depthLevels.get(bookmark.depth()));
-                    }
-                }
-            }
-            float smallest = sizeLevels.keySet().stream().min(Float::compare).orElse(0f);
-            float extra = unmatched.stream().filter(size -> size < smallest).max(Float::compare).orElse(0f);
-            return new Outline(matched, attached, depthLevels, sizeLevels, smallest, extra);
-        }
-
-        /** Сопоставление строк шрифта заголовка одной страницы с её закладками (см. описание записи). */
-        private static void match(List<Line> page, List<Bookmark> bookmarks, Body body, Map<Line, Bookmark> matched,
-                                  Set<Line> attached) {
-            List<Line> lines = page.stream().sorted(Comparator.comparingDouble(Line::bottom)).toList();
-            List<Boolean> heading = lines.stream().map(line -> isHeadingLine(visible(line), body)).toList();
-            for (int start = 0; start < lines.size(); start++) {
-                if (!heading.get(start)) {
-                    continue;
-                }
-                int end = start;
-                while (end + 1 < lines.size() && heading.get(end + 1) && lines.get(end + 1).bottom() - lines.get(end).bottom()
-                        < HEADING_JOIN_SPACING * Math.max(size(lines.get(end)), size(lines.get(end + 1)))) {
-                    end++;
-                }
-                List<Line> block = lines.subList(start, end + 1);
-                Bookmark whole = block.size() > 1
-                        ? best(block.stream().map(line -> key(plain(line))).reduce("", String::concat), bookmarks) : null;
-                for (Line line : block) {
-                    Bookmark own = whole != null ? whole : best(key(plain(line)), bookmarks);
-                    if (own != null) {
-                        matched.put(line, own);
-                    }
-                }
-                start = end;
-            }
-            for (int index = 0; index < lines.size(); index++) {
-                Line line = lines.get(index);
-                if (!heading.get(index) || matched.containsKey(line)) {
-                    continue;
-                }
-                for (int near : new int[] {index - 1, index + 1}) {
-                    Bookmark neighbour = near >= 0 && near < lines.size() ? matched.get(lines.get(near)) : null;
-                    if (neighbour != null && !attached.contains(lines.get(near))
-                            && isSubsequence(key(plain(line)), key(neighbour.title()))) {
-                        matched.put(line, neighbour);
-                        attached.add(line);
-                        break;
-                    }
-                }
-            }
-        }
-
-        /** @return закладка, которую текст покрывает полнее всех, если не меньше {@link #MIN_COVER}, иначе {@code null} */
-        private static Bookmark best(String key, List<Bookmark> bookmarks) {
-            Bookmark best = null;
-            float bestCover = MIN_COVER;
-            for (Bookmark bookmark : bookmarks) {
-                float cover = cover(key, key(bookmark.title()));
-                if (cover >= bestCover) {
-                    best = bookmark;
-                    bestCover = cover;
-                }
-            }
-            return best;
-        }
-
-        /** @return доля названия закладки, которую покрывает текст строки (0 — не совпадает) */
-        static float cover(String key, String title) {
-            if (key.isEmpty() || title.isEmpty()) {
-                return 0;
-            }
-            if (isSubsequence(key, title)) {
-                return (float) key.length() / title.length();
-            }
-            return title.length() >= MIN_TITLE_KEY && key.contains(title) ? (float) title.length() / key.length() : 0;
-        }
-
-        /** @return буквы {@code part} идут в {@code whole} в том же порядке (возможно, с пропусками) */
-        private static boolean isSubsequence(String part, String whole) {
-            int found = 0;
-            for (int index = 0; index < whole.length() && found < part.length(); index++) {
-                if (whole.charAt(index) == part.charAt(found)) {
-                    found++;
-                }
-            }
-            return !part.isEmpty() && found == part.length();
-        }
-
-        private static float size(Line line) {
-            List<Glyph> visible = visible(line);
-            return visible.isEmpty() ? 0 : visible.getFirst().size();
-        }
-
-        boolean present() {
-            return !depthLevels.isEmpty();
-        }
-
-        int deepest() {
-            return depthLevels.values().stream().max(Integer::compare).orElse(0);
-        }
-
-        /** @return только буквы и цифры строчными, лигатуры разобраны: «Chapter 2: Operators» → «chapter2operators» */
-        static String key(String text) {
-            return Normalizer.normalize(text, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", "");
-        }
-    }
 
     /**
      * Строки страницы. Мелкие не моноширинные буквы (номера сносок) не образуют своей строки, а приклеиваются к строке,
@@ -438,7 +272,7 @@ public final class PdfMarkdown {
     }
 
     /** Строки без колонтитулов, номеров страниц и строк-мусора по шаблонам. */
-    private static List<List<Line>> withoutJunk(List<PdfPage> pages, List<List<Line>> lines, List<Pattern> junk) {
+    private static List<List<Line>> withoutJunk(List<PdfPage> pages, List<List<Line>> lines, List<Pattern> junk, Body body) {
         Map<String, Integer> repeats = new HashMap<>();
         for (int index = 0; index < pages.size(); index++) {
             float height = pages.get(index).height();
@@ -457,7 +291,7 @@ public final class PdfMarkdown {
                 }
                 return !inMargin(line, height)
                         || (repeats.getOrDefault(runningKey(line), 0) < RUNNING_PAGES && !PAGE_NUMBER.matcher(text).matches()
-                        && (expected == null || !expected.equals(edgeNumber(spaced(line)))));
+                        && (expected == null || body.isBodyLine(line) || !expected.equals(edgeNumber(spaced(line)))));
             }).toList());
         }
         return kept;
@@ -475,7 +309,7 @@ public final class PdfMarkdown {
             int page = index;
             lines.get(index).stream()
                     .filter(line -> inMargin(line, height) && repeats.getOrDefault(runningKey(line), 0) >= RUNNING_PAGES)
-                    .map(line -> edgeNumber(spaced(line))).filter(java.util.Objects::nonNull).distinct()
+                    .map(line -> edgeNumber(spaced(line))).filter(Objects::nonNull).distinct()
                     .forEach(number -> votes.merge(number - page, 1, Integer::sum));
         }
         return votes.entrySet().stream().filter(vote -> vote.getValue() >= RUNNING_PAGES)
@@ -501,7 +335,7 @@ public final class PdfMarkdown {
 
     /** @return номер в начале или в конце строки ({@link #EDGE_NUMBER}) или {@code null} */
     private static Integer edgeNumber(String text) {
-        java.util.regex.Matcher number = EDGE_NUMBER.matcher(text);
+        Matcher number = EDGE_NUMBER.matcher(text);
         if (!number.find()) {
             return null;
         }
@@ -695,7 +529,7 @@ public final class PdfMarkdown {
         private int headingLevel(Line line, List<Glyph> visible, float spacing, Line next) {
             float size = rounded(visible.getFirst().size());
             boolean headingFont = isHeadingLine(visible, body);
-            Outline outline = style.outline();
+            BookmarkOutline outline = style.outline();
             if (outline.present()) {
                 if (headingFont) {
                     int level = outlineLevel(line, visible, size);
@@ -712,17 +546,17 @@ public final class PdfMarkdown {
             float paragraphSpacing = PARAGRAPH_SPACING * Math.max(style.leading(), MIN_LINE_SPACING * body.size());
             boolean standsAlone = (previousBottom == null || spacing > paragraphSpacing)
                     && (next == null || next.bottom() - line.bottom() > paragraphSpacing);
-            int above = outline.present() ? lastOutlineLevel + (outline.extra() > 0 ? 1 : 0) : style.levels().size();
+            int above = outline.present() ? lastOutlineLevel + outline.extras().size() : style.levels().size();
             return boldLine && standsAlone ? Math.min(MAX_LEVEL, above + 1) : 0;
         }
 
         /**
-         * Уровень строки шрифта заголовка при закладках: совпала с закладкой — уровень закладки; размера {@code extra} —
-         * на один ниже последнего заголовка из закладок; не совпала, но не мельче совпавших — уровень последнего
+         * Уровень строки шрифта заголовка при закладках: совпала с закладкой — уровень закладки; размер из {@code extras}
+         * — на один (второй размер — на два) ниже последнего заголовка из закладок; не совпала, но не мельче совпавших — уровень последнего
          * совпавшего заголовка ближайшего размера не меньше её (крупнее всех — 1); иначе 0.
          */
         private int outlineLevel(Line line, List<Glyph> visible, float size) {
-            Outline outline = style.outline();
+            BookmarkOutline outline = style.outline();
             Bookmark bookmark = outline.matched().get(line);
             if (bookmark != null) {
                 int level = outline.depthLevels().get(bookmark.depth());
@@ -732,8 +566,9 @@ public final class PdfMarkdown {
                 }
                 return level;
             }
-            if (size == outline.extra()) {
-                return Math.min(MAX_LEVEL, lastOutlineLevel + 1);
+            int extra = outline.extras().indexOf(size);
+            if (extra >= 0) {
+                return Math.min(MAX_LEVEL, lastOutlineLevel + 1 + extra);
             }
             if (size >= outline.smallest() && visible.size() >= MIN_HEADING_GLYPHS) {
                 Map.Entry<Float, Integer> nearest = outlineSizes.ceilingEntry(size);
@@ -793,12 +628,29 @@ public final class PdfMarkdown {
             }
             boolean hyphenated = !paragraph.isEmpty() && paragraph.charAt(paragraph.length() - 1) == '-'
                     && !next.isEmpty() && Character.isLowerCase(next.charAt(0));
-            boolean urlGoesOn = BROKEN_URL.matcher(paragraph).find() && !next.isEmpty()
-                    && !Character.isWhitespace(next.charAt(0));
+            boolean urlGoesOn = BROKEN_URL.matcher(paragraph).find() && isUrlTail(next);
             if (!paragraph.isEmpty() && !hyphenated && !urlGoesOn) {
                 paragraph.append(' ');
             }
             paragraph.append(next);
+        }
+
+        /**
+         * @return строка — продолжение адреса, перенесённого после «/» или «-»: её первое слово (без знаков
+         *         препинания в конце) с цифрой или знаком адреса ({@code az-104.}, {@code en-us/guides}) или оно одно в
+         *         строке. Простое слово, за которым идёт
+         *         текст («to learn more»), — уже не адрес: законченный адрес на «/» со следующим словом не склеивается.
+         */
+        private static boolean isUrlTail(String next) {
+            if (next.isEmpty() || Character.isWhitespace(next.charAt(0))) {
+                return false;
+            }
+            int space = next.indexOf(' ');
+            if (space < 0) {
+                return true;
+            }
+            String word = next.substring(0, space).replaceAll("[.,;:!?)\\]*]+$", "");
+            return URL_TAIL.matcher(word).find();
         }
 
         /** @return абзац кончается маркером ровно этой длины («**», но не «***»; «*», но не «**») */
@@ -958,7 +810,7 @@ public final class PdfMarkdown {
         return text.toString().strip();
     }
 
-    private static List<Glyph> visible(Line line) {
+    static List<Glyph> visible(Line line) {
         return line.glyphs().stream().filter(glyph -> !glyph.text().isBlank()).toList();
     }
 
@@ -982,7 +834,7 @@ public final class PdfMarkdown {
         return font.substring(0, end);
     }
 
-    private static float rounded(float size) {
+    static float rounded(float size) {
         return Math.round(size * SIZE_STEP) / SIZE_STEP;
     }
 

@@ -27,8 +27,9 @@ public final class Markdown {
     public static final int SECTION_LEVELS = 3;
 
     /** Заголовок ATX; закрывающие {@code #} — только после пробела, иначе «Learn C#» потерял бы «#» (как в CommonMark). */
-    private static final Pattern HEADING = Pattern.compile("^(#{1,6})\\s+(.+?)(?:\\s+#+)?\\s*$");
-    private static final Pattern FENCE = Pattern.compile("^\\s{0,3}(```|~~~)");
+    public static final Pattern HEADING = Pattern.compile("^(#{1,6})\\s+(.+?)(?:\\s+#+)?\\s*$");
+    /** Начало и конец блока кода: строки внутри него — не заголовки. */
+    public static final Pattern FENCE = Pattern.compile("^\\s{0,3}(```|~~~)");
     private static final List<Extension> EXTENSIONS = List.of(TablesExtension.create(), FootnotesExtension.create());
     private static final Parser PARSER = Parser.builder().extensions(EXTENSIONS).build();
     private static final HtmlRenderer RENDERER = HtmlRenderer.builder().extensions(EXTENSIONS).build();
@@ -128,14 +129,15 @@ public final class Markdown {
         if (title != null) {
             parts.add(part(title, depth, body.toString()));
         }
-        return new Split(leading.toString().strip(), parts);
+        return new Split(leading.toString().strip(), parts, top);
     }
 
     /**
      * @param leading текст до первого заголовка
      * @param parts   части под заголовками
+     * @param top     число {@code #} у заголовков верхнего уровня (у части глубины {@code d} их {@code top + d})
      */
-    public record Split(String leading, List<Part> parts) {
+    public record Split(String leading, List<Part> parts, int top) {
     }
 
     /**
@@ -143,15 +145,20 @@ public final class Markdown {
      * первого {@code ##}) остаётся заголовком в тексте главы, а не становится разделом. Иначе такой подраздел
      * поднимался бы на уровень разделов, и при следующей правке вместо {@code ###} стоял бы {@code ##}.
      *
-     * @param parts части по порядку ({@link #split}); первая — верхнего уровня
+     * Заголовок влитой части — с тем же числом {@code #}, что в тексте ({@code top + depth}: после {@code ##} заголовок
+     * {@code ####} остаётся {@code ####}), под ним — пометка адреса её страницы, если он был: при следующей правке
+     * часть снова получит свой адрес.
+     *
+     * @param split деление текста ({@link #split}); первая часть — верхнего уровня
      * @return части, в которых каждая следующая не глубже предыдущей больше чем на один уровень
      */
-    public static List<Part> nested(List<Part> parts) {
+    public static List<Part> nested(Split split) {
         List<Part> result = new ArrayList<>();
-        for (Part part : parts) {
+        for (Part part : split.parts()) {
             Part previous = result.isEmpty() ? null : result.getLast();
             if (previous != null && part.depth() > previous.depth() + 1) {
-                String heading = "#".repeat(part.depth() + 1) + " " + part.title();
+                String heading = "#".repeat(split.top() + part.depth()) + " " + part.title()
+                        + (part.origin() == null ? "" : "\n" + originMark(part.origin()));
                 String text = (previous.markdown() + "\n\n" + heading + "\n\n" + part.markdown()).strip();
                 result.set(result.size() - 1, new Part(previous.title(), previous.depth(), text, previous.origin()));
             } else {
