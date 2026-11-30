@@ -39,5 +39,10 @@ class PdfSampleRun {
                     .append(glyph.area()).append('\n');
         }
         Files.writeString(Path.of(out.toString().replace(".md", ".glyphs.tsv")), glyphs);
+        // Картинки рисунков и таблиц страницы разбора — чтобы посмотреть вырезку: <out>-figure-N.png.
+        List<Figure> figures = pages.get(dump).figures();
+        for (int index = 0; index < figures.size(); index++) {
+            Files.write(Path.of(out.toString().replace(".md", "-figure-" + (index + 1) + ".png")), figures.get(index).png());
+        }
     }
 }

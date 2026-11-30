@@ -3,14 +3,16 @@
 <body>
 <!--
   План темы — дерево узлов любой глубины; под названием — HTML текста узла (материалы списком). Фрагмент вызывает сам себя для вложенных узлов; рекурсия кончается
-  на узлах без вложенных (пустой список — ни одного li). Узел свёрнут (details): при десятках этапов видны только названия.
+  на узлах без вложенных (пустой список — ни одного li). Узлы верхнего уровня (depth 0) свёрнуты (details): при
+  десятках этапов видны только их названия; вложенные раскрыты — раскрытый этап сразу показывает разделы и материалы.
+  Возврат из раздела (#from-N в адресе) раскрывает узлы с материалом и показывает его (app.js).
 -->
-<ul th:fragment="nodes(items)" th:unless="${items.isEmpty()}" class="plan">
+<ul th:fragment="nodes(items, depth)" th:unless="${items.isEmpty()}" class="plan">
     <li th:each="item : ${items}">
-        <details>
+        <details th:open="${depth > 0}">
             <summary th:text="${item.title()}">Этап 0. Пререквизиты</summary>
             <div class="plan-text" th:unless="${item.html().isEmpty()}" th:utext="${item.html()}"></div>
-            <ul th:replace="~{fragments/plan :: nodes(${item.children()})}"></ul>
+            <ul th:replace="~{fragments/plan :: nodes(${item.children()}, ${depth + 1})}"></ul>
         </details>
     </li>
 </ul>

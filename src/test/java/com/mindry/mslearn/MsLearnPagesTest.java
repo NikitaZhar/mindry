@@ -16,6 +16,15 @@ class MsLearnPagesTest {
     private static final String UNIT = MODULE + "3-how-azure-cloud-shell-works";
 
     @Test
+    void trainingAddressIsRecognizedOtherPagesAreNot() {
+        assertThat(MsLearnPages.isTraining("https://learn.microsoft.com/en-us/training/paths/az-104-manage-identities-governance/")).isTrue();
+        assertThat(MsLearnPages.isTraining(" https://LEARN.microsoft.com/training/modules/intro-to-azure-fundamentals/ ")).isTrue();
+        assertThat(MsLearnPages.isTraining("https://learn.microsoft.com/en-us/azure/role-based-access-control/overview")).isFalse();
+        assertThat(MsLearnPages.isTraining("https://docs.spring.io/spring-framework/reference/core.html")).isFalse();
+        assertThat(MsLearnPages.isTraining("не адрес")).isFalse();
+    }
+
+    @Test
     void normalizeAddsLocaleAndDropsQueryAndAnchor() {
         assertThat(MsLearnPages.normalize("https://learn.microsoft.com/training/paths/az-104-administrator-prerequisites/?WT.mc_id=x#top", "en-us"))
                 .isEqualTo("https://learn.microsoft.com/en-us/training/paths/az-104-administrator-prerequisites/");

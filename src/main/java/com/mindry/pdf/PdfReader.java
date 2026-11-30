@@ -1,5 +1,6 @@
 package com.mindry.pdf;
 
+import java.awt.Graphics2D;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -87,8 +88,14 @@ public class PdfReader {
         PDRectangle box = page.getCropBox();
         Shapes shapes = new Shapes(page, box);
         shapes.processPage(page);
-        List<Glyph> glyphs = glyphs(document, number);
+        GlyphCollector collected = collect(document, number);
+        List<Glyph> glyphs = collected.glyphs;
         List<Area> tables = tables(glyphs, shapes, box);
+        // Повёрнутая таблица — картинкой; ложные «таблицы» из рамок её ячеек (в координатах страницы) — не нужны.
+        Area turned = TurnedTable.area(collected.turned);
+        if (turned != null) {
+            tables.removeIf(table -> table.touches(turned, 0));
+        }
         List<Glyph> text = new ArrayList<>();
         List<List<Glyph>> inTables = new ArrayList<>();
         tables.forEach(table -> inTables.add(new ArrayList<>()));
@@ -106,8 +113,15 @@ public class PdfReader {
             rendered = rendered == null ? renderer.renderImageWithDPI(number - 1, imageDpi, ImageType.RGB) : rendered;
             figures.add(new Figure(tables.get(index), crop(rendered, tables.get(index)), plain(inTables.get(index))));
         }
+        if (turned != null) {
+            rendered = rendered == null ? renderer.renderImageWithDPI(number - 1, imageDpi, ImageType.RGB) : rendered;
+            BufferedImage readable = rotate(cut(rendered, turned), TurnedTable.clockwiseTurns(collected.turned));
+            figures.add(new Figure(turned, png(readable),
+                    plain(collected.turned.stream().map(TurnedTable.Letter::glyph).toList())));
+        }
         for (Area image : shapes.images) {
-            if (image.width() >= MIN_FIGURE && image.height() >= MIN_FIGURE && tables.stream().noneMatch(t -> t.touches(image, 0))) {
+            if (image.width() >= MIN_FIGURE && image.height() >= MIN_FIGURE && tables.stream().noneMatch(t -> t.touches(image, 0))
+                    && (turned == null || !turned.touches(image, 0))) {
                 rendered = rendered == null ? renderer.renderImageWithDPI(number - 1, imageDpi, ImageType.RGB) : rendered;
                 figures.add(new Figure(image, crop(rendered, image), ""));
             }
@@ -115,23 +129,44 @@ public class PdfReader {
         return new PdfPage(text, figures, box.getHeight());
     }
 
-    /** Таблицы по рамкам ячеек и по линейкам под подписью, в которых хватает текста и нет листинга кода. */
+    /**
+     * Таблицы по рамкам ячеек (продолженные вниз по линейкам строк — {@link Tables#extendDown}) и по линейкам под
+     * подписью, в которых хватает текста и нет листинга кода.
+     */
     private static List<Area> tables(List<Glyph> glyphs, Shapes shapes, PDRectangle box) {
+        List<PdfMarkdown.Line> captions = PdfMarkdown.lines(glyphs).stream().filter(PdfReader::isTableCaption).toList();
         List<Area> tables = new ArrayList<>(Tables.find(shapes.rectangles, box.getWidth(), box.getHeight()).stream()
+                .map(table -> Tables.extendDown(table, shapes.segments, box.getWidth(), box.getHeight(),
+                        captionBelow(captions, table)))
                 .filter(table -> Tables.isTable(inside(glyphs, table))).toList());
-        for (PdfMarkdown.Line line : PdfMarkdown.lines(glyphs)) {
-            Glyph first = line.glyphs().stream().filter(glyph -> !glyph.text().isBlank()).findFirst().orElse(null);
-            boolean caption = first != null && TABLE_CAPTION.matcher(PdfMarkdown.plain(line)).find()
-                    && !PdfMarkdown.kind(first.font()).equals(PdfMarkdown.TEXT_KIND);
-            if (!caption) {
-                continue;
+        // Шапка из 2–3 ячеек — таблица, только если под ней строки линейками (продолжение таблицы без подписи).
+        for (Area header : Tables.headers(shapes.rectangles, box.getWidth(), box.getHeight())) {
+            Area table = Tables.extendDown(header, shapes.segments, box.getWidth(), box.getHeight(), captionBelow(captions, header));
+            if (!table.equals(header) && tables.stream().noneMatch(other -> other.touches(table, 0))
+                    && Tables.isTable(inside(glyphs, table))) {
+                tables.add(table);
             }
+        }
+        for (PdfMarkdown.Line line : captions) {
             Area table = Tables.underCaption(line.bottom(), shapes.segments, box.getWidth(), box.getHeight());
             if (table != null && tables.stream().noneMatch(other -> other.touches(table, 0)) && Tables.isTable(inside(glyphs, table))) {
                 tables.add(table);
             }
         }
         return tables;
+    }
+
+    /** @return верх ближайшей подписи таблицы ниже области; {@link Float#MAX_VALUE} — ниже подписей нет */
+    private static float captionBelow(List<PdfMarkdown.Line> captions, Area area) {
+        return (float) captions.stream().mapToDouble(PdfMarkdown::top).filter(top -> top > area.bottom())
+                .min().orElse(Float.MAX_VALUE);
+    }
+
+    /** @return строка — подпись таблицы: «Table N» / «TABLE N» не обычным шрифтом (жирным или курсивом) */
+    private static boolean isTableCaption(PdfMarkdown.Line line) {
+        Glyph first = line.glyphs().stream().filter(glyph -> !glyph.text().isBlank()).findFirst().orElse(null);
+        return first != null && TABLE_CAPTION.matcher(PdfMarkdown.plain(line)).find()
+                && !PdfMarkdown.kind(first.font()).equals(PdfMarkdown.TEXT_KIND);
     }
 
     private static List<Glyph> inside(List<Glyph> glyphs, Area area) {
@@ -143,12 +178,13 @@ public class PdfReader {
         return area.contains((letter.x0() + letter.x1()) / 2, (letter.top() + letter.bottom()) / 2);
     }
 
-    private static List<Glyph> glyphs(PDDocument document, int number) throws IOException {
+    /** @return буквы страницы: обычные и повёрнутые ({@link TurnedTable}) — отдельно */
+    private static GlyphCollector collect(PDDocument document, int number) throws IOException {
         GlyphCollector collector = new GlyphCollector();
         collector.setStartPage(number);
         collector.setEndPage(number);
         collector.getText(document);
-        return collector.glyphs;
+        return collector;
     }
 
     private static int tableOf(Glyph glyph, List<Area> tables) {
@@ -175,20 +211,56 @@ public class PdfReader {
     }
 
     private byte[] crop(BufferedImage page, Area area) throws IOException {
+        return png(cut(page, area));
+    }
+
+    /** @return часть картинки страницы под областью, с полем {@link #CROP_MARGIN} */
+    private BufferedImage cut(BufferedImage page, Area area) {
         float scale = imageDpi / POINTS_PER_INCH;
         int x = Math.max(0, Math.round((area.x0() - CROP_MARGIN) * scale));
         int y = Math.max(0, Math.round((area.top() - CROP_MARGIN) * scale));
         int width = Math.min(page.getWidth() - x, Math.round((area.width() + 2 * CROP_MARGIN) * scale));
         int height = Math.min(page.getHeight() - y, Math.round((area.height() + 2 * CROP_MARGIN) * scale));
+        return page.getSubimage(x, y, Math.max(1, width), Math.max(1, height));
+    }
+
+    private static byte[] png(BufferedImage image) throws IOException {
         ByteArrayOutputStream png = new ByteArrayOutputStream();
-        ImageIO.write(page.getSubimage(x, y, Math.max(1, width), Math.max(1, height)), "png", png);
+        ImageIO.write(image, "png", png);
         return png.toByteArray();
     }
 
-    /** Буквы страницы с местом и шрифтом: PDFTextStripper отдаёт каждую букву в {@code processTextPosition}. */
+    /**
+     * @param turns четверти оборота по часовой стрелке ({@link TurnedTable#clockwiseTurns})
+     * @return картинка, повёрнутая вокруг центра; при нечётном числе четвертей ширина и высота меняются местами.
+     *         {@code Graphics2D.rotate} с положительным углом поворачивает по часовой стрелке: ось y картинки — вниз
+     */
+    private static BufferedImage rotate(BufferedImage image, int turns) {
+        if (turns == 0) {
+            return image;
+        }
+        boolean sideways = turns % 2 == 1;
+        int width = image.getWidth();
+        int height = image.getHeight();
+        BufferedImage turned = new BufferedImage(sideways ? height : width, sideways ? width : height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D canvas = turned.createGraphics();
+        canvas.translate(turned.getWidth() / 2.0, turned.getHeight() / 2.0);
+        canvas.rotate(turns * Math.PI / 2);
+        canvas.translate(-width / 2.0, -height / 2.0);
+        canvas.drawImage(image, 0, 0, null);
+        canvas.dispose();
+        return turned;
+    }
+
+    /**
+     * Буквы страницы с местом и шрифтом: PDFTextStripper отдаёт каждую букву в {@code processTextPosition}.
+     * Повёрнутые буквы ({@code getDir()} не 0) — отдельно, с началом буквы на странице ({@code getX}, {@code getY} —
+     * отсчёт от левого верхнего угла): из них складывается повёрнутая таблица ({@link TurnedTable}).
+     */
     private static final class GlyphCollector extends PDFTextStripper {
 
         private final List<Glyph> glyphs = new ArrayList<>();
+        private final List<TurnedTable.Letter> turned = new ArrayList<>();
 
         @Override
         protected void processTextPosition(TextPosition position) {
@@ -201,7 +273,13 @@ public class PdfReader {
                     position.getYDirAdj());
             String font = position.getFont() == null || position.getFont().getName() == null
                     ? "" : position.getFont().getName().replaceFirst(SUBSET_PREFIX, "");
-            glyphs.add(new Glyph(position.getUnicode(), area, position.getFontSizeInPt(), font));
+            Glyph glyph = new Glyph(position.getUnicode(), area, position.getFontSizeInPt(), font);
+            int dir = Math.round(position.getDir());
+            if (dir == TurnedTable.UPRIGHT) {
+                glyphs.add(glyph);
+            } else {
+                turned.add(new TurnedTable.Letter(glyph, position.getX(), position.getY(), dir));
+            }
         }
     }
 

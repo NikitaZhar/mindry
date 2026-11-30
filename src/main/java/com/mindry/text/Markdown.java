@@ -26,7 +26,8 @@ public final class Markdown {
     /** Сколько уровней заголовков становятся разделами: верхний уровень источника и два вложенных. */
     public static final int SECTION_LEVELS = 3;
 
-    private static final Pattern HEADING = Pattern.compile("^(#{1,6})\\s+(.+?)\\s*#*\\s*$");
+    /** Заголовок ATX; закрывающие {@code #} — только после пробела, иначе «Learn C#» потерял бы «#» (как в CommonMark). */
+    private static final Pattern HEADING = Pattern.compile("^(#{1,6})\\s+(.+?)(?:\\s+#+)?\\s*$");
     private static final Pattern FENCE = Pattern.compile("^\\s{0,3}(```|~~~)");
     private static final List<Extension> EXTENSIONS = List.of(TablesExtension.create(), FootnotesExtension.create());
     private static final Parser PARSER = Parser.builder().extensions(EXTENSIONS).build();
@@ -135,6 +136,29 @@ public final class Markdown {
      * @param parts   части под заголовками
      */
     public record Split(String leading, List<Part> parts) {
+    }
+
+    /**
+     * Части, у которых нет родителя уровнем выше, — в текст предыдущей части: {@code ###} сразу после {@code #} (до
+     * первого {@code ##}) остаётся заголовком в тексте главы, а не становится разделом. Иначе такой подраздел
+     * поднимался бы на уровень разделов, и при следующей правке вместо {@code ###} стоял бы {@code ##}.
+     *
+     * @param parts части по порядку ({@link #split}); первая — верхнего уровня
+     * @return части, в которых каждая следующая не глубже предыдущей больше чем на один уровень
+     */
+    public static List<Part> nested(List<Part> parts) {
+        List<Part> result = new ArrayList<>();
+        for (Part part : parts) {
+            Part previous = result.isEmpty() ? null : result.getLast();
+            if (previous != null && part.depth() > previous.depth() + 1) {
+                String heading = "#".repeat(part.depth() + 1) + " " + part.title();
+                String text = (previous.markdown() + "\n\n" + heading + "\n\n" + part.markdown()).strip();
+                result.set(result.size() - 1, new Part(previous.title(), previous.depth(), text, previous.origin()));
+            } else {
+                result.add(part);
+            }
+        }
+        return result;
     }
 
     /** @return очищенный HTML текста ({@link SafeHtml}) с врезками; ссылки на рисунки приложения ({@code /assets/12}) остаются */

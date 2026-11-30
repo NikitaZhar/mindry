@@ -72,8 +72,9 @@ public class SectionService {
      * вложенных: так раздел, открытый из учебного плана, не уводит дальше по книге — за последней страницей
      * пользователь возвращается в план.
      *
-     * @param scopeId раздел, внутри которого листать, или {@code null} — по всему источнику; раздел другого
-     *                источника или не содержащий {@code id} не ограничивает листание
+     * @param scopeId раздел, внутри которого листать, или {@code null} — по всему источнику; подраздел этой страницы
+     *                (у него нет своей страницы) — соседей нет; раздел другого источника или вне страницы не
+     *                ограничивает листание
      * @throws SectionNotFoundException если раздела нет
      */
     public SectionReading reading(long id, Long scopeId) {
@@ -94,6 +95,9 @@ public class SectionService {
         Set<Long> scope = scopeId == null ? Set.of() : subtreeIds(all, scopeId);
         if (scope.contains(id)) {
             pages = pages.stream().filter(page -> scope.contains(page.id())).toList();
+        } else if (scopeId != null && pageIn(all, roles, scopeId) == id) {
+            // Из плана — подраздел этой страницы (своей страницы у него нет): листать некуда, только назад в план.
+            pages = List.of(section);
         }
         return new SectionReading(section, role, sections.findContent(id).orElse(null), Outline.trail(all, section),
                 contents, List.copyOf(parts), Outline.neighbours(pages, id));
@@ -161,10 +165,22 @@ public class SectionService {
     public long pageOf(long id) {
         Section section = sections.findById(id).orElseThrow(() -> new SectionNotFoundException(id));
         List<Section> all = sections.findBySource(section.position().sourceId());
-        Map<Long, SectionRole> roles = Outline.roles(Outline.build(all));
+        return pageIn(all, Outline.roles(Outline.build(all)), id);
+    }
+
+    /**
+     * @param all   все разделы источника
+     * @param roles их роли
+     * @param id    номер раздела
+     * @return раздел, на странице которого он показан ({@link #pageOf}); -1, если раздела нет среди {@code all}
+     */
+    private static long pageIn(List<Section> all, Map<Long, SectionRole> roles, long id) {
         Map<Long, Section> byId = new HashMap<>();
         all.forEach(each -> byId.put(each.id(), each));
-        Section page = section;
+        Section page = byId.get(id);
+        if (page == null) {
+            return -1;
+        }
         while (!roles.get(page.id()).hasPage()) {
             page = byId.get(page.position().parentId());
         }
@@ -223,7 +239,8 @@ public class SectionService {
     public void saveSection(long id, String markdown) {
         Section section = sections.findById(id).orElseThrow(() -> new SectionNotFoundException(id));
         Markdown.Split split = Markdown.split(markdown == null ? "" : markdown);
-        List<Markdown.Part> parts = split.parts();
+        // Уровни в окне правки ставит пользователь: «###» без «##» над ним — заголовок в тексте, а не раздел.
+        List<Markdown.Part> parts = Markdown.nested(split.parts());
         boolean oneRoot = !parts.isEmpty() && parts.stream().filter(part -> part.depth() == 0).count() == 1
                 && parts.getFirst().depth() == 0;
         if (!split.leading().isEmpty() || !oneRoot) {

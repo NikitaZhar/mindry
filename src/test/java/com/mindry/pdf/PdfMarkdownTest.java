@@ -185,6 +185,41 @@ class PdfMarkdownTest {
                 """);
     }
 
+    @Test
+    void boldTextOverSeveralLinesIsOneBoldRunAndBrokenAddressJoinsWithoutSpace() {
+        // Врезка Pluta (стр. 65 книги): весь текст полужирным, адрес перенесён после «/».
+        String bold = SERIF + "-Bold";
+        List<Glyph> glyphs = new ArrayList<>();
+        glyphs.addAll(word("Body text of the section with more words to be the main font.", SERIF, 15, SERIF_WIDTH, LEFT, 100));
+        glyphs.addAll(word("Body text goes on with the second line of the very same paragraph.", SERIF, 15, SERIF_WIDTH, LEFT, 100 + LEADING));
+        glyphs.addAll(word("The sections are in a random order. For the full list of", bold, 15, SERIF_WIDTH, LEFT, 100 + 3 * LEADING));
+        glyphs.addAll(word("objectives, visit https://learn.microsoft.com/en-us/guides/", bold, 15, SERIF_WIDTH, LEFT, 100 + 4 * LEADING));
+        glyphs.addAll(word("az-104.", bold, 15, SERIF_WIDTH, LEFT, 100 + 5 * LEADING));
+
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
+
+        assertThat(markdown).contains("**The sections are in a random order. For the full list of objectives, visit "
+                + "https://learn.microsoft.com/en-us/guides/az-104.**").doesNotContain("** **");
+    }
+
+    @Test
+    void runningHeadWithSectionNameSeenOnceIsFoundByPageNumber() {
+        // Pluta: на чётных страницах «60 CHAPTER 1 Manage …» (повторяется), на нечётных — название раздела, у «Chapter
+        // summary» — один раз за главу; номер растёт на единицу.
+        String[] heads = {"60 CHAPTER 1 Manage Azure identities", "Skill 1.1: Manage users CHAPTER 1 61",
+                "62 CHAPTER 1 Manage Azure identities", "Chapter summary CHAPTER 1 63"};
+        List<PdfPage> pages = new ArrayList<>();
+        for (String head : heads) {
+            List<Glyph> glyphs = new ArrayList<>(word(head, SERIF, 9, 5, LEFT, 40));
+            glyphs.addAll(word("Body text of the page with enough words to be the main font of it.", SERIF, 15, SERIF_WIDTH, LEFT, 300));
+            pages.add(new PdfPage(glyphs, List.of(), PAGE_HEIGHT));
+        }
+
+        String markdown = PdfMarkdown.build(pages, "", List.of()).markdown();
+
+        assertThat(markdown).doesNotContain("CHAPTER", "Chapter summary", "Skill 1.1").contains("Body text of the page");
+    }
+
     /** Слово или строка: буквы одна за другой, пробел — пустое место шириной в букву. */
     private static List<Glyph> word(String text, String font, float size, float width, float x, float bottom) {
         List<Glyph> glyphs = new ArrayList<>();

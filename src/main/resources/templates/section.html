@@ -10,10 +10,13 @@
     <!-- Открыт из учебного плана: одна строка — план и разделы внутри материала плана (ссылки сохраняют пометку
          плана); крошки Библиотеки не показываются — они уводят из плана. -->
     <p class="crumbs" th:if="${planTopic != null}">
-        <a th:href="@{/study/topics/{id}(id=${planTopic.id()})}" th:text="'План «' + ${planTopic.title()} + '»'">План</a>
+        <a th:href="@{${'/study/topics/' + planTopic.id() + '#from-' + planSection}}"
+           th:text="'План «' + ${planTopic.title()} + '»'">План</a>
         <th:block th:each="above : ${reading.trailFrom(planSection)}"> ·
             <a th:href="@{${'/sections/' + above.id() + planQuery}}" th:text="${above.heading().title()}">Модуль</a>
         </th:block>
+        <!-- Правка, вопросы к подготовке, удаление — в обычном виде страницы, без пометки плана. -->
+        <a class="crumbs-aside" th:href="@{/sections/{id}(id=${section.id()})}">Открыть в библиотеке</a>
     </p>
     <p class="crumbs" th:if="${planTopic == null}">
         <a th:href="@{/library}">Библиотека</a> ·
@@ -25,19 +28,22 @@
 
     <div class="page-title">
         <h1 th:text="${heading.title()}">Раздел</h1>
-        <!-- Изменить — только глава (разделы и подразделы правятся в её тексте); удалить — глава и подтема. -->
+        <!-- Изменить — только глава (разделы и подразделы правятся в её тексте); удалить — глава и подтема.
+             Из учебного плана страница — для чтения: только «Вопросы»; правка — по ссылке «Открыть в библиотеке». -->
         <div class="actions" th:if="${reading.deletable()}">
             <!-- Вопросы — только у главы: «Вопросы (N)» — N пора повторить; если повторять нечего, идут все вопросы. -->
             <button type="button" th:if="${reading.editable() and quiz.total() > 0}" data-quiz-open
                     th:text="${quiz.due() > 0} ? 'Вопросы (' + ${quiz.due()} + ')' : 'Вопросы'">Вопросы</button>
-            <button type="button" th:if="${reading.editable()}" class="secondary"
-                    onclick="document.getElementById('questions-dialog').showModal()">Подготовить вопросы</button>
-            <button type="button" th:if="${importForm != null}" class="secondary"
-                    onclick="document.getElementById('import-dialog').showModal()"
-                    th:text="${reading.editable()} ? 'Добавить раздел' : 'Добавить'">Добавить</button>
-            <button type="button" th:if="${reading.editable()}"
-                    onclick="document.getElementById('edit-dialog').showModal()">Изменить</button>
-            <button type="button" class="danger" onclick="document.getElementById('delete-dialog').showModal()">Удалить</button>
+            <th:block th:if="${planTopic == null}">
+                <button type="button" th:if="${reading.editable()}" class="secondary"
+                        onclick="document.getElementById('questions-dialog').showModal()">Подготовить вопросы</button>
+                <button type="button" th:if="${importForm != null}" class="secondary"
+                        onclick="document.getElementById('import-dialog').showModal()"
+                        th:text="${reading.editable()} ? 'Добавить раздел' : 'Добавить'">Добавить</button>
+                <button type="button" th:if="${reading.editable()}"
+                        onclick="document.getElementById('edit-dialog').showModal()">Изменить</button>
+                <button type="button" class="danger" onclick="document.getElementById('delete-dialog').showModal()">Удалить</button>
+            </th:block>
         </div>
     </div>
     <p class="source-link" th:if="${fromSite}">
@@ -74,7 +80,7 @@
         <span th:unless="${pager.previous()}"></span>
         <a th:if="${pager.next()}" th:href="@{${'/sections/' + pager.next().id() + planQuery}}"
            th:text="${pager.next().heading().title()} + ' →'">Следующий →</a>
-        <a th:if="${pager.next() == null and planTopic != null}" th:href="@{/study/topics/{id}(id=${planTopic.id()})}"
+        <a th:if="${pager.next() == null and planTopic != null}" th:href="@{${'/study/topics/' + planTopic.id() + '#from-' + planSection}}"
            th:text="'Вернуться в план «' + ${planTopic.title()} + '» →'">Вернуться в план →</a>
     </nav>
 </main>
@@ -83,7 +89,8 @@
     <h2>Изменить главу</h2>
     <form method="post" th:action="@{/sections/{id}(id=${reading.section().id()})}" th:object="${editForm}" class="source-form">
         <p class="hint">Вся глава одним текстом: первый заголовок <code>#</code> — название главы, <code>##</code> —
-            разделы (у каждого своя страница), <code>###</code> — подразделы на странице раздела; добавленный заголовок
+            разделы (у каждого своя страница), <code>###</code> — подразделы на странице раздела (<code>###</code> до
+            первого <code>##</code> — заголовок в тексте главы); добавленный заголовок
             создаст раздел или подраздел, удалённый — удалит его. Рисунок без ссылки в тексте удаляется. Повторный импорт
             с сайта заменит правки.</p>
         <div class="editor">

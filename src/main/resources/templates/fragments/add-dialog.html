@@ -4,14 +4,17 @@
 <!--
   Окно «Добавить»: одно для источника, подтемы и главы (форма importForm, родитель — importForm.parentId).
   Режимы зависят от места (parentRole: null — источник, SUBTOPIC, CHAPTER):
-    источник — подтема, курс MS Learn, веб-страница, фрагмент PDF; подтема — подтема, веб-страница, фрагмент PDF;
+    источник — подтема, веб-страница (адрес курса MS Learn — загрузчик MS Learn), фрагмент PDF; подтема — подтема,
+    веб-страница, фрагмент PDF;
     глава — веб-страница, фрагмент PDF.
   Веб-страница и фрагмент открываются для правки в окне editor-dialog страницы источника.
+  Выбор — двумя группами: «Создать» (подтема — пустая группа глав) и «Добавить текст» (откуда берётся текст);
+  под выбором — «Станет: …»: чем станет результат в этом месте (решение владельца 30.11, аудит §45).
 -->
 <dialog th:fragment="dialog(sourceId, parentTitle, parentRole)" id="import-dialog"
         th:with="inSource=${parentRole == null}, inSubtopic=${parentRole == 'SUBTOPIC'}, inChapter=${parentRole == 'CHAPTER'},
                  asked=${importForm.mode},
-                 mode=${(asked == 'link' and !inSource) or (asked == 'subtopic' and inChapter) ? 'page' : asked}">
+                 mode=${asked == 'subtopic' and inChapter ? 'page' : asked}">
     <h2 th:text="${inSource} ? 'Добавить раздел' : (${inChapter} ? 'Добавить раздел в главу' : 'Добавить в подтему')">Добавить</h2>
     <p class="hint" th:unless="${inSource}"><span th:text="${inChapter} ? 'Глава' : 'Подтема'">Глава</span>
         «<span th:text="${parentTitle}">Название</span>»: добавленное встанет в её конец.</p>
@@ -19,15 +22,26 @@
           class="source-form" enctype="multipart/form-data" data-loading-dialog="loading-dialog">
         <input type="hidden" th:field="*{parentId}">
         <div class="mode-switch">
-            <label class="checkbox" th:unless="${inChapter}"><input type="radio" name="mode" value="subtopic"
-                   th:checked="${mode == 'subtopic'}"> Подтема</label>
-            <label class="checkbox" th:if="${inSource}"><input type="radio" name="mode" value="link"
-                   th:checked="${mode == 'link'}"> Курс MS Learn</label>
-            <label class="checkbox"><input type="radio" name="mode" value="page"
-                   th:checked="${mode == 'page'}"> Веб-страница</label>
-            <label class="checkbox"><input type="radio" name="mode" value="fragment"
-                   th:checked="${mode == 'fragment'}"> Фрагмент PDF</label>
+            <div class="mode-group" role="radiogroup" aria-label="Создать" th:unless="${inChapter}">
+                <span class="mode-label">Создать</span>
+                <label class="checkbox"><input type="radio" name="mode" value="subtopic"
+                       th:checked="${mode == 'subtopic'}"> Подтема</label>
+            </div>
+            <div class="mode-group" role="radiogroup" aria-label="Добавить текст">
+                <span class="mode-label">Добавить текст</span>
+                <label class="checkbox"><input type="radio" name="mode" value="page"
+                       th:checked="${mode == 'page'}"> Веб-страница</label>
+                <label class="checkbox"><input type="radio" name="mode" value="fragment"
+                       th:checked="${mode == 'fragment'}"> Фрагмент PDF</label>
+            </div>
         </div>
+        <p class="result" data-mode="subtopic" th:hidden="${mode != 'subtopic'}"
+           th:text="${inSource} ? 'Станет: подтема источника — группа, в которую потом добавляются главы.'
+                               : 'Станет: подтема внутри «' + ${parentTitle} + '» — группа для глав.'">Станет: подтема</p>
+        <p class="result" data-mode="page fragment" th:hidden="${mode != 'page' and mode != 'fragment'}"
+           th:text="${inChapter} ? 'Станет: разделы главы «' + ${parentTitle} + '» — самый крупный заголовок текста — раздел, следующий уровень — подраздел.'
+                   : (${inSubtopic} ? 'Станет: главы подтемы «' + ${parentTitle} + '» — самый крупный заголовок текста — глава, два следующих уровня — разделы и подразделы.'
+                   : 'Станет: главы источника — самый крупный заголовок текста — глава, два следующих уровня — разделы и подразделы.')">Станет: главы</p>
 
         <div data-mode="subtopic" th:hidden="${mode != 'subtopic'}">
             <label>Название <input type="text" th:field="*{title}" maxlength="300"
@@ -35,7 +49,7 @@
             <p class="error" th:if="${#fields.hasErrors('title')}" th:errors="*{title}"></p>
         </div>
 
-        <div data-mode="link page subtopic" th:hidden="${mode == 'fragment'}">
+        <div data-mode="page subtopic" th:hidden="${mode == 'fragment'}">
             <label>Адрес
                 <input type="url" th:field="*{address}" maxlength="2000" placeholder="https://…">
             </label>
@@ -43,13 +57,14 @@
             <p class="hint" data-mode="subtopic" th:hidden="${mode != 'subtopic'}">Подтема группирует главы и другие
                 подтемы. Адрес не обязателен: если он есть, вводный текст подтемы — текст этой страницы, а пустое название —
                 её название.</p>
-            <p class="hint" data-mode="link" th:hidden="${mode != 'link'}">Learning path, модуль или unit MS Learn —
-                загружается со всеми вложенными. Повторный импорт той же ссылки обновляет раздел.</p>
             <div data-mode="page" th:hidden="${mode != 'page'}">
                 <label class="checkbox">
                     <input type="checkbox" th:field="*{subpages}">
                     <span>Со вложенными страницами по меню сайта</span>
                 </label>
+                <p class="hint" th:if="${inSource}">Адрес курса MS Learn (<code>learn.microsoft.com/…/training/…</code> —
+                    learning path, модуль или unit) загружается сразу, без окна правки и без флажка: learning path —
+                    подтема источника, модули — главы, units — разделы. Повторная загрузка того же адреса обновляет его.</p>
                 <p class="hint">Берётся основной текст страницы без меню, с рисунками, кодом и таблицами. Со вложенными:
                     страница — <code>#</code>, её страницы в меню сайта — <code>##</code>, их страницы — <code>###</code>.
                     Текст откроется для правки перед сохранением.</p>
@@ -71,9 +86,6 @@
                 перед сохранением: код, заголовки, рисунки и таблицы уже размечены.</p>
         </div>
 
-        <p class="hint" th:unless="${inSource}" th:text="${inChapter}
-            ? 'Самый крупный заголовок текста станет разделом главы, следующий уровень — его подразделами.'
-            : 'Самый крупный заголовок текста станет главой подтемы, два следующих уровня — её разделами и подразделами.'"></p>
         <label class="checkbox" th:if="${inSource}">
             <input type="checkbox" th:field="*{prerequisite}">
             <span>Пререквизит для источника</span>

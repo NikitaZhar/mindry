@@ -54,6 +54,12 @@ public class SectionController {
     /**
      * Страница раздела по его роли. У подраздела своей страницы нет — переход на страницу раздела к его заголовку.
      * Неизвестный номер — 404.
+     *
+     * @param id   номер раздела
+     * @param plan тема учебного плана, из которого открыт раздел, или {@code null} — открыт из библиотеки; тогда
+     *             листание только внутри {@code from}, крошки — «План «…»» и разделы от {@code from}, за последней
+     *             страницей — «Вернуться в план»; неизвестная тема — 404
+     * @param from раздел, на который ссылается план; {@code null} — сам {@code id}
      */
     @GetMapping("/sections/{id}")
     public String show(@PathVariable long id, @RequestParam(required = false) Long plan,

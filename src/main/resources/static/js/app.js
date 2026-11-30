@@ -324,26 +324,49 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // Вставка из библиотеки в редактор плана: <dialog data-picker="id textarea">. Источник — кнопка data-picker-source
 // (адрес его оглавления: сервер отдаёт кусок HTML); раздел — кнопка data-insert (строка плана). Строка встаёт
-// отдельной строкой после строки с курсором; событие input обновляет предпросмотр.
+// отдельной строкой после строки с курсором, а пока пользователь не ставил курсор в поле — в конец плана.
+// Окно помнит открытый источник и прокрутку: следующий раздел того же источника — без повторного выбора. Поле
+// «Найти раздел…» оставляет строки, в названии которых (или у вложенных) есть набранный текст.
 document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('dialog[data-picker]').forEach(dialog => {
         const editor = document.getElementById(dialog.dataset.picker);
         const sources = dialog.querySelector('.picker-sources');
         const outline = dialog.querySelector('.picker-outline');
+        const filter = dialog.querySelector('.picker-filter');
+        const tree = outline.querySelector('.picker-tree');
+        let scrolled = 0;
+        tree.addEventListener('scroll', () => scrolled = tree.scrollTop);
+        document.querySelectorAll('[data-picker-open="' + dialog.id + '"]').forEach(opener =>
+            opener.addEventListener('click', () => {
+                dialog.showModal();
+                tree.scrollTop = scrolled;
+            }));
+        filter.addEventListener('input', () => {
+            const query = filter.value.trim().toLowerCase();
+            outline.querySelectorAll('.picker-tree li').forEach(item =>
+                item.hidden = query !== '' && !item.textContent.toLowerCase().includes(query));
+        });
+        // Курсор поставлен пользователем (щелчок или клавиши в поле): до этого selectionStart — 0, начало плана.
+        ['mouseup', 'keyup'].forEach(name => editor.addEventListener(name, () => editor.dataset.cursorPlaced = 'true'));
         const showSources = () => {
             sources.hidden = false;
             outline.hidden = true;
         };
-        dialog.addEventListener('close', showSources);
         dialog.addEventListener('click', event => {
             const source = event.target.closest('[data-picker-source]');
             const choice = event.target.closest('[data-insert]');
             if (source) {
-                fetch(source.dataset.pickerSource).then(response => response.text()).then(html => {
-                    outline.querySelector('.picker-tree').innerHTML = html;
-                    sources.hidden = true;
-                    outline.hidden = false;
-                });
+                // Ошибка сервера (источник удалён) или сети — сообщение вместо оглавления, а не страница ошибки.
+                filter.value = '';
+                scrolled = 0;
+                fetch(source.dataset.pickerSource)
+                    .then(response => response.ok ? response.text() : Promise.reject(response.status))
+                    .then(html => tree.innerHTML = html)
+                    .catch(() => tree.textContent = 'Оглавление не загрузилось. Обновите страницу.')
+                    .finally(() => {
+                        sources.hidden = true;
+                        outline.hidden = false;
+                    });
             } else if (event.target.closest('[data-picker-back]')) {
                 showSources();
             } else if (choice) {
@@ -356,14 +379,39 @@ document.addEventListener('DOMContentLoaded', () => {
 
 function insertLine(editor, line) {
     const text = editor.value;
-    let end = text.indexOf('\n', editor.selectionStart);
+    let end = editor.dataset.cursorPlaced ? text.indexOf('\n', editor.selectionStart) : text.length;
     if (end < 0) {
         end = text.length;
     }
     const lineStart = text.lastIndexOf('\n', end - 1) + 1;
     const insert = (text.slice(lineStart, end).trim() ? '\n' : '') + line;
-    editor.value = text.slice(0, end) + insert + text.slice(end);
-    editor.selectionStart = editor.selectionEnd = end + insert.length;
     editor.focus();
-    editor.dispatchEvent(new Event('input'));
+    editor.setSelectionRange(end, end);
+    // insertText — как ввод с клавиатуры: вставка попадает в историю поля (Ctrl+Z её отменяет) и сама даёт событие
+    // input (предпросмотр обновляется). Браузер без этой команды — запасной путь без истории.
+    if (!document.execCommand('insertText', false, insert)) {
+        editor.setRangeText(insert, end, end, 'end');
+        editor.dispatchEvent(new Event('input'));
+    }
+    editor.dataset.cursorPlaced = 'true';
 }
+
+// Возврат из раздела в план: адрес страницы темы с #from-45 — раскрыть узлы плана, где стоит материал-ссылка на
+// раздел 45 (from=45 в её адресе), и показать его посреди экрана с подсветкой.
+document.addEventListener('DOMContentLoaded', () => {
+    const match = location.hash.match(/^#from-(\d+)$/);
+    if (!match) {
+        return;
+    }
+    const pattern = new RegExp('[?&]from=' + match[1] + '(&|$)');
+    const link = Array.from(document.querySelectorAll('.plan a[href]')).find(each => pattern.test(each.getAttribute('href')));
+    if (!link) {
+        return;
+    }
+    for (let node = link.closest('details'); node; node = node.parentElement.closest('details')) {
+        node.open = true;
+    }
+    link.classList.add('plan-current');
+    link.scrollIntoView({block: 'center'});
+});
+

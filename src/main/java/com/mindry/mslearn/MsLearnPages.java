@@ -41,6 +41,21 @@ public final class MsLearnPages {
     }
 
     /**
+     * @param address адрес, как его ввёл пользователь
+     * @return адрес — раздел обучения на learn.microsoft.com ({@code /training/…}: learning path, модуль, unit), который
+     *         загружает загрузчик MS Learn; {@code false} — любая другая страница или не адрес
+     */
+    public static boolean isTraining(String address) {
+        try {
+            URI uri = new URI(address.strip());
+            return uri.getHost() != null && uri.getHost().equalsIgnoreCase(HOST) && uri.getPath() != null
+                    && uri.getPath().contains("/training/");
+        } catch (URISyntaxException wrong) {
+            return false;
+        }
+    }
+
+    /**
      * Адрес в едином виде для запроса: https, без параметров и якоря, с языком в пути.
      * Адрес, под которым раздел сохраняется, — канонический адрес страницы ({@link #canonical}).
      *

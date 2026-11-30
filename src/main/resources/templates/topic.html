@@ -25,7 +25,7 @@
         </div>
         <p th:if="${plan.isEmpty()}" class="empty">План не загружен.</p>
         <div class="plan-leading" th:unless="${plan.leadingHtml().isEmpty()}" th:utext="${plan.leadingHtml()}"></div>
-        <ul th:replace="~{fragments/plan :: nodes(${plan.items()})}"></ul>
+        <ul th:replace="~{fragments/plan :: nodes(${plan.items()}, 0)}"></ul>
     </section>
 </main>
 
@@ -41,7 +41,7 @@
             мельче — вложенные. Под заголовком — материалы строками списка <code>- 📘 [Название](ссылка)</code>;
             всё, что написано под заголовком, показывается в плане как есть. Строки и целые части переставляются
             вырезанием и вставкой.</p>
-        <p><button type="button" class="secondary" onclick="document.getElementById('plan-picker').showModal()">Вставить из библиотеки</button></p>
+        <p><button type="button" class="secondary" data-picker-open="plan-picker">Вставить из библиотеки</button></p>
         <div class="editor">
             <textarea id="plan-markdown" name="markdown" th:text="${planText}" spellcheck="false" data-preview="plan-preview"
                       th:attr="data-preview-url=@{/markdown/preview}"></textarea>
@@ -70,7 +70,10 @@
         </section>
     </div>
     <div class="picker-outline" hidden>
-        <button type="button" class="secondary" data-picker-back>← Все источники</button>
+        <div class="picker-bar">
+            <button type="button" class="secondary" data-picker-back>← Все источники</button>
+            <input type="search" class="picker-filter" placeholder="Найти раздел…" aria-label="Найти раздел">
+        </div>
         <div class="picker-tree"></div>
     </div>
     <div class="actions">
@@ -84,6 +87,8 @@
         заголовка «… Учебный план» (название и ссылка, без оценок) и строка «Обозначения»; дальше план: заголовки —
         блоки, этапы и разделы, строки со ссылками и пункты списка — материалы; остальной текст не берётся. Результат
         откроется в редакторе; план заменится только по «Сохранить».</p>
+    <p th:unless="${plan.isEmpty()}" class="error">Текущий план — вместе со вставками из библиотеки и правками —
+        будет заменён текстом из файла.</p>
     <form method="post" enctype="multipart/form-data" th:action="@{/study/topics/{id}/plan/file(id=${topic.id()})}" class="source-form">
         <input type="file" name="file" accept=".md,text/markdown" required>
         <p class="error" th:if="${planProblem}" th:text="${planProblem}"></p>

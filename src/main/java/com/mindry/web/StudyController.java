@@ -11,9 +11,11 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import com.mindry.library.Source;
 import com.mindry.library.SourceService;
 import com.mindry.study.PlanException;
 import com.mindry.study.PlanService;
+import com.mindry.study.Topic;
 import com.mindry.study.TopicForm;
 import com.mindry.study.TopicService;
 import com.mindry.study.TopicState;
@@ -61,9 +63,11 @@ public class StudyController {
 
     @GetMapping("/study/topics/{id}")
     public String topic(@PathVariable long id, Model model) {
-        model.addAttribute("form", TopicForm.of(topics.get(id)));
-        model.addAttribute("planText", plans.text(id));
-        return renderTopic(id, model, null);
+        Topic topic = topics.get(id);
+        String plan = plans.text(id);
+        model.addAttribute("form", TopicForm.of(topic));
+        model.addAttribute("planText", plan);
+        return renderTopic(topic, plan, model, null);
     }
 
     /** @return страница темы или она же с открытым окном и ошибками; название на странице — сохранённое */
@@ -71,8 +75,9 @@ public class StudyController {
     public String update(@PathVariable long id, @Valid @ModelAttribute("form") TopicForm form,
                          BindingResult binding, Model model) {
         if (binding.hasErrors()) {
-            model.addAttribute("planText", plans.text(id));
-            return renderTopic(id, model, TOPIC_DIALOG);
+            String plan = plans.text(id);
+            model.addAttribute("planText", plan);
+            return renderTopic(topics.get(id), plan, model, TOPIC_DIALOG);
         }
         topics.update(id, form);
         return "redirect:/study/topics/" + id;
@@ -90,9 +95,10 @@ public class StudyController {
             if (file.isEmpty()) {
                 throw new PlanException("Выберите файл плана.");
             }
-            model.addAttribute("form", TopicForm.of(topics.get(id)));
+            Topic topic = topics.get(id);
+            model.addAttribute("form", TopicForm.of(topic));
             model.addAttribute("planText", plans.fromFile(file.getBytes()));
-            return renderTopic(id, model, EDITOR_DIALOG);
+            return renderTopic(topic, plans.text(id), model, EDITOR_DIALOG);
         } catch (PlanException refused) {
             redirect.addFlashAttribute("planProblem", refused.getMessage());
         } catch (java.io.IOException unreadable) {
@@ -115,8 +121,9 @@ public class StudyController {
      */
     @GetMapping("/study/library/{sourceId}")
     public String libraryChoices(@PathVariable long sourceId, Model model) {
-        model.addAttribute("sourceTitle", sources.get(sourceId).card().title());
-        model.addAttribute("choices", plans.libraryChoices(sourceId));
+        Source source = sources.get(sourceId);
+        model.addAttribute("sourceTitle", source.card().title());
+        model.addAttribute("choices", plans.libraryChoices(source));
         return "fragments/picker :: tree";
     }
 
@@ -136,10 +143,15 @@ public class StudyController {
         return "study";
     }
 
-    /** @param openDialog окно, открытое сразу (форма вернулась с ошибками), или {@code null} */
-    private String renderTopic(long id, Model model, String openDialog) {
-        model.addAttribute("topic", topics.get(id));
-        model.addAttribute("plan", plans.plan(id));
+    /**
+     * @param topic      тема
+     * @param savedPlan  сохранённый текст плана — дерево на странице (в окне редактора может быть другой текст —
+     *                   загруженный из файла, {@code planText})
+     * @param openDialog окно, открытое сразу (форма вернулась с ошибками), или {@code null}
+     */
+    private String renderTopic(Topic topic, String savedPlan, Model model, String openDialog) {
+        model.addAttribute("topic", topic);
+        model.addAttribute("plan", plans.plan(topic.id(), savedPlan));
         model.addAttribute("libraryGroups", sources.groupedByTechnology());
         model.addAttribute("states", TopicState.values());
         if (openDialog != null || !model.containsAttribute("openDialog")) {

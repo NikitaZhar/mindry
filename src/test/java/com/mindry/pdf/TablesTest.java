@@ -41,4 +41,40 @@ class TablesTest {
         assertThat(Tables.isTable(java.util.Collections.nCopies(5, text))).isFalse();
         assertThat(Tables.isTable(java.util.Collections.nCopies(25, code))).isFalse();
     }
+
+    @Test
+    void shadedHeaderTableExtendsDownByRowRulesUntilNextTableCaption() {
+        // Pluta, страница 83: продолжение таблицы 2-1 — залитая шапка 81,5–105,3, строки до линейки 196,6;
+        // ниже подпись «TABLE 2-2» (264,9) и линейки таблицы 2-2 той же ширины.
+        Area header = new Area(131, 81.5f, 504, 105.3f);
+        List<Area> segments = new java.util.ArrayList<>();
+        for (float top : new float[] {105.3f, 132.9f, 160.5f, 196.6f, 280.3f, 296.1f, 332.2f, 606.1f}) {
+            segments.add(new Area(131, top, 202.2f, top));
+            segments.add(new Area(202.2f, top, 504, top));
+        }
+
+        assertThat(Tables.extendDown(header, segments, 621, 747, 264.9f)).isEqualTo(new Area(131, 81.5f, 504, 196.6f));
+        assertThat(Tables.extendDown(header, List.of(), 621, 747, Float.MAX_VALUE)).isEqualTo(header);
+        // Таблица в рамках и чужая линейка далеко под ней — не продолжается.
+        Area boxed = new Area(50, 100, 500, 300);
+        assertThat(Tables.extendDown(boxed, List.of(new Area(50, 450, 500, 450)), 600, 800, Float.MAX_VALUE)).isEqualTo(boxed);
+    }
+
+    @Test
+    void twoCellHeaderIsTableOnlyWithRowRulesBelow() {
+        // Pluta, страница 114: продолжение таблицы 2-4 — шапка из двух залитых ячеек, строки линейками 124,9 и 169,5.
+        List<Area> rectangles = List.of(new Area(117, 81.5f, 184, 97.3f), new Area(184, 81.5f, 490, 97.3f),
+                new Area(100, 300, 500, 400));
+        List<Area> headers = Tables.headers(rectangles, 621, 747);
+        List<Area> segments = new java.util.ArrayList<>();
+        for (float top : new float[] {81.5f, 97.3f, 124.9f, 169.5f}) {
+            segments.add(new Area(117, top, 184, top));
+            segments.add(new Area(184, top, 490, top));
+        }
+
+        assertThat(headers).containsExactly(new Area(117, 81.5f, 490, 97.3f));
+        assertThat(Tables.find(rectangles, 621, 747)).isEmpty();
+        assertThat(Tables.extendDown(headers.getFirst(), segments, 621, 747, Float.MAX_VALUE))
+                .isEqualTo(new Area(117, 81.5f, 490, 169.5f));
+    }
 }

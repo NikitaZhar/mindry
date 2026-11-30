@@ -6,8 +6,8 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-/** Разбор файла учебного плана {@link PlanFile} — на тексте того же вида, что файлы «learning plans». */
-class PlanFileTest {
+/** Разбор файла учебного плана {@link PlanImport} — на тексте того же вида, что файлы «learning plans». */
+class PlanImportTest {
 
     private static final String PLAN = """
             # Учебный план «Java в Azure»
@@ -67,21 +67,21 @@ class PlanFileTest {
 
     @Test
     void takesOnlyPlanPartAndNestsNodesByHeadingLevel() {
-        List<PlanFile.Node> roots = PlanFile.parse(PLAN);
+        List<PlanImport.Node> roots = PlanImport.parse(PLAN);
 
-        assertThat(roots).extracting(PlanFile.Node::title).containsExactly("Блок I. Основы Java", "Блок II. Spring");
-        PlanFile.Node block = roots.get(0);
+        assertThat(roots).extracting(PlanImport.Node::title).containsExactly("Блок I. Основы Java", "Блок II. Spring");
+        PlanImport.Node block = roots.get(0);
         assertThat(block.materials()).isEmpty();
-        assertThat(block.children()).extracting(PlanFile.Node::title)
+        assertThat(block.children()).extracting(PlanImport.Node::title)
                 .containsExactly("Этап 0. Пререквизиты (1–2 недели)", "Этап 1. Язык");
-        PlanFile.Node stage = block.children().get(0);
+        PlanImport.Node stage = block.children().get(0);
         assertThat(stage.materials()).isEmpty();
-        assertThat(stage.children()).extracting(PlanFile.Node::title).containsExactly("0.1 Инструменты разработчика");
+        assertThat(stage.children()).extracting(PlanImport.Node::title).containsExactly("0.1 Инструменты разработчика");
     }
 
     @Test
     void materialsAreResourcesUpToTheirLinkWithoutExplanationsSelfCheckQuotesTablesAndCode() {
-        PlanFile.Node section = PlanFile.parse(PLAN).get(0).children().get(0).children().get(0);
+        PlanImport.Node section = PlanImport.parse(PLAN).get(0).children().get(0).children().get(0);
 
         assertThat(section.materials()).containsExactly(
                 "Git: 📗 [Pro **Git**](https://git-scm.com/book/ru/v2)",
@@ -96,13 +96,13 @@ class PlanFileTest {
 
     @Test
     void alternativesJoinedInTextKeepAllLinksButLoseTrailingExplanation() {
-        assertThat(PlanFile.materials("- IDE: [IntelliJ](https://jetbrains.com) или [VS Code](https://code.visualstudio.com): бесплатно"))
+        assertThat(PlanImport.materials("- IDE: [IntelliJ](https://jetbrains.com) или [VS Code](https://code.visualstudio.com): бесплатно"))
                 .containsExactly("IDE: [IntelliJ](https://jetbrains.com) или [VS Code](https://code.visualstudio.com)");
     }
 
     @Test
     void cleanFileGivesSourcesThenHeadingsFromTopLevelAndMaterialsAsList() {
-        assertThat(PlanFile.clean(PLAN)).startsWith("""
+        assertThat(PlanImport.clean(PLAN)).startsWith("""
                 # Источники
 
                 **Обозначения:** 📘 курс · ✅ проверь себя
@@ -127,53 +127,57 @@ class PlanFileTest {
                 ## Этап 1. Язык
 
                 # Блок II. Spring""");
-        assertThat(PlanFile.clean("Текст без заголовков")).isEmpty();
+        assertThat(PlanImport.clean("Текст без заголовков")).isEmpty();
     }
 
     @Test
-    void outlineNestsSectionsByHeadingLevelAndKeepsTextUnderHeadingAsIs() {
-        PlanFile.Outline outline = PlanFile.outline("""
-                Вступление
+    void materialKeepsClosingBracketOfItsLink() {
+        assertThat(PlanImport.materials("- Форматы дат ([RFC 3339](https://r.org/3339)): пояснение"))
+                .containsExactly("Форматы дат ([RFC 3339](https://r.org/3339))");
+    }
 
-                # Этап 0. **Пререквизиты**
-                - [x] 📘 [Курс](https://learn.microsoft.com/x): моё пояснение
-                ## 0.1 Сети
-                ```
-                # не заголовок
-                ```
+    @Test
+    void hashAtEndOfWordStaysInTitleClosingHashesAfterSpaceDoNot() {
+        assertThat(PlanImport.parse("# Учебный план\n## Learn C#\n## Этап 2 ##\n"))
+                .extracting(PlanImport.Node::title).containsExactly("Learn C#", "Этап 2");
+    }
+
+    @Test
+    void onlyLegendParagraphGoesToSourcesAndPlanWithoutNodesIsEmpty() {
+        assertThat(PlanImport.clean("""
+                # Анализ
+                - [Книга](https://a.b/c)
+                # Часть B. Учебный план
+
+                Цель: научиться.
+
+                **Обозначения:**
+                📗 книга (K)
+
+                ## Этап 1
+                - m
+                """)).isEqualTo("""
+                # Источники
+
+                **Обозначения:** 📗 книга (K)
+
+                - [Книга](https://a.b/c)
+
                 # Этап 1
-                """);
 
-        assertThat(outline.leading()).isEqualTo("Вступление");
-        assertThat(outline.sections()).extracting(PlanFile.Section::title).containsExactly("Этап 0. Пререквизиты", "Этап 1");
-        PlanFile.Section stage = outline.sections().get(0);
-        assertThat(stage.markdown()).isEqualTo("- [x] 📘 [Курс](https://learn.microsoft.com/x): моё пояснение");
-        assertThat(stage.children()).singleElement()
-                .satisfies(section -> assertThat(section.markdown()).isEqualTo("```\n# не заголовок\n```"));
-        assertThat(PlanFile.outline("").sections()).isEmpty();
-    }
-
-    @Test
-    void libraryLineLinksSectionPageWithSourceAndEscapesBrackets() {
-        assertThat(PlanFile.libraryLine("Arrays [] and \\ paths", 45, "OCP Java SE 21"))
-                .isEqualTo("- 📖 [Arrays \\[\\] and \\\\ paths](/sections/45) — OCP Java SE 21");
-    }
-
-    @Test
-    void sectionLinksGetPlanContextOtherLinksStayAsIs() {
-        assertThat(PlanFile.withPlanContext("- 📖 [Операторы](/sections/45) — OCP · [Сайт](https://x.org/sections/9)", 7))
-                .isEqualTo("- 📖 [Операторы](/sections/45?plan=7&from=45) — OCP · [Сайт](https://x.org/sections/9)");
+                - m""");
+        assertThat(PlanImport.clean("# Анализ\n- [Книга](https://a.b/c)\n# Учебный план\n# Этап 1\n")).isEmpty();
     }
 
     @Test
     void withoutPlanHeadingWholeFileIsPlan() {
-        List<PlanFile.Node> roots = PlanFile.parse("""
+        List<PlanImport.Node> roots = PlanImport.parse("""
                 ## Этап 1
                 - материал
                 ## Этап 2
                 """);
 
-        assertThat(roots).extracting(PlanFile.Node::title).containsExactly("Этап 1", "Этап 2");
+        assertThat(roots).extracting(PlanImport.Node::title).containsExactly("Этап 1", "Этап 2");
         assertThat(roots.get(0).materials()).containsExactly("материал");
     }
 }

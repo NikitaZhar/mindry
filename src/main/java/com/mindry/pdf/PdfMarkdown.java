@@ -31,7 +31,9 @@ import com.mindry.text.Footnotes;
  *   <li><b>Сноски.</b> Мелкая цифра, поднятая над строкой, — ссылка {@code [^N]}; строка, начинающаяся мелкой цифрой, —
  *   текст сноски {@code [^N]: …}; тексты сносок ставятся перед заголовком, следующим за ссылкой, метки без повторов между главами ({@link Footnotes}).</li>
  *   <li><b>Мусор.</b> Колонтитулы — строки в верхней и нижней 15% страницы, повторённые хотя бы на двух страницах
- *   (цифры не сравниваются); номер страницы в поле; строки по шаблонам из настроек (водяные знаки и т. п.).</li>
+ *   (цифры не сравниваются), и строки поля с номером этой страницы в начале или в конце: номер книги = номер страницы
+ *   фрагмента + сдвиг, сдвиг — по повторённым колонтитулам («Chapter summary CHAPTER 1 61» встречается раз в главе);
+ *   номер страницы в поле; строки по шаблонам из настроек (водяные знаки и т. п.).</li>
  *   <li><b>Рисунки и таблицы</b> — картинками на своём месте: {@code ![текст таблицы](figure:N)}.</li>
  * </ul>
  */
@@ -50,8 +52,12 @@ public final class PdfMarkdown {
     private static final Pattern CAPTION = Pattern.compile("^(FIGURE|TABLE|Figure|Table|Listing|Example)\\s*\\d");
     private static final Pattern BULLET = Pattern.compile("^[■•●▪◦]\\s*");
     private static final Pattern MARKDOWN_SPECIAL = Pattern.compile("([\\\\`*_<\\[\\]])");
+    /** Конец абзаца — адрес, перенесённый на следующую строку после «/» или «-»: строка продолжает адрес без пробела. */
+    private static final Pattern BROKEN_URL = Pattern.compile("https?://\\S*[/-]$");
     private static final Pattern PAGE_NUMBER = Pattern.compile("^(\\d{1,4}|[ivxlcdm]{1,8})$", Pattern.CASE_INSENSITIVE);
     private static final Pattern DIGITS = Pattern.compile("\\d+");
+    /** Номер в начале или в конце строки поля: «61» в «Chapter summary CHAPTER 1 61», «60» в «60 CHAPTER 1 …». */
+    private static final Pattern EDGE_NUMBER = Pattern.compile("^(\\d{1,4})\\s|\\s(\\d{1,4})$");
     private static final Pattern SENTENCE_END = Pattern.compile("[.!?:]\\W*$");
     /** Метка в начале строки с висячим отступом: «1.4», «12.», «a)». */
     private static final Pattern LABEL = Pattern.compile("\\d{1,3}(\\.\\d{1,3})*[.)]?|[A-Za-z][.)]");
@@ -254,19 +260,67 @@ public final class PdfMarkdown {
             lines.get(index).stream().filter(line -> inMargin(line, height)).map(PdfMarkdown::runningKey).distinct()
                     .forEach(key -> repeats.merge(key, 1, Integer::sum));
         }
+        Integer offset = pageOffset(pages, lines, repeats);
         List<List<Line>> kept = new ArrayList<>();
         for (int index = 0; index < pages.size(); index++) {
             float height = pages.get(index).height();
+            Integer expected = offset == null ? null : index + offset;
             kept.add(lines.get(index).stream().filter(line -> {
                 String text = plain(line);
                 if (junk.stream().anyMatch(pattern -> pattern.matcher(text).find())) {
                     return false;
                 }
                 return !inMargin(line, height)
-                        || (repeats.getOrDefault(runningKey(line), 0) < RUNNING_PAGES && !PAGE_NUMBER.matcher(text).matches());
+                        || (repeats.getOrDefault(runningKey(line), 0) < RUNNING_PAGES && !PAGE_NUMBER.matcher(text).matches()
+                        && (expected == null || !expected.equals(edgeNumber(spaced(line)))));
             }).toList());
         }
         return kept;
+    }
+
+    /**
+     * Сдвиг нумерации книги относительно страниц фрагмента — по колонтитулам, повторённым хотя бы на двух страницах:
+     * номер на краю такого колонтитула минус номер страницы во фрагменте. Сдвиг — самый частый, если он встретился
+     * хотя бы на двух страницах; иначе {@code null} (колонтитулов с номером нет — правило не применяется).
+     */
+    private static Integer pageOffset(List<PdfPage> pages, List<List<Line>> lines, Map<String, Integer> repeats) {
+        Map<Integer, Integer> votes = new HashMap<>();
+        for (int index = 0; index < pages.size(); index++) {
+            float height = pages.get(index).height();
+            int page = index;
+            lines.get(index).stream()
+                    .filter(line -> inMargin(line, height) && repeats.getOrDefault(runningKey(line), 0) >= RUNNING_PAGES)
+                    .map(line -> edgeNumber(spaced(line))).filter(java.util.Objects::nonNull).distinct()
+                    .forEach(number -> votes.merge(number - page, 1, Integer::sum));
+        }
+        return votes.entrySet().stream().filter(vote -> vote.getValue() >= RUNNING_PAGES)
+                .max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(null);
+    }
+
+    /**
+     * @return текст строки с пробелами там, где между буквами промежуток больше {@link #SPACE_GAP} их размера (как в
+     *         тексте абзаца): у {@link #plain} пробелов нет, если PDF не кладёт их буквами
+     */
+    private static String spaced(Line line) {
+        StringBuilder text = new StringBuilder();
+        Glyph previous = null;
+        for (Glyph glyph : line.glyphs()) {
+            if (previous != null && glyph.area().x0() - previous.area().x1() > SPACE_GAP * glyph.size()) {
+                text.append(' ');
+            }
+            text.append(glyph.text());
+            previous = glyph;
+        }
+        return text.toString().replaceAll("\\s+", " ").strip();
+    }
+
+    /** @return номер в начале или в конце строки ({@link #EDGE_NUMBER}) или {@code null} */
+    private static Integer edgeNumber(String text) {
+        java.util.regex.Matcher number = EDGE_NUMBER.matcher(text);
+        if (!number.find()) {
+            return null;
+        }
+        return Integer.valueOf(number.group(1) != null ? number.group(1) : number.group(2));
     }
 
     private static boolean inMargin(Line line, float height) {
@@ -499,12 +553,30 @@ public final class PdfMarkdown {
                 paragraph.append("- ").append(BULLET.matcher(next).replaceFirst(""));
                 return;
             }
+            // Жирное или курсив через несколько строк — один кусок: маркеры на стыке строк («…**» + «**…») убираются,
+            // иначе в абзаце остаётся «** **» (врезки Pluta набраны полужирным целиком).
+            for (String marker : List.of("**", "*")) {
+                if (endsWithMarker(paragraph, marker) && next.startsWith(marker) && !next.startsWith(marker + "*")) {
+                    paragraph.setLength(paragraph.length() - marker.length());
+                    next = next.substring(marker.length());
+                    break;
+                }
+            }
             boolean hyphenated = !paragraph.isEmpty() && paragraph.charAt(paragraph.length() - 1) == '-'
                     && !next.isEmpty() && Character.isLowerCase(next.charAt(0));
-            if (!paragraph.isEmpty() && !hyphenated) {
+            boolean urlGoesOn = BROKEN_URL.matcher(paragraph).find() && !next.isEmpty()
+                    && !Character.isWhitespace(next.charAt(0));
+            if (!paragraph.isEmpty() && !hyphenated && !urlGoesOn) {
                 paragraph.append(' ');
             }
             paragraph.append(next);
+        }
+
+        /** @return абзац кончается маркером ровно этой длины («**», но не «***»; «*», но не «**») */
+        private static boolean endsWithMarker(StringBuilder text, String marker) {
+            int length = text.length();
+            return length > marker.length() && text.substring(length - marker.length()).equals(marker)
+                    && text.charAt(length - marker.length() - 1) != '*';
         }
 
         /** Врезка: строка другим семейством шрифта размера основного текста, не код. */
@@ -665,7 +737,7 @@ public final class PdfMarkdown {
         return line.glyphs().stream().filter(glyph -> !glyph.text().isBlank()).findFirst().orElse(null);
     }
 
-    private static float top(Line line) {
+    static float top(Line line) {
         return (float) line.glyphs().stream().mapToDouble(glyph -> glyph.area().top()).min().orElse(line.bottom());
     }
 

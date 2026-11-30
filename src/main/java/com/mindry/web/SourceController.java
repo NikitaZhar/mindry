@@ -19,6 +19,7 @@ import com.mindry.library.SectionService;
 import com.mindry.library.SourceForm;
 import com.mindry.library.SourceKind;
 import com.mindry.library.SourceService;
+import com.mindry.mslearn.MsLearnPages;
 import com.mindry.quiz.QuizService;
 import com.mindry.webpage.PageContent;
 import com.mindry.webpage.PageService;
@@ -85,7 +86,9 @@ public class SourceController {
     /**
      * Окна добавления раздела, по режиму формы:
      * <ul>
-     *   <li>ссылка — раздел MS Learn импортируется (до десятков секунд), затем страница источника;</li>
+     *   <li>веб-страница с адресом курса MS Learn ({@link MsLearnPages#isTraining}) в источнике — загрузчик MS Learn
+     *   (до десятков секунд, без окна правки: learning path → модули → units), затем страница источника; в подтеме
+     *   и главе — ошибка у поля: курс добавляется в источник;</li>
      *   <li>веб-страница и фрагмент — страница сайта или страницы файла PDF становятся текстом, и страница
      *   источника возвращается с открытым окном правки;</li>
      *   <li>текст — исправленный текст сохраняется разделами, затем страница источника или — если текст
@@ -103,6 +106,13 @@ public class SourceController {
             return render(id, model, dialog);
         }
         try {
+            if (importForm.isPage() && MsLearnPages.isTraining(importForm.getAddress())) {
+                if (importForm.getParentId() != null) {
+                    throw new ImportException("Курс MS Learn добавляется в источник: «Добавить» на странице источника");
+                }
+                sections.importSection(id, importForm.getAddress(), importForm.isPrerequisite());
+                return "redirect:/sources/" + id;
+            }
             if (importForm.isFragment() || importForm.isPage()) {
                 importForm.setMarkdown(importForm.isPage()
                         ? pages.convert(id, importForm.getAddress(), importForm.isSubpages())
@@ -116,15 +126,14 @@ public class SourceController {
                 long subtopic = addSubtopic(id, importForm);
                 return "redirect:/sections/" + subtopic;
             }
-            if (importForm.isText()) {
-                sections.importText(id, importForm.getParentId(), importForm.getMarkdown(), importForm.isPrerequisite());
-                if (importForm.getParentId() != null) {
-                    return "redirect:/sections/" + importForm.getParentId();
-                }
-            } else {
-                sections.importSection(id, importForm.getAddress(), importForm.isPrerequisite());
+            if (!importForm.isText()) {
+                // Окно, открытое до обновления страницы, могло прислать прежний режим «Курс MS Learn».
+                throw new ImportException("Выберите, что добавить, и повторите");
             }
-            return "redirect:/sources/" + id;
+            sections.importText(id, importForm.getParentId(), importForm.getMarkdown(), importForm.isPrerequisite());
+            return importForm.getParentId() != null
+                    ? "redirect:/sections/" + importForm.getParentId()
+                    : "redirect:/sources/" + id;
         } catch (ImportException failed) {
             binding.rejectValue(fieldOf(importForm), "import", failed.getMessage());
             return render(id, model, dialog);
@@ -161,7 +170,7 @@ public class SourceController {
         } else if (form.isText() && (form.getMarkdown() == null || form.getMarkdown().isBlank())) {
             binding.rejectValue("markdown", "required", "Текст пуст");
         } else if (!form.isFragment() && !form.isText() && (form.getAddress() == null || form.getAddress().isBlank())) {
-            binding.rejectValue("address", "required", form.isPage() ? "Вставьте адрес страницы" : "Вставьте ссылку на раздел");
+            binding.rejectValue("address", "required", "Вставьте адрес страницы");
         }
     }
 

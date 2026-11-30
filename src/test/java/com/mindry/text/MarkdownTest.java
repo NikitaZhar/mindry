@@ -2,6 +2,8 @@ package com.mindry.text;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 /** Деление текста Markdown по заголовкам и превращение в очищенный HTML. */
@@ -36,6 +38,30 @@ class MarkdownTest {
 
         assertThat(split.parts()).hasSize(1);
         assertThat(split.parts().getFirst().markdown()).contains("# comment, not a heading");
+    }
+
+    @Test
+    void hashAtEndOfWordStaysInHeadingClosingHashesAfterSpaceDoNot() {
+        assertThat(Markdown.split("# Learn C#\n# F# и C# ##\n").parts()).extracting(Markdown.Part::title)
+                .containsExactly("Learn C#", "F# и C#");
+        assertThat(Markdown.demoteHeadings("# Learn C#\ntext\n", 2)).isEqualTo("## Learn C#\ntext\n");
+    }
+
+    @Test
+    void subsectionWithoutSectionAboveStaysHeadingInChapterText() {
+        List<Markdown.Part> parts = Markdown.nested(Markdown.split("""
+                # Глава
+                Вступление.
+                ### Навыки главы
+                - Skill 1.1
+                ## Раздел 1
+                ### Подраздел
+                Текст.
+                """).parts());
+
+        assertThat(parts).extracting(Markdown.Part::title).containsExactly("Глава", "Раздел 1", "Подраздел");
+        assertThat(parts.getFirst().markdown()).isEqualTo("Вступление.\n\n### Навыки главы\n\n- Skill 1.1");
+        assertThat(parts.get(2).depth()).isEqualTo(2);
     }
 
     @Test

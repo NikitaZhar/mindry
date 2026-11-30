@@ -7,20 +7,20 @@ import jakarta.validation.constraints.Size;
 
 /**
  * Формы добавления раздела. Окно «Добавить раздел»: подтема — название и, если нужно, вводный текст страницы
- * ({@link #SUBTOPIC_MODE}), ссылка на раздел MS Learn ({@link #LINK_MODE}), веб-страница любого сайта, одна или со
- * вложенными по меню ({@link #PAGE_MODE}), или фрагмент файла PDF — файл и страницы ({@link #FRAGMENT_MODE}). Страница и
+ * ({@link #SUBTOPIC_MODE}), веб-страница любого сайта, одна или со вложенными по меню ({@link #PAGE_MODE}; адрес курса
+ * MS Learn загружает загрузчик MS Learn), или фрагмент файла PDF — файл и страницы ({@link #FRAGMENT_MODE}). Страница и
  * фрагмент открываются в окне правки текста ({@link #TEXT_MODE}), оттуда текст сохраняется — в источник или, если
  * задана {@link #getParentId() глава}, в неё. Обязательность полей зависит от режима — её проверяет контроллер.
  */
 public class ImportForm {
 
-    public static final String LINK_MODE = "link";
     public static final String PAGE_MODE = "page";
     public static final String SUBTOPIC_MODE = "subtopic";
     public static final String FRAGMENT_MODE = "fragment";
     public static final String TEXT_MODE = "text";
 
-    private String mode = LINK_MODE;
+    /** Режим окна при открытии — веб-страница. */
+    private String mode = PAGE_MODE;
 
     @Size(max = 2000, message = "Не длиннее 2000 знаков")
     private String address;

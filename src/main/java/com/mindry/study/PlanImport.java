@@ -6,23 +6,19 @@ import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.mindry.text.Markdown;
 
 /**
- * Текст плана темы обучения. Без базы — проверяется тестом. Две задачи:
- * <ol>
- *   <li>{@link #clean} — файл учебного плана (как в папке «learning plans») → чистый текст плана для редактора:
- *   первым узлом «Источники» — рекомендованные источники из части файла до плана ({@link #sources}), дальше
- *   заголовки узлов плана и строки-материалы (правила ниже, {@link #parse});</li>
- *   <li>{@link #outline} — сохранённый текст плана → дерево для страницы темы: каждый заголовок — узел, текст под
- *   ним показывается как есть.</li>
- * </ol>
+ * Файл учебного плана (как в папке «learning plans») → чистый текст плана для редактора ({@link #clean}). Без базы —
+ * проверяется тестом. Первым узлом «Источники» — рекомендованные источники из части файла до плана
+ * ({@link #sources}), дальше заголовки узлов плана и строки-материалы. Сохранённый текст плана разбирает
+ * {@link PlanText}.
  * Правила разбора файла:
  * <ul>
  *   <li><b>Где план.</b> План — часть файла под последним заголовком, в названии которого есть «учебный план»
@@ -38,10 +34,8 @@ import com.mindry.text.Markdown;
  *   строки с отступом (вложенные списки), врезки, таблицы, код.</li>
  * </ul>
  */
-public final class PlanFile {
+public final class PlanImport {
 
-    private static final Pattern HEADING = Pattern.compile("^(#{1,6})\\s+(.+?)\\s*#*\\s*$");
-    private static final Pattern FENCE = Pattern.compile("^\\s{0,3}(```|~~~)");
     private static final Pattern BULLET = Pattern.compile("^[-*+]\\s+(.*)$");
     private static final Pattern NUMBERED = Pattern.compile("^\\d+[.)]\\s+(.*)$");
     /** Начало строки, которая не становится материалом даже со ссылкой: врезка, таблица. */
@@ -53,6 +47,8 @@ public final class PlanFile {
     /** Разделитель нескольких ресурсов в одной строке плана. */
     private static final String RESOURCE_SEPARATOR = " · ";
     private static final String PLAN_HEADING = "учебный план";
+    /** Начало абзаца обозначений плана: «**Обозначения:** 📘 теория · 📗 книга (Kelly = **K**) …». */
+    private static final String LEGEND_START = "**Обозначения";
     private static final String SELF_CHECK = "✅";
     /** Горизонтальная линия Markdown. */
     private static final Pattern RULE = Pattern.compile("^ {0,3}(-{3,}|\\*{3,}|_{3,})\\s*$");
@@ -65,14 +61,10 @@ public final class PlanFile {
     /** Номер подраздела анализа в начале заголовка: «A.2 ». */
     private static final Pattern SECTION_NUMBER = Pattern.compile("^\\p{Lu}\\.\\d+\\.?\\s+");
     private static final String SOURCES_TITLE = "Источники";
-    /** Ссылка Markdown на страницу раздела приложения: {@code ](/sections/45)}. */
-    private static final Pattern SECTION_LINK = Pattern.compile("\\]\\(/sections/(\\d+)\\)");
-    /** Знаки, которые в названии раздела ломают ссылку Markdown {@code [название](адрес)}: экранируются. */
-    private static final Pattern LINK_TEXT_SPECIAL = Pattern.compile("([\\\\\\[\\]])");
     /** Самый мелкий заголовок Markdown. */
     private static final int MAX_HEADING_LEVEL = 6;
 
-    private PlanFile() {
+    private PlanImport() {
     }
 
     /**
@@ -86,40 +78,36 @@ public final class PlanFile {
     }
 
     /**
-     * Узел сохранённого плана.
-     *
-     * @param title    название — заголовок без разметки
-     * @param markdown текст под заголовком до следующего заголовка (материалы и всё, что написано в редакторе)
-     * @param children вложенные узлы по порядку
-     */
-    public record Section(String title, String markdown, List<Section> children) {
-    }
-
-    /**
-     * Сохранённый план деревом.
-     *
-     * @param leading  текст до первого заголовка, может быть пустым
-     * @param sections узлы верхнего уровня по порядку
-     */
-    public record Outline(String leading, List<Section> sections) {
-    }
-
-    /**
      * Файл учебного плана → текст плана: заголовки узлов ({@code #} — верхний уровень плана, глубже — больше
      * {@code #}, не больше шести) и под каждым материалы строками списка {@code - …}.
      *
      * @param file содержимое файла
-     * @return текст плана; пустая строка, если в плане файла нет заголовков
+     * @return текст плана; пустая строка, если в плане файла нет заголовков (одни «Источники» — не план)
      */
     public static String clean(String file) {
-        List<String> lines = lines(file);
-        int[] range = planRange(lines);
-        StringBuilder text = new StringBuilder();
-        if (range[0] > 0) {
-            text.append(sources(lines.subList(0, range[0] - 1), range[2], legend(lines.subList(range[0], range[1]))));
+        List<String> lines = PlanText.lines(file);
+        PlanRange range = planRange(lines);
+        List<Node> nodes = nodes(lines, range);
+        if (nodes.isEmpty()) {
+            return "";
         }
-        appendNodes(text, nodes(lines, range), 1);
+        StringBuilder text = new StringBuilder();
+        if (range.start() > 0) {
+            text.append(sources(lines.subList(0, range.start() - 1), range.level(),
+                    legend(lines.subList(range.start(), range.end()))));
+        }
+        appendNodes(text, nodes, 1);
         return text.toString().strip();
+    }
+
+    /**
+     * Часть файла, где план.
+     *
+     * @param start первая строка после заголовка «… учебный план» (0 — заголовка нет, план — весь файл)
+     * @param end   строка следующего заголовка того же или более крупного уровня или конец файла (не включая)
+     * @param level уровень заголовка плана; 0 — заголовка нет
+     */
+    private record PlanRange(int start, int end, int level) {
     }
 
     /**
@@ -141,13 +129,13 @@ public final class PlanFile {
         List<String> target = direct;
         boolean inCode = false;
         for (String line : lines) {
-            if (FENCE.matcher(line).find()) {
+            if (PlanText.FENCE.matcher(line).find()) {
                 inCode = !inCode;
                 continue;
             }
-            int level = inCode ? 0 : headingLevel(line);
+            int level = inCode ? 0 : PlanText.headingLevel(line);
             if (level > 0) {
-                String title = SECTION_NUMBER.matcher(Markdown.plainTitle(heading(line))).replaceFirst("");
+                String title = SECTION_NUMBER.matcher(Markdown.plainTitle(PlanText.heading(line))).replaceFirst("");
                 target = level <= planLevel ? direct : groups.computeIfAbsent(title, group -> new ArrayList<>());
                 continue;
             }
@@ -201,14 +189,17 @@ public final class PlanFile {
         return url.find() ? url.group() : source;
     }
 
-    /** @return строки плана между его заголовком и первым узлом («Обозначения: …») одной строкой */
+    /**
+     * @return абзац «**Обозначения…**» между заголовком плана и первым узлом одной строкой (в файле он бывает в две
+     *         строки); пустая строка, если его нет. Другой текст там не берётся.
+     */
     private static String legend(List<String> plan) {
         StringBuilder legend = new StringBuilder();
         for (String line : plan) {
-            if (headingLevel(line) > 0) {
+            if (PlanText.headingLevel(line) > 0 || !legend.isEmpty() && (line.isBlank() || RULE.matcher(line).matches())) {
                 break;
             }
-            if (!line.isBlank() && !RULE.matcher(line).matches()) {
+            if (!legend.isEmpty() || line.strip().startsWith(LEGEND_START)) {
                 legend.append(legend.isEmpty() ? "" : " ").append(line.strip());
             }
         }
@@ -220,66 +211,6 @@ public final class PlanFile {
         if (!items.isEmpty()) {
             text.append('\n');
         }
-    }
-
-    /**
-     * Строка плана — материал из библиотеки: {@code - 📖 [Название раздела](/sections/45) — Название источника}.
-     * Ссылка ведёт на страницу раздела приложения; название источника — потому что разделы разных книг называются
-     * одинаково («Introduction»).
-     *
-     * @param title     название раздела
-     * @param sectionId номер раздела
-     * @param source    название источника
-     * @return строка списка Markdown без перевода строки
-     */
-    public static String libraryLine(String title, long sectionId, String source) {
-        return "- 📖 [" + LINK_TEXT_SPECIAL.matcher(title).replaceAll("\\\\$1") + "](/sections/" + sectionId + ") — " + source;
-    }
-
-    /**
-     * Ссылки плана на разделы библиотеки получают пометку плана: {@code /sections/45?plan=7&from=45}. Страница
-     * раздела по ней листает только внутри раздела 45 и в конце возвращает в план темы 7. В сохранённом тексте
-     * пометки нет — она добавляется только при показе.
-     *
-     * @param markdown текст узла плана
-     * @param topicId  номер темы
-     * @return текст с помеченными ссылками
-     */
-    public static String withPlanContext(String markdown, long topicId) {
-        return SECTION_LINK.matcher(markdown).replaceAll("](/sections/$1?plan=" + topicId + "&from=$1)");
-    }
-
-    /**
-     * Сохранённый текст плана → дерево. Вложенность — по числу {@code #}; строки внутри блоков кода заголовками не
-     * считаются.
-     *
-     * @param plan текст плана, может быть пустым
-     * @return дерево плана
-     */
-    public static Outline outline(String plan) {
-        List<SectionDraft> roots = new ArrayList<>();
-        Deque<SectionDraft> open = new ArrayDeque<>();
-        StringBuilder leading = new StringBuilder();
-        StringBuilder body = leading;
-        boolean inCode = false;
-        for (String line : plan.replace("\r\n", "\n").lines().toList()) {
-            int level = inCode ? 0 : headingLevel(line);
-            if (level > 0) {
-                SectionDraft section = new SectionDraft(Markdown.plainTitle(heading(line)), level);
-                while (!open.isEmpty() && open.peek().level >= level) {
-                    open.pop();
-                }
-                (open.isEmpty() ? roots : open.peek().children).add(section);
-                open.push(section);
-                body = section.markdown;
-            } else {
-                body.append(line).append('\n');
-            }
-            if (FENCE.matcher(line).find()) {
-                inCode = !inCode;
-            }
-        }
-        return new Outline(leading.toString().strip(), roots.stream().map(SectionDraft::toSection).toList());
     }
 
     private static void appendNodes(StringBuilder text, List<Node> nodes, int level) {
@@ -300,28 +231,23 @@ public final class PlanFile {
      * @return узлы верхнего уровня плана по порядку; пусто, если в плане нет заголовков
      */
     static List<Node> parse(String text) {
-        List<String> lines = lines(text);
+        List<String> lines = PlanText.lines(text);
         return nodes(lines, planRange(lines));
     }
 
-    private static List<String> lines(String text) {
-        return text.replace("\r\n", "\n").lines().toList();
-    }
-
-    /** @param range {начало, конец, уровень заголовка плана} — {@link #planRange} */
-    private static List<Node> nodes(List<String> lines, int[] range) {
+    private static List<Node> nodes(List<String> lines, PlanRange range) {
         List<Draft> roots = new ArrayList<>();
         Deque<Draft> open = new ArrayDeque<>();
         Draft current = null;
         boolean inCode = false;
-        for (String line : lines.subList(range[0], range[1])) {
-            if (FENCE.matcher(line).find()) {
+        for (String line : lines.subList(range.start(), range.end())) {
+            if (PlanText.FENCE.matcher(line).find()) {
                 inCode = !inCode;
                 continue;
             }
-            int level = inCode ? 0 : headingLevel(line);
-            if (level > range[2]) {
-                current = new Draft(Markdown.plainTitle(heading(line)), level);
+            int level = inCode ? 0 : PlanText.headingLevel(line);
+            if (level > range.level()) {
+                current = new Draft(Markdown.plainTitle(PlanText.heading(line)), level);
                 while (!open.isEmpty() && open.peek().level >= level) {
                     open.pop();
                 }
@@ -350,7 +276,10 @@ public final class PlanFile {
         return parts;
     }
 
-    /** @return текст до конца последней ссылки Markdown (без пояснения после неё); без ссылок — весь текст */
+    /**
+     * @return текст до конца последней ссылки Markdown (без пояснения после неё) вместе с закрывающими скобками,
+     *         которые ссылка оставила бы непарными («Форматы ([RFC 3339](…))»); без ссылок — весь текст
+     */
     private static String upToLastLink(String text) {
         Matcher link = ANY_LINK.matcher(text);
         int end = text.length();
@@ -358,8 +287,16 @@ public final class PlanFile {
             do {
                 end = link.end();
             } while (link.find());
+            while (end < text.length() && text.charAt(end) == ')' && unclosed(text.substring(0, end))) {
+                end++;
+            }
         }
         return text.substring(0, end).strip();
+    }
+
+    /** @return в тексте открывающих круглых скобок больше, чем закрывающих */
+    private static boolean unclosed(String text) {
+        return text.chars().filter(sign -> sign == '(').count() > text.chars().filter(sign -> sign == ')').count();
     }
 
     /** @return текст строки-материала без маркера списка или {@code null}, если строка — не материал */
@@ -377,69 +314,40 @@ public final class PlanFile {
     }
 
     /**
-     * @return {начало, конец (не включая), уровень заголовка плана}: строки после заголовка «… учебный план» до
-     *         следующего заголовка того же или более крупного уровня; без такого заголовка — весь файл, уровень 0
+     * @return строки после последнего заголовка «… учебный план» до следующего заголовка того же или более крупного
+     *         уровня; без такого заголовка — весь файл, уровень 0
      */
-    private static int[] planRange(List<String> lines) {
+    private static PlanRange planRange(List<String> lines) {
         int start = -1;
         int planLevel = 0;
         boolean inCode = false;
         for (int index = 0; index < lines.size(); index++) {
             String line = lines.get(index);
-            int level = inCode ? 0 : headingLevel(line);
-            if (level > 0 && heading(line).toLowerCase(Locale.ROOT).contains(PLAN_HEADING)) {
+            int level = inCode ? 0 : PlanText.headingLevel(line);
+            if (level > 0 && PlanText.heading(line).toLowerCase(Locale.ROOT).contains(PLAN_HEADING)) {
                 start = index + 1;
                 planLevel = level;
             }
-            if (FENCE.matcher(line).find()) {
+            if (PlanText.FENCE.matcher(line).find()) {
                 inCode = !inCode;
             }
         }
         if (start < 0) {
-            return new int[] {0, lines.size(), 0};
+            return new PlanRange(0, lines.size(), 0);
         }
         int end = lines.size();
         inCode = false;
         for (int index = start; index < lines.size(); index++) {
-            int level = inCode ? 0 : headingLevel(lines.get(index));
+            int level = inCode ? 0 : PlanText.headingLevel(lines.get(index));
             if (level > 0 && level <= planLevel) {
                 end = index;
                 break;
             }
-            if (FENCE.matcher(lines.get(index)).find()) {
+            if (PlanText.FENCE.matcher(lines.get(index)).find()) {
                 inCode = !inCode;
             }
         }
-        return new int[] {start, end, planLevel};
-    }
-
-    /** @return число {@code #} заголовка или 0, если строка — не заголовок */
-    private static int headingLevel(String line) {
-        Matcher heading = HEADING.matcher(line);
-        return heading.matches() ? heading.group(1).length() : 0;
-    }
-
-    private static String heading(String line) {
-        Matcher heading = HEADING.matcher(line);
-        return heading.matches() ? heading.group(2) : line;
-    }
-
-    /** Узел сохранённого плана во время разбора: текст под заголовком накапливается строка за строкой. */
-    private static final class SectionDraft {
-
-        private final String title;
-        private final int level;
-        private final StringBuilder markdown = new StringBuilder();
-        private final List<SectionDraft> children = new ArrayList<>();
-
-        private SectionDraft(String title, int level) {
-            this.title = title;
-            this.level = level;
-        }
-
-        private Section toSection() {
-            return new Section(title, markdown.toString().strip(), children.stream().map(SectionDraft::toSection).toList());
-        }
+        return new PlanRange(start, end, planLevel);
     }
 
     /** Узел файла во время разбора: материалы и вложенные узлы накапливаются строка за строкой. */

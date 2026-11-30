@@ -199,6 +199,10 @@ class SectionServiceTest {
         assertThat(service.reading(2, 1L).pager()).isEqualTo(new SectionReading.Pager(chapter, null));
         assertThat(service.reading(2, 2L).pager()).isEqualTo(new SectionReading.Pager(null, null));
         assertThat(service.reading(2, 4L).pager()).isEqualTo(new SectionReading.Pager(chapter, next));
+        // Из плана — подраздел 3 (своей страницы нет, открывается страница 2): соседей нет, только назад в план.
+        assertThat(service.reading(2, 3L).pager()).isEqualTo(new SectionReading.Pager(null, null));
+        // Раздел из плана — страница глубже открытой (адрес набран вручную): листание по всему источнику.
+        assertThat(service.reading(1, 2L).pager()).isEqualTo(new SectionReading.Pager(null, whatIs));
         // Хлебные крошки из плана — от раздела из плана до родителя страницы.
         assertThat(sectionPage.trailFrom(1)).containsExactly(chapter);
         assertThat(sectionPage.trailFrom(2)).isEmpty();
