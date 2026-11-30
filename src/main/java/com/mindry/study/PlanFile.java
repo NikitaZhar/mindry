@@ -65,6 +65,10 @@ public final class PlanFile {
     /** Номер подраздела анализа в начале заголовка: «A.2 ». */
     private static final Pattern SECTION_NUMBER = Pattern.compile("^\\p{Lu}\\.\\d+\\.?\\s+");
     private static final String SOURCES_TITLE = "Источники";
+    /** Ссылка Markdown на страницу раздела приложения: {@code ](/sections/45)}. */
+    private static final Pattern SECTION_LINK = Pattern.compile("\\]\\(/sections/(\\d+)\\)");
+    /** Знаки, которые в названии раздела ломают ссылку Markdown {@code [название](адрес)}: экранируются. */
+    private static final Pattern LINK_TEXT_SPECIAL = Pattern.compile("([\\\\\\[\\]])");
     /** Самый мелкий заголовок Markdown. */
     private static final int MAX_HEADING_LEVEL = 6;
 
@@ -216,6 +220,33 @@ public final class PlanFile {
         if (!items.isEmpty()) {
             text.append('\n');
         }
+    }
+
+    /**
+     * Строка плана — материал из библиотеки: {@code - 📖 [Название раздела](/sections/45) — Название источника}.
+     * Ссылка ведёт на страницу раздела приложения; название источника — потому что разделы разных книг называются
+     * одинаково («Introduction»).
+     *
+     * @param title     название раздела
+     * @param sectionId номер раздела
+     * @param source    название источника
+     * @return строка списка Markdown без перевода строки
+     */
+    public static String libraryLine(String title, long sectionId, String source) {
+        return "- 📖 [" + LINK_TEXT_SPECIAL.matcher(title).replaceAll("\\\\$1") + "](/sections/" + sectionId + ") — " + source;
+    }
+
+    /**
+     * Ссылки плана на разделы библиотеки получают пометку плана: {@code /sections/45?plan=7&from=45}. Страница
+     * раздела по ней листает только внутри раздела 45 и в конце возвращает в план темы 7. В сохранённом тексте
+     * пометки нет — она добавляется только при показе.
+     *
+     * @param markdown текст узла плана
+     * @param topicId  номер темы
+     * @return текст с помеченными ссылками
+     */
+    public static String withPlanContext(String markdown, long topicId) {
+        return SECTION_LINK.matcher(markdown).replaceAll("](/sections/$1?plan=" + topicId + "&from=$1)");
     }
 
     /**

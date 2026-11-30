@@ -7,7 +7,15 @@
 <main th:with="section=${reading.section()}, heading=${reading.section().heading()},
                ownText=${reading.html() != null and !reading.html().isEmpty()},
                fromSite=${#strings.startsWith(reading.section().heading().address(), 'http')}">
-    <p class="crumbs">
+    <!-- Открыт из учебного плана: одна строка — план и разделы внутри материала плана (ссылки сохраняют пометку
+         плана); крошки Библиотеки не показываются — они уводят из плана. -->
+    <p class="crumbs" th:if="${planTopic != null}">
+        <a th:href="@{/study/topics/{id}(id=${planTopic.id()})}" th:text="'План «' + ${planTopic.title()} + '»'">План</a>
+        <th:block th:each="above : ${reading.trailFrom(planSection)}"> ·
+            <a th:href="@{${'/sections/' + above.id() + planQuery}}" th:text="${above.heading().title()}">Модуль</a>
+        </th:block>
+    </p>
+    <p class="crumbs" th:if="${planTopic == null}">
         <a th:href="@{/library}">Библиотека</a> ·
         <a th:href="@{/sources/{id}(id=${source.id()})}" th:text="${source.card().title()}">Источник</a>
         <th:block th:each="above : ${reading.trail()}"> ·
@@ -40,7 +48,8 @@
          ссылки на страницы глав или разделов. Глава и раздел: свой текст; раздел — ещё и все подразделы подряд. -->
     <nav class="contents" th:unless="${reading.contents().isEmpty()}">
         <span th:each="item : ${reading.contents()}">
-            <a th:href="@{/sections/{id}(id=${item.id()})}" th:text="${item.heading().title()}">Раздел</a>
+            <!-- planQuery — пометка учебного плана (?plan=…&from=…) или пусто: ссылки внутри раздела её сохраняют. -->
+            <a th:href="@{${'/sections/' + item.id() + planQuery}}" th:text="${item.heading().title()}">Раздел</a>
             <span class="due" th:if="${due.containsKey(item.id())}" th:text="'повторить: ' + ${due.get(item.id())}"></span>
         </span>
     </nav>
@@ -59,12 +68,14 @@
     </p>
 
     <nav class="pager" th:with="pager=${reading.pager()}"
-         th:if="${reading.pager().previous() != null or reading.pager().next() != null}">
-        <a th:if="${pager.previous()}" th:href="@{/sections/{id}(id=${pager.previous().id()})}"
+         th:if="${reading.pager().previous() != null or reading.pager().next() != null or planTopic != null}">
+        <a th:if="${pager.previous()}" th:href="@{${'/sections/' + pager.previous().id() + planQuery}}"
            th:text="'← ' + ${pager.previous().heading().title()}">← Предыдущий</a>
         <span th:unless="${pager.previous()}"></span>
-        <a th:if="${pager.next()}" th:href="@{/sections/{id}(id=${pager.next().id()})}"
+        <a th:if="${pager.next()}" th:href="@{${'/sections/' + pager.next().id() + planQuery}}"
            th:text="${pager.next().heading().title()} + ' →'">Следующий →</a>
+        <a th:if="${pager.next() == null and planTopic != null}" th:href="@{/study/topics/{id}(id=${planTopic.id()})}"
+           th:text="'Вернуться в план «' + ${planTopic.title()} + '» →'">Вернуться в план →</a>
     </nav>
 </main>
 

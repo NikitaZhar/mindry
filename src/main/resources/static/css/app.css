@@ -189,3 +189,12 @@ dialog.quiz header h2 { margin: 0; font-size: 20px; }
 .plan-text { margin: 4px 0 8px 20px; }
 .plan-text ul { margin: 0; padding-left: 20px; }
 .plan-text > :first-child { margin-top: 0; }
+
+/* Окно «Вставить из библиотеки»: источники и оглавление — кнопки, похожие на ссылки; список прокручивается. */
+dialog.picker { width: min(720px, 96vw); }
+.picker-sources, .picker-tree { max-height: 60vh; overflow: auto; }
+.picker-tree h3 { margin: 12px 0 4px; }
+.picker-list { list-style: none; margin: 0; padding-left: 0; }
+.picker-list .picker-list { padding-left: 20px; }
+button.link { background: none; border: none; padding: 2px 0; color: var(--accent); text-align: left; cursor: pointer; font: inherit; }
+button.link:hover { text-decoration: underline; }

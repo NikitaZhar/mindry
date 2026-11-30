@@ -5,6 +5,9 @@ import java.util.List;
 
 import org.springframework.stereotype.Service;
 
+import com.mindry.library.OutlineNode;
+import com.mindry.library.SectionService;
+import com.mindry.library.SourceService;
 import com.mindry.text.Markdown;
 
 /**
@@ -17,9 +20,33 @@ public class PlanService {
     private static final String BYTE_ORDER_MARK = "﻿";
 
     private final PlanRepository repository;
+    private final SourceService sources;
+    private final SectionService sections;
 
-    public PlanService(PlanRepository repository) {
+    public PlanService(PlanRepository repository, SourceService sources, SectionService sections) {
         this.repository = repository;
+        this.sources = sources;
+        this.sections = sections;
+    }
+
+    /**
+     * Оглавление источника библиотеки для окна «Вставить из библиотеки»: у каждого раздела — строка плана со
+     * ссылкой на него.
+     *
+     * @param sourceId номер источника
+     * @return разделы верхнего уровня с вложенными; пусто, если оглавление не загружено
+     * @throws com.mindry.library.SourceNotFoundException если источника нет
+     */
+    public List<LibraryChoice> libraryChoices(long sourceId) {
+        return choices(sections.outline(sourceId), sources.get(sourceId).card().title());
+    }
+
+    private static List<LibraryChoice> choices(List<OutlineNode> nodes, String source) {
+        return nodes.stream()
+                .map(node -> new LibraryChoice(node.section().heading().title(),
+                        PlanFile.libraryLine(node.section().heading().title(), node.section().id(), source),
+                        choices(node.children(), source)))
+                .toList();
     }
 
     /**
@@ -66,16 +93,18 @@ public class PlanService {
      */
     public Plan plan(long topicId) {
         PlanFile.Outline outline = PlanFile.outline(text(topicId));
-        return new Plan(html(outline.leading()), items(outline.sections()));
+        return new Plan(html(outline.leading(), topicId), items(outline.sections(), topicId));
     }
 
-    private static List<PlanItem> items(List<PlanFile.Section> sections) {
+    private static List<PlanItem> items(List<PlanFile.Section> sections, long topicId) {
         return sections.stream()
-                .map(section -> new PlanItem(section.title(), html(section.markdown()), items(section.children())))
+                .map(section -> new PlanItem(section.title(), html(section.markdown(), topicId),
+                        items(section.children(), topicId)))
                 .toList();
     }
 
-    private static String html(String markdown) {
-        return markdown.isEmpty() ? "" : Markdown.toHtml(markdown);
+    /** @return HTML текста; ссылки на разделы библиотеки — с пометкой плана ({@link PlanFile#withPlanContext}) */
+    private static String html(String markdown, long topicId) {
+        return markdown.isEmpty() ? "" : Markdown.toHtml(PlanFile.withPlanContext(markdown, topicId));
     }
 }

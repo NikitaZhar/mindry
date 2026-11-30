@@ -41,8 +41,9 @@
             мельче — вложенные. Под заголовком — материалы строками списка <code>- 📘 [Название](ссылка)</code>;
             всё, что написано под заголовком, показывается в плане как есть. Строки и целые части переставляются
             вырезанием и вставкой.</p>
+        <p><button type="button" class="secondary" onclick="document.getElementById('plan-picker').showModal()">Вставить из библиотеки</button></p>
         <div class="editor">
-            <textarea name="markdown" th:text="${planText}" spellcheck="false" data-preview="plan-preview"
+            <textarea id="plan-markdown" name="markdown" th:text="${planText}" spellcheck="false" data-preview="plan-preview"
                       th:attr="data-preview-url=@{/markdown/preview}"></textarea>
             <article id="plan-preview" class="unit preview"></article>
         </div>
@@ -51,6 +52,30 @@
             <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>
         </div>
     </form>
+</dialog>
+
+<!-- Выбор раздела библиотеки: источник → его оглавление (приходит с сервера) → щелчок вставляет строку в редактор. -->
+<dialog id="plan-picker" class="picker" data-picker="plan-markdown">
+    <h2>Вставить из библиотеки</h2>
+    <div class="picker-sources">
+        <p th:if="${libraryGroups.isEmpty()}" class="empty">В библиотеке пока нет источников.</p>
+        <section th:each="group : ${libraryGroups}" class="group">
+            <h3 th:text="${group.technology()}">Azure</h3>
+            <ul>
+                <li th:each="source : ${group.sources()}">
+                    <button type="button" class="link" th:text="${source.card().title()}"
+                            th:attr="data-picker-source=@{/study/library/{id}(id=${source.id()})}">Exam Ref AZ-104</button>
+                </li>
+            </ul>
+        </section>
+    </div>
+    <div class="picker-outline" hidden>
+        <button type="button" class="secondary" data-picker-back>← Все источники</button>
+        <div class="picker-tree"></div>
+    </div>
+    <div class="actions">
+        <button type="button" class="secondary" onclick="this.closest('dialog').close()">Закрыть</button>
+    </div>
 </dialog>
 
 <dialog id="plan-dialog">

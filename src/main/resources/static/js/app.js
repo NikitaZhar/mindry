@@ -321,3 +321,49 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 });
+
+// Вставка из библиотеки в редактор плана: <dialog data-picker="id textarea">. Источник — кнопка data-picker-source
+// (адрес его оглавления: сервер отдаёт кусок HTML); раздел — кнопка data-insert (строка плана). Строка встаёт
+// отдельной строкой после строки с курсором; событие input обновляет предпросмотр.
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('dialog[data-picker]').forEach(dialog => {
+        const editor = document.getElementById(dialog.dataset.picker);
+        const sources = dialog.querySelector('.picker-sources');
+        const outline = dialog.querySelector('.picker-outline');
+        const showSources = () => {
+            sources.hidden = false;
+            outline.hidden = true;
+        };
+        dialog.addEventListener('close', showSources);
+        dialog.addEventListener('click', event => {
+            const source = event.target.closest('[data-picker-source]');
+            const choice = event.target.closest('[data-insert]');
+            if (source) {
+                fetch(source.dataset.pickerSource).then(response => response.text()).then(html => {
+                    outline.querySelector('.picker-tree').innerHTML = html;
+                    sources.hidden = true;
+                    outline.hidden = false;
+                });
+            } else if (event.target.closest('[data-picker-back]')) {
+                showSources();
+            } else if (choice) {
+                insertLine(editor, choice.dataset.insert);
+                dialog.close();
+            }
+        });
+    });
+});
+
+function insertLine(editor, line) {
+    const text = editor.value;
+    let end = text.indexOf('\n', editor.selectionStart);
+    if (end < 0) {
+        end = text.length;
+    }
+    const lineStart = text.lastIndexOf('\n', end - 1) + 1;
+    const insert = (text.slice(lineStart, end).trim() ? '\n' : '') + line;
+    editor.value = text.slice(0, end) + insert + text.slice(end);
+    editor.selectionStart = editor.selectionEnd = end + insert.length;
+    editor.focus();
+    editor.dispatchEvent(new Event('input'));
+}

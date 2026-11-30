@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 
 import com.mindry.library.ImportException;
@@ -23,6 +24,7 @@ import com.mindry.library.SectionReading;
 import com.mindry.library.SectionService;
 import com.mindry.library.SourceService;
 import com.mindry.quiz.QuizService;
+import com.mindry.study.TopicService;
 
 /**
  * Страница раздела {@code /sections/{id}} с правкой (весь раздел с подразделами) и удалением, рисунки разделов
@@ -40,10 +42,13 @@ public class SectionController {
     private final SourceService sources;
     private final QuizService quiz;
 
-    public SectionController(SectionService sections, SourceService sources, QuizService quiz) {
+    private final TopicService topics;
+
+    public SectionController(SectionService sections, SourceService sources, QuizService quiz, TopicService topics) {
         this.sections = sections;
         this.sources = sources;
         this.quiz = quiz;
+        this.topics = topics;
     }
 
     /**
@@ -51,12 +56,22 @@ public class SectionController {
      * Неизвестный номер — 404.
      */
     @GetMapping("/sections/{id}")
-    public String show(@PathVariable long id, Model model) {
+    public String show(@PathVariable long id, @RequestParam(required = false) Long plan,
+                       @RequestParam(required = false) Long from, Model model) {
+        // Открыт из учебного плана (?plan=тема&from=раздел из плана): листание только внутри раздела из плана,
+        // ссылки страницы несут ту же пометку, за последней страницей — «Вернуться в план».
+        String planQuery = plan == null ? "" : "?plan=" + plan + "&from=" + (from == null ? id : from);
         long page = sections.pageOf(id);
         if (page != id) {
-            return "redirect:/sections/" + page + "#section-" + id;
+            return "redirect:/sections/" + page + planQuery + "#section-" + id;
         }
-        SectionReading reading = sections.reading(id);
+        Long planSection = plan == null ? null : from == null ? (Long) id : from;
+        SectionReading reading = sections.reading(id, planSection);
+        if (plan != null) {
+            model.addAttribute("planTopic", topics.get(plan));
+            model.addAttribute("planSection", planSection);
+        }
+        model.addAttribute("planQuery", planQuery);
         // Текст для окна «Изменить» — только у главы: кнопка есть только у неё.
         model.addAttribute("editForm", SectionForm.of(reading.editable() ? sections.editorMarkdown(id) : ""));
         // Окно и ошибки после загрузки вопросов приходят из перенаправления (flash-атрибуты).
@@ -89,6 +104,9 @@ public class SectionController {
 
     private String render(Model model, SectionReading reading, String openDialog) {
         model.addAttribute("reading", reading);
+        if (!model.containsAttribute("planQuery")) {
+            model.addAttribute("planQuery", "");
+        }
         long sourceId = reading.section().position().sourceId();
         model.addAttribute("source", sources.get(sourceId));
         model.addAttribute("openDialog", openDialog);

@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import com.mindry.library.SourceService;
 import com.mindry.study.PlanException;
 import com.mindry.study.PlanService;
 import com.mindry.study.TopicForm;
@@ -22,7 +23,8 @@ import jakarta.validation.Valid;
 /**
  * Раздел «Обучение»: страница {@code /study} — темы по состоянию и окно «Добавить»;
  * страница темы {@code /study/topics/{id}} — план, его правка в редакторе Markdown и загрузка из файла, изменение и
- * удаление темы с подтверждением.
+ * удаление темы с подтверждением; {@code /study/library/{sourceId}} — оглавление источника для окна «Вставить из
+ * библиотеки» редактора плана (кусок HTML, его подставляет {@code app.js}).
  * Неизвестный номер — ответ 404.
  * После сохранения — переход (Post/Redirect/Get); при ошибке в форме страница возвращается с открытым окном.
  */
@@ -35,10 +37,12 @@ public class StudyController {
 
     private final TopicService topics;
     private final PlanService plans;
+    private final SourceService sources;
 
-    public StudyController(TopicService topics, PlanService plans) {
+    public StudyController(TopicService topics, PlanService plans, SourceService sources) {
         this.topics = topics;
         this.plans = plans;
+        this.sources = sources;
     }
 
     @GetMapping("/study")
@@ -105,6 +109,17 @@ public class StudyController {
         return "redirect:/study/topics/" + id;
     }
 
+    /**
+     * Оглавление источника для окна «Вставить из библиотеки»: фрагмент {@code tree} шаблона {@code fragments/picker}
+     * (имя вида «шаблон :: фрагмент» — Thymeleaf отдаёт только этот кусок страницы). Неизвестный источник — 404.
+     */
+    @GetMapping("/study/library/{sourceId}")
+    public String libraryChoices(@PathVariable long sourceId, Model model) {
+        model.addAttribute("sourceTitle", sources.get(sourceId).card().title());
+        model.addAttribute("choices", plans.libraryChoices(sourceId));
+        return "fragments/picker :: tree";
+    }
+
     /** Удаляет тему после подтверждения в окне и возвращает в «Обучение». */
     @PostMapping("/study/topics/{id}/delete")
     public String delete(@PathVariable long id) {
@@ -125,6 +140,7 @@ public class StudyController {
     private String renderTopic(long id, Model model, String openDialog) {
         model.addAttribute("topic", topics.get(id));
         model.addAttribute("plan", plans.plan(id));
+        model.addAttribute("libraryGroups", sources.groupedByTechnology());
         model.addAttribute("states", TopicState.values());
         if (openDialog != null || !model.containsAttribute("openDialog")) {
             model.addAttribute("openDialog", openDialog);

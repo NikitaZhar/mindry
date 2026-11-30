@@ -154,6 +154,18 @@ class PlanFileTest {
     }
 
     @Test
+    void libraryLineLinksSectionPageWithSourceAndEscapesBrackets() {
+        assertThat(PlanFile.libraryLine("Arrays [] and \\ paths", 45, "OCP Java SE 21"))
+                .isEqualTo("- 📖 [Arrays \\[\\] and \\\\ paths](/sections/45) — OCP Java SE 21");
+    }
+
+    @Test
+    void sectionLinksGetPlanContextOtherLinksStayAsIs() {
+        assertThat(PlanFile.withPlanContext("- 📖 [Операторы](/sections/45) — OCP · [Сайт](https://x.org/sections/9)", 7))
+                .isEqualTo("- 📖 [Операторы](/sections/45?plan=7&from=45) — OCP · [Сайт](https://x.org/sections/9)");
+    }
+
+    @Test
     void withoutPlanHeadingWholeFileIsPlan() {
         List<PlanFile.Node> roots = PlanFile.parse("""
                 ## Этап 1

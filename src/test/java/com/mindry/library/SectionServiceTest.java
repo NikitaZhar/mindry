@@ -195,6 +195,13 @@ class SectionServiceTest {
         assertThat(sectionPage.pager()).isEqualTo(new SectionReading.Pager(chapter, next));
         assertThat(service.pageOf(3)).isEqualTo(2);
         assertThat(service.pageOf(2)).isEqualTo(2);
+        // Из учебного плана: листание только внутри раздела из плана; раздел вне его — листание по всему источнику.
+        assertThat(service.reading(2, 1L).pager()).isEqualTo(new SectionReading.Pager(chapter, null));
+        assertThat(service.reading(2, 2L).pager()).isEqualTo(new SectionReading.Pager(null, null));
+        assertThat(service.reading(2, 4L).pager()).isEqualTo(new SectionReading.Pager(chapter, next));
+        // Хлебные крошки из плана — от раздела из плана до родителя страницы.
+        assertThat(sectionPage.trailFrom(1)).containsExactly(chapter);
+        assertThat(sectionPage.trailFrom(2)).isEmpty();
     }
 
     private static Section text(long id, Long parentId, int ord, String title) {

@@ -3,9 +3,11 @@ package com.mindry.library;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -62,6 +64,19 @@ public class SectionService {
      * @throws SectionNotFoundException если раздела нет
      */
     public SectionReading reading(long id) {
+        return reading(id, null);
+    }
+
+    /**
+     * Страница раздела, как {@link #reading(long)}, но листание — только внутри раздела {@code scopeId} и его
+     * вложенных: так раздел, открытый из учебного плана, не уводит дальше по книге — за последней страницей
+     * пользователь возвращается в план.
+     *
+     * @param scopeId раздел, внутри которого листать, или {@code null} — по всему источнику; раздел другого
+     *                источника или не содержащий {@code id} не ограничивает листание
+     * @throws SectionNotFoundException если раздела нет
+     */
+    public SectionReading reading(long id, Long scopeId) {
         Section section = sections.findById(id).orElseThrow(() -> new SectionNotFoundException(id));
         List<Section> all = sections.findBySource(section.position().sourceId());
         List<OutlineNode> tree = Outline.build(all);
@@ -75,8 +90,30 @@ public class SectionService {
         if (role == SectionRole.SECTION) {
             appendParts(children, 2, parts);
         }
+        List<Section> pages = Outline.pages(tree, roles);
+        Set<Long> scope = scopeId == null ? Set.of() : subtreeIds(all, scopeId);
+        if (scope.contains(id)) {
+            pages = pages.stream().filter(page -> scope.contains(page.id())).toList();
+        }
         return new SectionReading(section, role, sections.findContent(id).orElse(null), Outline.trail(all, section),
-                contents, List.copyOf(parts), Outline.neighbours(Outline.pages(tree, roles), id));
+                contents, List.copyOf(parts), Outline.neighbours(pages, id));
+    }
+
+    /** @return номера раздела и всех его вложенных; пусто, если раздела нет среди {@code all} */
+    private static Set<Long> subtreeIds(List<Section> all, long rootId) {
+        Set<Long> ids = new HashSet<>();
+        if (all.stream().anyMatch(section -> section.id() == rootId)) {
+            ids.add(rootId);
+            appendIds(Outline.childrenOf(all, rootId), ids);
+        }
+        return ids;
+    }
+
+    private static void appendIds(List<OutlineNode> nodes, Set<Long> ids) {
+        for (OutlineNode node : nodes) {
+            ids.add(node.section().id());
+            appendIds(node.children(), ids);
+        }
     }
 
     /**

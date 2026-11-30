@@ -23,6 +23,22 @@ public record SectionReading(Section section, SectionRole role, String html, Lis
         return role == SectionRole.CHAPTER;
     }
 
+    /**
+     * Хлебные крошки страницы, открытой из учебного плана: разделы над страницей, начиная с раздела из плана.
+     *
+     * @param planSectionId раздел, на который ссылается план
+     * @return разделы от раздела из плана (включительно) до родителя страницы; пусто, если страница — сам раздел из
+     *         плана или он не выше неё
+     */
+    public List<Section> trailFrom(long planSectionId) {
+        for (int index = 0; index < trail.size(); index++) {
+            if (trail.get(index).id() == planSectionId) {
+                return trail.subList(index, trail.size());
+            }
+        }
+        return List.of();
+    }
+
     /** @return у раздела есть «Удалить» — у главы и подтемы */
     public boolean deletable() {
         return role == SectionRole.CHAPTER || role == SectionRole.SUBTOPIC;
