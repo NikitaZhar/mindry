@@ -17,6 +17,8 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineNode;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.text.PDFTextStripper;
@@ -36,6 +38,8 @@ public class PdfReader {
 
     private static final Logger log = LoggerFactory.getLogger(PdfReader.class);
     /** Рисунок меньше этого (пункты) — значок или маркер списка, не рисунок. */
+    /** Глубже закладки не читаются: в книгах до 5, больше — испорченное (закольцованное) дерево. */
+    private static final int MAX_BOOKMARK_DEPTH = 16;
     private static final float MIN_FIGURE = 40;
     /** Поле вокруг вырезки, пункты. */
     private static final float CROP_MARGIN = 3;
@@ -72,14 +76,47 @@ public class PdfReader {
                 throw new PdfException("За раз — не больше " + maxPages + " страниц; указано " + (last - from + 1));
             }
             PDFRenderer renderer = new PDFRenderer(document);
+            java.util.Map<Integer, List<Bookmark>> bookmarks = new java.util.HashMap<>();
+            if (document.getDocumentCatalog().getDocumentOutline() != null) {
+                collectBookmarks(document, document.getDocumentCatalog().getDocumentOutline(), 1, bookmarks);
+            }
             List<PdfPage> pages = new ArrayList<>();
             for (int number = from; number <= last; number++) {
-                pages.add(page(document, renderer, number));
+                PdfPage read = page(document, renderer, number);
+                pages.add(new PdfPage(read.glyphs(), read.figures(), read.height(), bookmarks.getOrDefault(number, List.of())));
             }
             log.info("pdf read pages={}-{}", from, last);
             return pages;
         } catch (IOException unreadable) {
             throw new PdfException("Файл не читается как PDF: " + unreadable.getMessage(), unreadable);
+        }
+    }
+
+    /**
+     * Закладки PDF (оглавление-закладки издательства) по страницам, на которые они ведут: обход дерева закладок,
+     * глубина — от 1. Закладка без страницы (ведёт на действие, а не на место, на удалённую страницу или испорчена)
+     * пропускается: испорченные закладки не мешают читать страницы. Глубже {@link #MAX_BOOKMARK_DEPTH} не обходится
+     * (защита от закольцованного дерева).
+     *
+     * @param pages номер страницы (с 1) → закладки на ней по порядку дерева
+     */
+    private static void collectBookmarks(PDDocument document, PDOutlineNode node, int depth,
+                                         java.util.Map<Integer, List<Bookmark>> pages) {
+        if (depth > MAX_BOOKMARK_DEPTH) {
+            return;
+        }
+        for (PDOutlineItem item : node.children()) {
+            int index;
+            try {
+                PDPage target = item.findDestinationPage(document);
+                index = target == null ? -1 : document.getPages().indexOf(target);
+            } catch (IOException | RuntimeException broken) {
+                index = -1;
+            }
+            if (index >= 0 && item.getTitle() != null) {
+                pages.computeIfAbsent(index + 1, page -> new ArrayList<>()).add(new Bookmark(item.getTitle().strip(), depth));
+            }
+            collectBookmarks(document, item, depth + 1, pages);
         }
     }
 

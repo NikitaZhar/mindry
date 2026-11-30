@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Регрессия разбора PDF: одни и те же страницы всех книг из library-src → Markdown в папку (по файлу на книгу).
+# Прогон до изменения разбора — эталон, после — новая версия; ассистент сравнивает их по каждой книге.
+# Запуск из корня проекта:  scripts/pdf-regression.sh library-src/regression/base
+# Папка в library-src/ — не попадает в git и не стирается mvn clean. Рядом с каждым .md — буквы первой страницы
+# (.glyphs.tsv) и картинки этой страницы (-figure-N.png), как у PdfSampleRun.
+set -euo pipefail
+OUT="${1:?Укажите папку для результатов, например library-src/regression/base}"
+mkdir -p "$OUT"
+
+# книга (файл в library-src) | первая страница | последняя | имя результата
+run() {
+    echo "== $4: страницы $2–$3"
+    mvn -q test -Dtest=PdfSampleRun -Dpdf="library-src/$1" -Dfrom="$2" -Dto="$3" -Dout="$OUT/$4.md"
+}
+
+run "Boyarsky Selikoff OCP Oracle Certified Professional Exam 1Z0-829.pdf" 80 140 boyarsky-829
+run "Boyarsky Selikoff OCP Oracle Certified Professional Java SE 21 Exam 1Z0-830.pdf" 80 140 boyarsky-830
+run "OCP Java SE 21 and SE 17 - revised.pdf" 200 260 mughal
+run "Pro Spring 6_6Ed.pdf" 60 120 pro-spring-6
+run "jls21.pdf" 100 160 jls21
+run "Pluta Exam Ref AZ-104 Microsoft Azure Administrator.pdf" 16 137 pluta
+
+echo "Готово: $(ls "$OUT"/*.md | wc -l) файлов в $OUT"

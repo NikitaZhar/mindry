@@ -220,6 +220,71 @@ class PdfMarkdownTest {
         assertThat(markdown).doesNotContain("CHAPTER", "Chapter summary", "Skill 1.1").contains("Body text of the page");
     }
 
+    @Test
+    void bookmarksGiveLevelsToHeadingsOfOneSizeWhateverTheirWeight() {
+        // Pluta: «Skill 2.1» и раздел внутри него набраны одним размером; уровень даёт глубина закладки, а не шрифт.
+        // Подраздел мельче (его нет в закладках) — на уровень ниже последнего заголовка из закладок.
+        String body = "Body text of the section with more words to be the main font of it.";
+        List<Glyph> glyphs = new ArrayList<>();
+        glyphs.addAll(word("Implement storage", SANS_BOLD, 30, 16, LEFT, 100));
+        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 150));
+        glyphs.addAll(word("Skill 2.1: Configure access", "LiberationSans", 21.2f, 12, LEFT, 200));
+        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 250));
+        glyphs.addAll(word("Configure storage firewalls", SANS_BOLD, 21.2f, 12, LEFT, 300));
+        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 350));
+        glyphs.addAll(word("Virtual network rules", SANS_BOLD, 16.9f, 10, LEFT, 400));
+        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 450));
+        List<Bookmark> bookmarks = List.of(new Bookmark("Chapter 2 Implement storage", 0),
+                new Bookmark("Skill 2.1: Configure access to storage", 1), new Bookmark("Configure storage firewalls", 2));
+
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks)), "", List.of()).markdown();
+
+        assertThat(markdown).contains("\n## Skill 2.1: Configure access\n",
+                "\n### Configure storage firewalls\n", "\n#### Virtual network rules\n").startsWith("# Implement storage");
+    }
+
+    @Test
+    void titleSetOverSeveralLinesMatchesOneBookmark() {
+        // Boyarsky 829: на странице «Chapter» и «Operators» разными размерами, закладка — «Chapter 2 Operators».
+        String body = "Body text of the section with more words to be the main font of it.";
+        List<Glyph> glyphs = new ArrayList<>();
+        glyphs.addAll(word("Chapter", SANS_BOLD, 21.2f, 12, LEFT, 100));
+        glyphs.addAll(word("Operators", SANS_BOLD, 30, 16, LEFT, 140));
+        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 200));
+        glyphs.addAll(word("Applying Unary Operators", SANS_BOLD, 21.2f, 12, LEFT, 250));
+        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 300));
+        List<Bookmark> bookmarks = List.of(new Bookmark("Chapter 2 Operators", 1), new Bookmark("Applying Unary Operators", 2));
+
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks)), "", List.of()).markdown();
+
+        assertThat(markdown).startsWith("# Chapter Operators\n").contains("\n## Applying Unary Operators\n");
+    }
+
+    @Test
+    void headingOverTwoLinesLabelAboveTitleAndStartOfLongerTitle() {
+        // Boyarsky 829: «Working with Binary» / «Arithmetic Operators» — одна закладка, хотя есть и закладка «Arithmetic
+        // Operators» глубже. Pro Spring: «CHAPTER 3» над названием главы. Pluta: подраздел «Storage firewall» — начало
+        // названия раздела, но не он.
+        String body = "Body text of the section with more words to be the main font of it.";
+        List<Glyph> glyphs = new ArrayList<>();
+        glyphs.addAll(word("CHAPTER 3", SANS_BOLD, 16.9f, 10, LEFT, 60));
+        glyphs.addAll(word("Introducing Operators", SANS_BOLD, 30, 16, LEFT, 140));
+        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 200));
+        glyphs.addAll(word("Working with Binary", SANS_BOLD, 21.2f, 12, LEFT, 250));
+        glyphs.addAll(word("Arithmetic Operators", SANS_BOLD, 21.2f, 12, LEFT, 275));
+        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 320));
+        glyphs.addAll(word("Storage firewall", SANS_BOLD, 16.9f, 10, LEFT, 370));
+        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 420));
+        List<Bookmark> bookmarks = List.of(new Bookmark("Chapter 3: Introducing Operators", 1),
+                new Bookmark("Working with Binary Arithmetic Operators", 2), new Bookmark("Arithmetic Operators", 3),
+                new Bookmark("Configure Azure Storage firewalls and virtual networks", 3));
+
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks)), "", List.of()).markdown();
+
+        assertThat(markdown).startsWith("# CHAPTER 3 Introducing Operators\n")
+                .contains("\n## Working with Binary Arithmetic Operators\n", "\n### Storage firewall\n");
+    }
+
     /** Слово или строка: буквы одна за другой, пробел — пустое место шириной в букву. */
     private static List<Glyph> word(String text, String font, float size, float width, float x, float bottom) {
         List<Glyph> glyphs = new ArrayList<>();
