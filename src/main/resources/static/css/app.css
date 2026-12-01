@@ -49,6 +49,9 @@ h2 { font-size: 18px; margin: 28px 0 8px; }
 .card dd { margin: 0; overflow-wrap: anywhere; }
 
 .actions { display: flex; gap: 8px; }
+/* «Выделить в отдельный узел» под заголовком внутри текста — мелкая кнопка. */
+.part-action { margin: -6px 0 10px; }
+.part-action button { font-size: 0.8rem; padding: 2px 10px; }
 
 button {
     font: inherit;

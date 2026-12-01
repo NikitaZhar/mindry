@@ -28,29 +28,15 @@ class OutlineTest {
     }
 
     @Test
-    void rolesComeFromKindAndParent() {
-        java.util.Map<Long, SectionRole> roles = Outline.roles(Outline.build(SHUFFLED));
-
-        assertThat(roles).containsEntry(PATH.id(), SectionRole.SUBTOPIC)
-                .containsEntry(CLOUD_SHELL.id(), SectionRole.CHAPTER)
-                .containsEntry(SHELL_INTRO.id(), SectionRole.SECTION);
-        assertThat(SectionRole.of(SectionKind.TEXT, null)).isEqualTo(SectionRole.CHAPTER);
-        assertThat(SectionRole.of(SectionKind.TEXT, SectionRole.CHAPTER)).isEqualTo(SectionRole.SECTION);
-        assertThat(SectionRole.of(SectionKind.TEXT, SectionRole.SECTION)).isEqualTo(SectionRole.SUBSECTION);
-        assertThat(SectionRole.of(SectionKind.MODULE, null)).isEqualTo(SectionRole.CHAPTER);
-        assertThat(SectionRole.of(SectionKind.PART, null)).isEqualTo(SectionRole.SUBTOPIC);
-        assertThat(SectionRole.of(SectionKind.PART, SectionRole.SUBTOPIC)).isEqualTo(SectionRole.SUBTOPIC);
-        assertThat(SectionRole.of(SectionKind.TEXT, SectionRole.SUBTOPIC)).isEqualTo(SectionRole.CHAPTER);
-    }
-
-    @Test
-    void pagesGoThroughWholeSourceWithoutSubsections() {
-        Section evolution = section(7, 4L, 0, SectionKind.TEXT);
+    void pagesGoThroughWholeSourceWithoutHeadingsInsideText() {
+        // Заголовок внутри текста раздела 4 (не отдельный узел) — своей страницы нет.
+        Section evolution = new Section(7, new SectionPosition(10, 4L, 0),
+                new SectionHeading(SectionKind.TEXT, "Evolution", "text:7"), new SectionNotes(null, List.of()), false, false);
         List<Section> all = new java.util.ArrayList<>(SHUFFLED);
         all.add(evolution);
         List<OutlineNode> tree = Outline.build(all);
 
-        List<Section> pages = Outline.pages(tree, Outline.roles(tree));
+        List<Section> pages = Outline.pages(tree);
 
         assertThat(pages).containsExactly(PATH, CLOUD_SHELL, SHELL_INTRO, SHELL_SUMMARY, ARM, ARM_INTRO);
         assertThat(Outline.neighbours(pages, SHELL_SUMMARY.id())).isEqualTo(new SectionReading.Pager(SHELL_INTRO, ARM));

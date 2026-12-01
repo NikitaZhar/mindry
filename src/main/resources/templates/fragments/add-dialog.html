@@ -2,27 +2,25 @@
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
 <body>
 <!--
-  Окно «Добавить»: одно для источника, подтемы и главы (форма importForm, родитель — importForm.parentId).
-  Режимы зависят от места (parentRole: null — источник, SUBTOPIC, CHAPTER):
-    источник — подтема, веб-страница (адрес курса MS Learn — загрузчик MS Learn), фрагмент PDF; подтема — подтема,
-    веб-страница, фрагмент PDF;
-    глава — веб-страница, фрагмент PDF.
+  Окно «Добавить»: одно для источника и узла (форма importForm, родитель — importForm.parentId).
+  parentRole: null — источник, NODE — узел (технический проект §0б). В обоих — подтема (узел только с названием),
+  веб-страница (адрес курса MS Learn в источнике — загрузчик MS Learn), фрагмент PDF.
   Веб-страница и фрагмент открываются для правки в окне editor-dialog страницы источника.
-  Выбор — двумя группами: «Создать» (подтема — пустая группа глав) и «Добавить текст» (откуда берётся текст);
+  Выбор — двумя группами: «Создать» (подтема — узел для других узлов) и «Добавить текст» (откуда берётся текст);
   под выбором — «Станет: …»: чем станет результат в этом месте (решение владельца 30.11, аудит §45).
 -->
 <dialog th:fragment="dialog(sourceId, parentTitle, parentRole)" id="import-dialog"
-        th:with="inSource=${parentRole == null}, inSubtopic=${parentRole == 'SUBTOPIC'}, inChapter=${parentRole == 'CHAPTER'},
+        th:with="inSource=${parentRole == null}, inSubtopic=${parentRole != null},
                  asked=${importForm.mode},
-                 mode=${asked == 'subtopic' and inChapter ? 'page' : asked}">
-    <h2 th:text="${inSource} ? 'Добавить раздел' : (${inChapter} ? 'Добавить раздел в главу' : 'Добавить в подтему')">Добавить</h2>
-    <p class="hint" th:unless="${inSource}"><span th:text="${inChapter} ? 'Глава' : 'Подтема'">Глава</span>
-        «<span th:text="${parentTitle}">Название</span>»: добавленное встанет в её конец.</p>
+                 mode=${asked}">
+    <h2 th:text="${inSource} ? 'Добавить раздел' : 'Добавить в раздел'">Добавить</h2>
+    <p class="hint" th:unless="${inSource}">Раздел «<span th:text="${parentTitle}">Название</span>»: добавленное встанет
+        в его конец.</p>
     <form method="post" th:action="@{/sources/{id}/sections(id=${sourceId})}" th:object="${importForm}"
           class="source-form" enctype="multipart/form-data" data-loading-dialog="loading-dialog">
         <input type="hidden" th:field="*{parentId}">
         <div class="mode-switch">
-            <div class="mode-group" role="radiogroup" aria-label="Создать" th:unless="${inChapter}">
+            <div class="mode-group" role="radiogroup" aria-label="Создать">
                 <span class="mode-label">Создать</span>
                 <label class="checkbox"><input type="radio" name="mode" value="subtopic"
                        th:checked="${mode == 'subtopic'}"> Подтема</label>
@@ -37,11 +35,10 @@
         </div>
         <p class="result" data-mode="subtopic" th:hidden="${mode != 'subtopic'}"
            th:text="${inSource} ? 'Станет: подтема источника — группа, в которую потом добавляются главы.'
-                               : 'Станет: подтема внутри «' + ${parentTitle} + '» — группа для глав.'">Станет: подтема</p>
+                               : 'Станет: подтема внутри «' + ${parentTitle} + '» — группа для других разделов.'">Станет: подтема</p>
         <p class="result" data-mode="page fragment" th:hidden="${mode != 'page' and mode != 'fragment'}"
-           th:text="${inChapter} ? 'Станет: разделы главы «' + ${parentTitle} + '» — самый крупный заголовок текста — раздел, следующий уровень — подраздел.'
-                   : (${inSubtopic} ? 'Станет: главы подтемы «' + ${parentTitle} + '» — самый крупный заголовок текста — глава, два следующих уровня — разделы и подразделы.'
-                   : 'Станет: главы источника — самый крупный заголовок текста — глава, два следующих уровня — разделы и подразделы.')">Станет: главы</p>
+           th:text="${inSubtopic} ? 'Станет: разделы «' + ${parentTitle} + '» со своей страницей — самый крупный заголовок текста; два следующих уровня — заголовки внутри их текста.'
+                   : 'Станет: разделы источника со своей страницей — самый крупный заголовок текста; два следующих уровня — заголовки внутри их текста.'">Станет: разделы</p>
 
         <div data-mode="subtopic" th:hidden="${mode != 'subtopic'}">
             <label>Название <input type="text" th:field="*{title}" maxlength="300"

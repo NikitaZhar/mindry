@@ -199,11 +199,11 @@ public class SourceController {
         model.addAttribute("kinds", SourceKind.values());
         model.addAttribute("technologies", sources.technologies());
         model.addAttribute("openDialog", openDialog);
-        // Добавление в подтему или главу: окна показывают её название и роль.
+        // Добавление в узел: окна показывают его название.
         Object form = model.getAttribute("importForm");
         if (form instanceof ImportForm importForm && importForm.getParentId() != null) {
             model.addAttribute("parentTitle", sections.section(importForm.getParentId()).heading().title());
-            model.addAttribute("parentRole", sections.role(importForm.getParentId()).name());
+            model.addAttribute("parentRole", "NODE");
         }
         return "source";
     }

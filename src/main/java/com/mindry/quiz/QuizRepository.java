@@ -22,7 +22,7 @@ import org.springframework.stereotype.Repository;
 public class QuizRepository {
 
     private static final String SELECT = """
-            select id, chapter_id, section_title, question, array_to_string(options, E'\\n') as options,
+            select id, block_id, section_title, question, array_to_string(options, E'\\n') as options,
                    array_to_string(answer, ',') as answer, explanation, comment, box, next_review
             from quiz_question""";
     private static final String OPTION_SEPARATOR = "\n";
@@ -33,9 +33,9 @@ public class QuizRepository {
         this.jdbc = jdbc;
     }
 
-    /** @return вопросы главы по порядку файла */
-    public List<QuizQuestion> findByChapter(long chapterId) {
-        return jdbc.sql(SELECT + " where chapter_id = :chapterId order by ord").param("chapterId", chapterId)
+    /** @return вопросы блока по порядку файла */
+    public List<QuizQuestion> findByBlock(long blockId) {
+        return jdbc.sql(SELECT + " where block_id = :blockId order by ord").param("blockId", blockId)
                 .query(QuizRepository::mapRow).list();
     }
 
@@ -44,18 +44,18 @@ public class QuizRepository {
     }
 
     /**
-     * Добавляет вопрос или, если в главе уже есть вопрос с этим текстом, обновляет его содержание —
+     * Добавляет вопрос или, если в блоке уже есть вопрос с этим текстом, обновляет его содержание —
      * коробка, дата показа и комментарий остаются.
      */
-    public void save(long chapterId, int ord, QuizFile.Item item) {
+    public void save(long blockId, int ord, QuizFile.Item item) {
         jdbc.sql("""
-                        insert into quiz_question (chapter_id, ord, section_title, question, options, answer, explanation)
-                        values (:chapterId, :ord, :section, :question, string_to_array(:options, E'\\n'),
+                        insert into quiz_question (block_id, ord, section_title, question, options, answer, explanation)
+                        values (:blockId, :ord, :section, :question, string_to_array(:options, E'\\n'),
                                 string_to_array(:answer, ',')::integer[], :explanation)
-                        on conflict (chapter_id, question) do update
+                        on conflict (block_id, question) do update
                         set ord = excluded.ord, section_title = excluded.section_title, options = excluded.options,
                             answer = excluded.answer, explanation = excluded.explanation""")
-                .param("chapterId", chapterId)
+                .param("blockId", blockId)
                 .param("ord", ord)
                 .param("section", item.section().strip())
                 .param("question", item.question().strip())
@@ -65,10 +65,10 @@ public class QuizRepository {
                 .update();
     }
 
-    /** Удаляет вопросы главы, которых нет среди этих текстов. */
-    public void deleteOthers(long chapterId, List<String> questions) {
-        jdbc.sql("delete from quiz_question where chapter_id = :chapterId and not (question = any(string_to_array(:questions, E'\\n')))")
-                .param("chapterId", chapterId)
+    /** Удаляет вопросы блока, которых нет среди этих текстов. */
+    public void deleteOthers(long blockId, List<String> questions) {
+        jdbc.sql("delete from quiz_question where block_id = :blockId and not (question = any(string_to_array(:questions, E'\\n')))")
+                .param("blockId", blockId)
                 .param("questions", String.join(OPTION_SEPARATOR, questions))
                 .update();
     }
@@ -85,13 +85,63 @@ public class QuizRepository {
                 .param("comment", comment == null || comment.isBlank() ? null : comment.strip()).param("id", id).update();
     }
 
-    /** @return сколько вопросов пора повторить, по главам источника; главы без таких вопросов не попадают */
-    public Map<Long, Integer> dueByChapter(long sourceId, LocalDate today) {
+    /** Удаляет все вопросы блока с историей ответов — флажок снят (технический проект §0б, п. 14). */
+    public void deleteBlock(long blockId) {
+        jdbc.sql("delete from quiz_question where block_id = :blockId").param("blockId", blockId).update();
+    }
+
+    /** Удаляет вопрос. */
+    public void delete(long id) {
+        jdbc.sql("delete from quiz_question where id = :id").param("id", id).update();
+    }
+
+    /**
+     * Переносит вопросы блока {@code from} в конец блока {@code to} с историей ответов. Вопрос, чей текст в
+     * {@code to} уже есть, удаляется: в блоке текст вопроса не повторяется.
+     */
+    public void moveBlock(long from, long to) {
+        jdbc.sql("""
+                        update quiz_question set block_id = :to,
+                               ord = ord + (select coalesce(max(ord) + 1, 0) from quiz_question where block_id = :to)
+                        where block_id = :from and question not in (select question from quiz_question where block_id = :to)""")
+                .param("from", from).param("to", to).update();
+        deleteBlock(from);
+    }
+
+    /** Переносит вопрос в блок {@code to} с историей ответов, на место {@code ord}. */
+    public void moveQuestion(long id, long to, int ord) {
+        jdbc.sql("update quiz_question set block_id = :to, ord = :ord where id = :id")
+                .param("to", to).param("ord", ord).param("id", id).update();
+    }
+
+    /**
+     * Удаляет вопросы источника, чьего заголовка в блоке больше нет — ни названия узла с флажком, ни узла или
+     * заголовка внутри текста под ним (технический проект §0б, п. 16), и вопросы узлов без флажка. Заголовки
+     * сравниваются без регистра и лишних пробелов, как при загрузке файла.
+     */
+    public void prune(long sourceId) {
+        jdbc.sql("""
+                        with recursive covered (block_id, id) as (
+                            select id, id from lib_section where source_id = :sourceId and quiz
+                            union all
+                            select covered.block_id, child.id from lib_section child join covered on child.parent_id = covered.id)
+                        delete from quiz_question q using lib_section block
+                        where block.id = q.block_id and block.source_id = :sourceId
+                          and (not block.quiz or not exists (
+                                select 1 from covered join lib_section node on node.id = covered.id
+                                where covered.block_id = q.block_id
+                                  and lower(trim(regexp_replace(node.title, '[[:space:]' || chr(160) || ']+', ' ', 'g')))
+                                    = lower(trim(regexp_replace(q.section_title, '[[:space:]' || chr(160) || ']+', ' ', 'g')))))""")
+                .param("sourceId", sourceId).update();
+    }
+
+    /** @return сколько вопросов пора повторить, по блокам источника; блоки без таких вопросов не попадают */
+    public Map<Long, Integer> dueByBlock(long sourceId, LocalDate today) {
         Map<Long, Integer> due = new HashMap<>();
         jdbc.sql("""
-                        select q.chapter_id, count(*) from quiz_question q join lib_section s on s.id = q.chapter_id
+                        select q.block_id, count(*) from quiz_question q join lib_section s on s.id = q.block_id
                         where s.source_id = :sourceId and (q.box = 0 or q.next_review is null or q.next_review <= :today)
-                        group by q.chapter_id""")
+                        group by q.block_id""")
                 .param("sourceId", sourceId).param("today", Date.valueOf(today))
                 .query((ResultSet row) -> {
                     due.put(row.getLong(1), row.getInt(2));
@@ -101,7 +151,7 @@ public class QuizRepository {
 
     private static QuizQuestion mapRow(ResultSet row, int number) throws SQLException {
         Date nextReview = row.getDate("next_review");
-        return new QuizQuestion(row.getLong("id"), row.getLong("chapter_id"), row.getString("section_title"),
+        return new QuizQuestion(row.getLong("id"), row.getLong("block_id"), row.getString("section_title"),
                 row.getString("question"), List.of(row.getString("options").split(OPTION_SEPARATOR, -1)),
                 Arrays.stream(row.getString("answer").split(",")).map(Integer::valueOf).toList(),
                 row.getString("explanation"), row.getString("comment"), row.getInt("box"),

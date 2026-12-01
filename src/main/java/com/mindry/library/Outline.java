@@ -78,42 +78,23 @@ final class Outline {
     }
 
     /**
-     * @param roots дерево из {@link #build}
-     * @return роль каждого раздела по номеру ({@link SectionRole#of})
-     */
-    static Map<Long, SectionRole> roles(List<OutlineNode> roots) {
-        Map<Long, SectionRole> roles = new HashMap<>();
-        assignRoles(roots, null, roles);
-        return roles;
-    }
-
-    private static void assignRoles(List<OutlineNode> nodes, SectionRole parent, Map<Long, SectionRole> roles) {
-        for (OutlineNode node : nodes) {
-            SectionRole role = SectionRole.of(node.section().heading().kind(), parent);
-            roles.put(node.section().id(), role);
-            assignRoles(node.children(), role, roles);
-        }
-    }
-
-    /**
-     * Порядок листания — сквозной по всему источнику: обход дерева сверху вниз (подтема, её главы, у каждой главы —
-     * её разделы); подразделов в нём нет, у них нет своей страницы.
+     * Порядок листания — сквозной по всему источнику: обход дерева сверху вниз; в нём только отдельные узлы
+     * ({@link Section#page}) — заголовки внутри текста показываются на странице узла над ними.
      *
      * @param roots дерево из {@link #build}
-     * @param roles роли из {@link #roles}
-     * @return разделы со своей страницей по порядку
+     * @return отдельные узлы по порядку
      */
-    static List<Section> pages(List<OutlineNode> roots, Map<Long, SectionRole> roles) {
+    static List<Section> pages(List<OutlineNode> roots) {
         List<Section> pages = new ArrayList<>();
-        appendPages(roots, roles, pages);
+        appendPages(roots, pages);
         return pages;
     }
 
-    private static void appendPages(List<OutlineNode> nodes, Map<Long, SectionRole> roles, List<Section> pages) {
+    private static void appendPages(List<OutlineNode> nodes, List<Section> pages) {
         for (OutlineNode node : nodes) {
-            if (roles.get(node.section().id()).hasPage()) {
+            if (node.section().page()) {
                 pages.add(node.section());
-                appendPages(node.children(), roles, pages);
+                appendPages(node.children(), pages);
             }
         }
     }

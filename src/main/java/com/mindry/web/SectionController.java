@@ -1,5 +1,6 @@
 package com.mindry.web;
 
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import org.springframework.http.CacheControl;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import com.mindry.library.ImportException;
 import com.mindry.library.ImportForm;
@@ -23,6 +25,7 @@ import com.mindry.library.SectionPosition;
 import com.mindry.library.SectionReading;
 import com.mindry.library.SectionService;
 import com.mindry.library.SourceService;
+import com.mindry.quiz.QuizException;
 import com.mindry.quiz.QuizService;
 import com.mindry.study.TopicService;
 
@@ -52,7 +55,7 @@ public class SectionController {
     }
 
     /**
-     * Страница раздела по его роли. У подраздела своей страницы нет — переход на страницу раздела к его заголовку.
+     * Страница узла. У заголовка внутри текста своей страницы нет — переход на страницу раздела к его заголовку.
      * Неизвестный номер — 404.
      *
      * @param id   номер раздела
@@ -78,26 +81,51 @@ public class SectionController {
             model.addAttribute("planSection", planSection);
         }
         model.addAttribute("planQuery", planQuery);
-        // Текст для окна «Изменить» — только у главы: кнопка есть только у неё.
-        model.addAttribute("editForm", SectionForm.of(reading.editable() ? sections.editorMarkdown(id) : ""));
+        // Текст для окна «Изменить» — текст узла с заголовками внутри (отдельные узлы под ним — на своих страницах).
+        model.addAttribute("editForm", SectionForm.of(sections.editorMarkdown(id), reading.ownBlock()));
         // Окно и ошибки после загрузки вопросов приходят из перенаправления (flash-атрибуты).
         return render(model, reading, (String) model.getAttribute("openDialog"));
     }
 
     /**
-     * Сохраняет раздел из окна «Изменить раздел»: название, текст и подразделы по заголовкам.
+     * Сохраняет узел из окна «Изменить»: название, текст и заголовки внутри текста, затем флажок «Вопросы» — поставлен
+     * ({@link QuizService#addBlock}) или снят ({@link QuizService#removeBlock}). Нарушение правил флажка — строкой на
+     * странице.
      *
      * @return страница раздела или она же с открытым окном и ошибкой
      */
     @PostMapping("/sections/{id}")
     public String update(@PathVariable long id, @ModelAttribute("editForm") SectionForm form,
-                         BindingResult binding, Model model) {
+                         BindingResult binding, Model model, RedirectAttributes redirect) {
         try {
+            boolean flagged = sections.section(id).quiz();
             sections.saveSection(id, form.getMarkdown());
+            if (form.isQuiz() && !flagged) {
+                quiz.addBlock(id);
+            } else if (!form.isQuiz() && flagged) {
+                quiz.removeBlock(id);
+            }
+            return "redirect:/sections/" + id;
+        } catch (QuizException refused) {
+            redirect.addFlashAttribute("blockProblems", refused.problems());
             return "redirect:/sections/" + id;
         } catch (ImportException refused) {
             binding.rejectValue("markdown", "refused", refused.getMessage());
             return render(model, sections.reading(id), EDIT_DIALOG);
+        }
+    }
+
+    /**
+     * «Выделить в отдельный узел»: заголовок внутри текста страницы становится узлом со своей страницей; открывается
+     * его страница. Отказ — строкой на странице узла над ним.
+     */
+    @PostMapping("/sections/{id}/promote")
+    public String promote(@PathVariable long id, RedirectAttributes redirect) {
+        try {
+            return "redirect:/sections/" + sections.promote(id);
+        } catch (ImportException refused) {
+            redirect.addFlashAttribute("blockProblems", List.of(refused.getMessage()));
+            return "redirect:/sections/" + sections.pageOf(id);
         }
     }
 
@@ -117,10 +145,10 @@ public class SectionController {
         model.addAttribute("source", sources.get(sourceId));
         model.addAttribute("openDialog", openDialog);
         model.addAttribute("due", quiz.due(sourceId));
-        if (reading.editable()) {
+        if (reading.ownBlock()) {
             model.addAttribute("quiz", quiz.counts(reading.section().id()));
         }
-        // В подтему и главу можно добавлять: окно «Добавить» (форма — как у источника, с родителем).
+        // В любой узел можно добавлять: окно «Добавить» (форма — как у источника, с родителем).
         if (reading.deletable()) {
             ImportForm importForm = new ImportForm();
             importForm.setParentId(reading.section().id());

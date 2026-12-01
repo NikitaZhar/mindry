@@ -25,8 +25,10 @@ import com.mindry.quiz.QuizException;
 import com.mindry.quiz.QuizService;
 
 /**
- * Вопросы главы: текст главы для подготовки вопросов ({@code .md}), загрузка файла вопросов ({@code .json}),
- * вопросы для прохождения (JSON для страницы), запись ответа и комментария.
+ * Блок вопросов узла (флажок ставится и снимается в окне «Изменить» — {@link SectionController#update}): разделить
+ * по разделам, текст блока для подготовки
+ * вопросов ({@code .md}), загрузка файла вопросов ({@code .json}), вопросы для прохождения (JSON для страницы), запись
+ * ответа и комментария.
  */
 @Controller
 public class QuizController {
@@ -41,10 +43,10 @@ public class QuizController {
         this.sections = sections;
     }
 
-    /** Текст главы со всеми разделами — файл Markdown для скачивания. */
+    /** Текст блока вопросов со всем, что под узлом, — файл Markdown для скачивания. */
     @GetMapping("/sections/{id}/chapter.md")
     public ResponseEntity<String> chapterText(@PathVariable long id) {
-        String text = quiz.chapterText(id);
+        String text = quiz.blockText(id);
         String name = sections.section(id).heading().title().replaceAll("[\\\\/:*?\"<>|]", " ").strip() + ".md";
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION,
@@ -54,7 +56,7 @@ public class QuizController {
     }
 
     /**
-     * Загружает файл вопросов главы; при нарушениях — та же страница с открытым окном и списком нарушений.
+     * Загружает файл вопросов блока; при нарушениях — та же страница с открытым окном и списком нарушений.
      */
     @PostMapping("/sections/{id}/questions")
     public String load(@PathVariable long id, @RequestParam("file") MultipartFile file, RedirectAttributes redirect) {
@@ -70,6 +72,20 @@ public class QuizController {
             redirect.addFlashAttribute("quizProblems", List.of("Файл не прочитан: " + unreadable.getMessage()));
         }
         redirect.addFlashAttribute("openDialog", QUESTIONS_DIALOG);
+        return "redirect:/sections/" + id;
+    }
+
+    /** Переносит флажок «Вопросы» на разделы под узлом; вопросы переходят в блоки своих заголовков. */
+    @PostMapping("/sections/{id}/quiz-block/split")
+    public String splitBlock(@PathVariable long id, RedirectAttributes redirect) {
+        try {
+            int removed = quiz.splitBlock(id);
+            if (removed > 0) {
+                redirect.addFlashAttribute("blockDone", "Удалено вопросов к тексту самого узла: " + removed + ".");
+            }
+        } catch (QuizException refused) {
+            redirect.addFlashAttribute("blockProblems", refused.problems());
+        }
         return "redirect:/sections/" + id;
     }
 

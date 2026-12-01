@@ -28,30 +28,42 @@
 
     <div class="page-title">
         <h1 th:text="${heading.title()}">Раздел</h1>
-        <!-- Изменить — только глава (разделы и подразделы правятся в её тексте); удалить — глава и подтема.
+        <!-- Изменить и удалить — у любого узла (технический проект §0б): «Изменить» — его текст с заголовками внутри,
+             «Удалить» — вместе со всем, что под ним. Вопросы — у узла с флажком «Вопросы» (reading.ownBlock()):
+             блок покрывает его текст и всё под ним (§0б, п. 11–15).
              Из учебного плана страница — для чтения: только «Вопросы»; правка — по ссылке «Открыть в библиотеке». -->
         <div class="actions" th:if="${reading.deletable()}">
-            <!-- Вопросы — только у главы: «Вопросы (N)» — N пора повторить; если повторять нечего, идут все вопросы. -->
-            <button type="button" th:if="${reading.editable() and quiz.total() > 0}" data-quiz-open
+            <!-- «Вопросы (N)» — N пора повторить; если повторять нечего, идут все вопросы блока. -->
+            <button type="button" th:if="${reading.ownBlock() and quiz.total() > 0}" data-quiz-open
                     th:text="${quiz.due() > 0} ? 'Вопросы (' + ${quiz.due()} + ')' : 'Вопросы'">Вопросы</button>
             <th:block th:if="${planTopic == null}">
-                <button type="button" th:if="${reading.editable()}" class="secondary"
+                <button type="button" th:if="${reading.ownBlock()}" class="secondary"
                         onclick="document.getElementById('questions-dialog').showModal()">Подготовить вопросы</button>
                 <button type="button" th:if="${importForm != null}" class="secondary"
                         onclick="document.getElementById('import-dialog').showModal()"
-                        th:text="${reading.editable()} ? 'Добавить раздел' : 'Добавить'">Добавить</button>
+                        >Добавить</button>
                 <button type="button" th:if="${reading.editable()}"
                         onclick="document.getElementById('edit-dialog').showModal()">Изменить</button>
                 <button type="button" class="danger" onclick="document.getElementById('delete-dialog').showModal()">Удалить</button>
             </th:block>
         </div>
     </div>
+    <!-- Страница внутри блока вопросов узла выше: вопросы готовятся и проходятся там. -->
+    <p class="hint" th:if="${reading.block().owner() != null and !reading.ownBlock() and planTopic == null}">
+        Вопросы — в блоке
+        <a th:href="@{/sections/{id}(id=${reading.block().owner().id()})}"
+           th:text="'«' + ${reading.block().owner().heading().title()} + '»'">«Глава»</a>.
+    </p>
+    <p class="done" th:if="${blockDone != null}" th:text="${blockDone}"></p>
+    <div class="error" th:if="${blockProblems != null}">
+        <ul><li th:each="problem : ${blockProblems}" th:text="${problem}"></li></ul>
+    </div>
     <p class="source-link" th:if="${fromSite}">
         <a th:href="${heading.address()}" target="_blank" rel="noopener">Открыть оригинал</a>
     </p>
 
-    <!-- Страница по роли раздела, одинаково для книг и сайта. Подтема и глава: оглавление один раз в начале —
-         ссылки на страницы глав или разделов. Глава и раздел: свой текст; раздел — ещё и все подразделы подряд. -->
+    <!-- Страница узла, одинаково для книг и сайта: в начале — ссылки на отдельные узлы под ним, затем его текст и
+         заголовки внутри текста подряд (технический проект §0б). -->
     <nav class="contents" th:unless="${reading.contents().isEmpty()}">
         <span th:each="item : ${reading.contents()}">
             <!-- planQuery — пометка учебного плана (?plan=…&from=…) или пусто: ссылки внутри раздела её сохраняют. -->
@@ -65,11 +77,16 @@
         <th:block th:if="${ownText}" th:utext="${reading.html()}"></th:block>
         <section th:each="part : ${reading.parts()}" th:id="'section-' + ${part.section().id()}" class="part">
             <h2 th:if="${part.level() == 2}" th:text="${part.section().heading().title()}">Подраздел</h2>
+            <!-- «Выделить в отдельный узел» (§0б, п. 9): заголовок прямо под узлом — со своей страницей, текст переходит с ним. -->
+            <form method="post" class="part-action" th:if="${part.level() == 2 and planTopic == null}"
+                  th:action="@{/sections/{id}/promote(id=${part.section().id()})}">
+                <button type="submit" class="secondary">Выделить в отдельный узел</button>
+            </form>
             <h3 th:if="${part.level() > 2}" th:text="${part.section().heading().title()}">Подраздел</h3>
             <th:block th:utext="${part.html()}"></th:block>
         </section>
     </article>
-    <p class="empty" th:if="${reading.role().name() == 'SECTION' and !ownText and reading.parts().isEmpty()}">
+    <p class="empty" th:if="${!ownText and reading.parts().isEmpty() and reading.contents().isEmpty()}">
         У этой страницы нет текста для чтения — например, это проверка знаний, ответы на которую сайт проверяет у себя.
     </p>
 
@@ -86,13 +103,26 @@
 </main>
 
 <dialog id="edit-dialog" class="wide" th:if="${reading.editable()}">
-    <h2>Изменить главу</h2>
+    <h2>Изменить</h2>
     <form method="post" th:action="@{/sections/{id}(id=${reading.section().id()})}" th:object="${editForm}" class="source-form">
-        <p class="hint">Вся глава одним текстом: первый заголовок <code>#</code> — название главы, <code>##</code> —
-            разделы (у каждого своя страница), <code>###</code> — подразделы на странице раздела (<code>###</code> до
-            первого <code>##</code> — заголовок в тексте главы); добавленный заголовок
-            создаст раздел или подраздел, удалённый — удалит его. Рисунок без ссылки в тексте удаляется. Повторный импорт
-            с сайта заменит правки.</p>
+        <p class="hint">Текст узла с заголовками внутри: первый заголовок <code>#</code> — название узла,
+            <code>##</code> и глубже — заголовки внутри его текста; добавленный заголовок появится, удалённый — удалится
+            вместе с вопросами к нему. Отдельные узлы под ним правятся на своих страницах. Рисунок без ссылки в тексте
+            удаляется. Повторный импорт с сайта заменит правки.</p>
+        <!-- Флажок «Вопросы» (§0б, п. 11–15): блок вопросов — текст узла и всё под ним; вложенных блоков нет. -->
+        <label class="checkbox"><input type="checkbox" th:field="*{quiz}"
+               th:disabled="${!reading.ownBlock() and !reading.canAddBlock()}"> Вопросы</label>
+        <p class="hint" th:if="${reading.ownBlock()}">Снять флажок — вопросы блока
+            (<span th:text="${quiz != null ? quiz.total() : 0}">0</span>) и история ответов удалятся.</p>
+        <p class="hint" th:if="${reading.canAddBlock() and reading.block().below().isEmpty()}">Блок вопросов — текст
+            узла и всё под ним.</p>
+        <p class="hint" th:if="${reading.canAddBlock() and !reading.block().below().isEmpty()}">Блок вопросов — текст
+            узла и всё под ним; блоки ниже (<span th:text="${#strings.listJoin(reading.block().below().![heading().title()], ', ')}">…</span>)
+            соберутся в него, их вопросы и история ответов сохранятся.</p>
+        <p class="hint" th:if="${reading.block().owner() != null and !reading.ownBlock()}">Узел внутри блока вопросов
+            «<span th:text="${reading.block().owner().heading().title()}">…</span>» — вложенных блоков нет.</p>
+        <p class="hint" th:if="${reading.block().owner() == null and !reading.canAddBlock()}">Ни у узла, ни под ним нет
+            текста для вопросов.</p>
         <div class="editor">
             <textarea th:field="*{markdown}" spellcheck="false" data-preview="edit-preview"
                       th:attr="data-preview-url=@{/markdown/preview}"></textarea>
@@ -106,12 +136,13 @@
     </form>
 </dialog>
 
-<dialog id="questions-dialog" th:if="${reading.editable()}">
+<dialog id="questions-dialog" th:if="${reading.ownBlock()}">
     <h2>Подготовить вопросы</h2>
-    <p class="hint">1. Скачайте текст главы и вставьте его в чат с ассистентом. 2. Загрузите полученный файл вопросов
-        (<code>.json</code>). Повторная загрузка заменяет вопросы главы; у вопросов с тем же текстом повторение и
+    <p class="hint">Блок вопросов — текст «<span th:text="${reading.section().heading().title()}">узла</span>» со всем,
+        что под ним. 1. Скачайте текст блока и вставьте его в чат с ассистентом. 2. Загрузите полученный файл вопросов
+        (<code>.json</code>). Повторная загрузка заменяет вопросы блока; у вопросов с тем же текстом повторение и
         комментарий остаются.</p>
-    <p><a th:href="@{/sections/{id}/chapter.md(id=${reading.section().id()})}" download>Получить текст главы</a></p>
+    <p><a th:href="@{/sections/{id}/chapter.md(id=${reading.section().id()})}" download>Получить текст блока</a></p>
     <form method="post" enctype="multipart/form-data" class="source-form"
           th:action="@{/sections/{id}/questions(id=${reading.section().id()})}">
         <input type="file" name="file" accept=".json,application/json" required>
@@ -125,10 +156,29 @@
             <button type="button" class="secondary" onclick="this.closest('dialog').close()">Закрыть</button>
         </div>
     </form>
+    <!-- Перенести флажок на разделы ниже (§0б, п. 15); снять — в окне «Изменить». -->
+    <div class="actions" th:if="${!reading.block().splitTargets().isEmpty()}">
+        <button type="button" class="secondary"
+                onclick="document.getElementById('block-split-dialog').showModal()">Разделить по разделам</button>
+    </div>
 </dialog>
 
-<!-- Прохождение вопросов главы: вопросы приходят с сервера (JSON), ответ проверяется здесь и сразу записывается. -->
-<dialog id="quiz-dialog" class="quiz" th:if="${reading.editable() and quiz.total() > 0}"
+
+<dialog id="block-split-dialog" th:if="${reading.ownBlock() and !reading.block().splitTargets().isEmpty()}">
+    <h2>Разделить по разделам?</h2>
+    <p>Флажок «Вопросы» перейдёт с «<span th:text="${reading.section().heading().title()}">узла</span>» на разделы:</p>
+    <ul><li th:each="target : ${reading.block().splitTargets()}" th:text="${target.heading().title()}"></li></ul>
+    <p>Каждый вопрос с историей ответов перейдёт в раздел, к которому относится. Вопросы к тексту самого
+        «<span th:text="${reading.section().heading().title()}">узла</span>» удалятся.</p>
+    <form method="post" th:action="@{/sections/{id}/quiz-block/split(id=${reading.section().id()})}" class="actions">
+        <button type="submit">Разделить</button>
+        <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>
+    </form>
+</dialog>
+
+
+<!-- Прохождение вопросов блока: вопросы приходят с сервера (JSON), ответ проверяется здесь и сразу записывается. -->
+<dialog id="quiz-dialog" class="quiz" th:if="${reading.ownBlock() and quiz.total() > 0}"
         th:attr="data-quiz-url=@{/sections/{id}/quiz(id=${reading.section().id()})},
                  data-answer-url=@{/questions/},
                  data-section-url=@{/sections/},
@@ -137,9 +187,9 @@
     <div class="quiz-body"></div>
 </dialog>
 
-<!-- Добавить в подтему или главу: то же окно, что у источника (fragments/add-dialog). -->
+<!-- Добавить в узел: то же окно, что у источника (fragments/add-dialog). -->
 <th:block th:if="${importForm != null}">
-    <dialog th:replace="~{fragments/add-dialog :: dialog(${source.id()}, ${reading.section().heading().title()}, ${reading.role().name()})}"></dialog>
+    <dialog th:replace="~{fragments/add-dialog :: dialog(${source.id()}, ${reading.section().heading().title()}, 'NODE')}"></dialog>
 </th:block>
 
 <dialog id="loading-dialog" class="loading">
@@ -148,9 +198,9 @@
 </dialog>
 
 <dialog id="delete-dialog" th:if="${reading.deletable()}">
-    <h2 th:text="${reading.editable()} ? 'Удалить главу?' : 'Удалить подтему?'">Удалить главу?</h2>
-    <p>«<span th:text="${reading.section().heading().title()}">Раздел</span>» будет удалено вместе со всеми разделами
-        и рисунками. Восстановить нельзя.</p>
+    <h2>Удалить?</h2>
+    <p>«<span th:text="${reading.section().heading().title()}">Раздел</span>» будет удалено вместе со всем, что под ним:
+        разделами, рисунками и вопросами. Восстановить нельзя.</p>
     <form method="post" th:action="@{/sections/{id}/delete(id=${reading.section().id()})}" class="actions">
         <button type="submit" class="danger">Удалить</button>
         <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>

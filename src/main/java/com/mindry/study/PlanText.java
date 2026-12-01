@@ -27,6 +27,8 @@ public final class PlanText {
     static final Pattern FENCE = Markdown.FENCE;
     /** Ссылка Markdown на страницу раздела приложения: {@code ](/sections/45)}. */
     private static final Pattern SECTION_LINK = Pattern.compile("\\]\\(/sections/(\\d+)\\)");
+    /** Ссылка целиком: {@code [название](/sections/45)}; в названии — экранированные {@code \]} ({@link #libraryLine}). */
+    private static final Pattern SECTION_LINK_WHOLE = Pattern.compile("\\[((?:\\\\.|[^\\]\\\\])*)\\]\\(/sections/(\\d+)\\)");
     /** Знаки, которые в названии раздела ломают ссылку Markdown {@code [название](адрес)}: экранируются. */
     private static final Pattern LINK_TEXT_SPECIAL = Pattern.compile("([\\\\\\[\\]])");
 
@@ -77,6 +79,27 @@ public final class PlanText {
      */
     public static String withPlanContext(String markdown, long topicId) {
         return SECTION_LINK.matcher(markdown).replaceAll("](/sections/$1?plan=" + topicId + "&from=$1)");
+    }
+
+    /**
+     * @return номера разделов библиотеки, на которые ссылается текст плана ({@code ](/sections/45)})
+     */
+    public static java.util.Set<Long> sectionIds(String markdown) {
+        java.util.Set<Long> ids = new java.util.LinkedHashSet<>();
+        SECTION_LINK.matcher(markdown).results().forEach(found -> ids.add(Long.parseLong(found.group(1))));
+        return ids;
+    }
+
+    /**
+     * Ссылка на раздел, которого в библиотеке больше нет (удалён), — без ссылки, названием с пометкой
+     * «раздел удалён» (технический проект §0б, п. 17). Только для показа: сохранённый текст плана не меняется.
+     *
+     * @param existing разделы, которые есть
+     */
+    public static String withDeletedMarked(String markdown, java.util.Set<Long> existing) {
+        return SECTION_LINK_WHOLE.matcher(markdown).replaceAll(found -> existing.contains(Long.parseLong(found.group(2)))
+                ? java.util.regex.Matcher.quoteReplacement(found.group())
+                : java.util.regex.Matcher.quoteReplacement(found.group(1) + " *(раздел удалён)*"));
     }
 
     /**

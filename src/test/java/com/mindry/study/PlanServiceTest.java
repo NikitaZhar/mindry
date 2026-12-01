@@ -65,6 +65,7 @@ class PlanServiceTest {
 
     @Test
     void planIsTreeWithHtmlAndLibraryLinksKnowThePlan() {
+        when(sections.existing(java.util.Set.of(45L))).thenReturn(java.util.Set.of(45L));
         Plan plan = service.plan(7, "Вступление\n\n# Этап 1\n- 📖 [Глава](/sections/45) — Книга\n## 1.1 Сети\n");
 
         assertThat(plan.leadingHtml()).contains("Вступление");
@@ -95,5 +96,15 @@ class PlanServiceTest {
     private static Section section(long id, Long parentId, String title) {
         return new Section(id, new SectionPosition(3, parentId, 0), new SectionHeading(SectionKind.TEXT, title, "text:" + id),
                 new SectionNotes(null, List.of()), false);
+    }
+
+    @Test
+    void linkToDeletedSectionIsMarked() {
+        when(sections.existing(java.util.Set.of(45L, 46L))).thenReturn(java.util.Set.of(45L));
+
+        Plan plan = service.plan(7, "# Этап\n- 📖 [Глава](/sections/45) — Книга\n- 📖 [Раздел](/sections/46) — Книга\n");
+
+        String html = plan.items().get(0).html();
+        assertThat(html).contains("/sections/45?plan=7", "Раздел <em>(раздел удалён)</em>").doesNotContain("/sections/46");
     }
 }

@@ -17,7 +17,7 @@ import org.springframework.stereotype.Repository;
 public class SectionRepository {
 
     private static final String SELECT = """
-            select id, source_id, parent_id, ord, kind, title, address, summary, prerequisites, prerequisite
+            select id, source_id, parent_id, ord, kind, title, address, summary, prerequisites, prerequisite, page, quiz
             from lib_section""";
 
     /** Пункты требований передаются одной строкой через перевод строки, база режет её в {@code text[]}. */
@@ -119,6 +119,42 @@ public class SectionRepository {
                 .param("title", title).param("markdown", markdown).param("content", content).param("id", id).update();
     }
 
+    /** Узел — заголовок внутри текста узла над ним, а не отдельная страница ({@link Section#page}). */
+    public void markInline(long id) {
+        jdbc.sql("update lib_section set page = false where id = :id").param("id", id).update();
+    }
+
+    /**
+     * Обновляет узел при повторной загрузке: название, место среди детей родителя, отдельный узел или заголовок
+     * внутри текста, Markdown и HTML. Номер, вид, флажок «Вопросы» и ссылки на узел сохраняются.
+     *
+     * @param address новый адрес или {@code null} — прежний
+     */
+    public void updateNode(long id, String title, int ord, boolean page, String markdown, String content, String address) {
+        jdbc.sql("""
+                        update lib_section set title = :title, ord = :ord, page = :page, markdown = :markdown,
+                               content = :content, address = coalesce(:address, address)
+                        where id = :id""")
+                .param("title", title).param("ord", ord).param("page", page).param("markdown", markdown)
+                .param("content", content).param("address", address).param("id", id).update();
+    }
+
+    /** @return те из номеров, что есть в библиотеке */
+    public java.util.Set<Long> existing(java.util.Collection<Long> ids) {
+        return new java.util.HashSet<>(jdbc.sql("select id from lib_section where id in (:ids)").param("ids", ids)
+                .query(Long.class).list());
+    }
+
+    /** Узел — отдельный: своя страница ({@link Section#page}). */
+    public void markPage(long id) {
+        jdbc.sql("update lib_section set page = true where id = :id").param("id", id).update();
+    }
+
+    /** Ставит или снимает флажок «Вопросы» ({@link Section#quiz}). */
+    public void updateQuiz(long id, boolean quiz) {
+        jdbc.sql("update lib_section set quiz = :quiz where id = :id").param("quiz", quiz).param("id", id).update();
+    }
+
     /** Исходный Markdown раздела текста — для правки. */
     public void updateMarkdown(long id, String markdown) {
         jdbc.sql("update lib_section set markdown = :markdown where id = :id")
@@ -141,6 +177,7 @@ public class SectionRepository {
         SectionHeading heading = new SectionHeading(SectionKind.valueOf(row.getString("kind")),
                 row.getString("title"), row.getString("address"));
         SectionNotes notes = new SectionNotes(row.getString("summary"), textArray(row.getArray("prerequisites")));
-        return new Section(row.getLong("id"), position, heading, notes, row.getBoolean("prerequisite"));
+        return new Section(row.getLong("id"), position, heading, notes, row.getBoolean("prerequisite"),
+                row.getBoolean("page"), row.getBoolean("quiz"));
     }
 }

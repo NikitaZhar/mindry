@@ -88,7 +88,8 @@ public class PlanService {
     }
 
     /**
-     * Дерево плана для страницы; к базе не обращается.
+     * Дерево плана для страницы. Ссылка на удалённый раздел библиотеки — названием без ссылки с пометкой «раздел
+     * удалён» ({@link PlanText#withDeletedMarked}).
      *
      * @param topicId номер темы — для пометки ссылок на разделы библиотеки ({@link PlanText#withPlanContext})
      * @param text    сохранённый текст плана ({@link #text})
@@ -96,18 +97,21 @@ public class PlanService {
      */
     public Plan plan(long topicId, String text) {
         PlanText.Outline outline = PlanText.outline(text);
-        return new Plan(html(outline.leading(), topicId), items(outline.sections(), topicId));
+        java.util.Set<Long> linked = PlanText.sectionIds(text);
+        java.util.Set<Long> existing = linked.isEmpty() ? java.util.Set.of() : sections.existing(linked);
+        return new Plan(html(outline.leading(), topicId, existing), items(outline.sections(), topicId, existing));
     }
 
-    private static List<PlanItem> items(List<PlanText.Section> sections, long topicId) {
+    private static List<PlanItem> items(List<PlanText.Section> sections, long topicId, java.util.Set<Long> existing) {
         return sections.stream()
-                .map(section -> new PlanItem(section.title(), html(section.markdown(), topicId),
-                        items(section.children(), topicId)))
+                .map(section -> new PlanItem(section.title(), html(section.markdown(), topicId, existing),
+                        items(section.children(), topicId, existing)))
                 .toList();
     }
 
     /** @return HTML текста; ссылки на разделы библиотеки — с пометкой плана ({@link PlanText#withPlanContext}) */
-    private static String html(String markdown, long topicId) {
-        return markdown.isEmpty() ? "" : Markdown.toHtml(PlanText.withPlanContext(markdown, topicId));
+    private static String html(String markdown, long topicId, java.util.Set<Long> existing) {
+        return markdown.isEmpty() ? ""
+                : Markdown.toHtml(PlanText.withPlanContext(PlanText.withDeletedMarked(markdown, existing), topicId));
     }
 }

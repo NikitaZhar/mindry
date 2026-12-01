@@ -3,24 +3,24 @@ package com.mindry.library;
 import java.util.List;
 
 /**
- * Всё для страницы раздела. Страница зависит только от роли раздела ({@link SectionRole}) — одинаково для книг и
- * материалов с сайта: у подтемы — список глав, у главы — свой текст и оглавление (её разделы), у раздела — свой текст
- * и все подразделы подряд. Внизу у всех — предыдущая и следующая страница.
+ * Всё для страницы узла (технический проект §0б) — одинаково для книг и материалов с сайта: свой текст, заголовки
+ * внутри текста (подразделы как обычный текст) и список отдельных узлов под ним. Внизу — предыдущая и следующая
+ * страница.
  *
- * @param section  раздел
- * @param role     его роль
+ * @param section  узел
+ * @param block    блок вопросов, к которому относится узел, и что можно сделать с флажком «Вопросы»
  * @param html     очищенный HTML своего текста или {@code null} (своего текста нет — например, у модуля)
- * @param trail    разделы над ним — от верхнего уровня к родителю
- * @param contents у подтемы — её главы, у главы — её разделы (ссылки на их страницы); иначе пусто
- * @param parts    у раздела — тексты всех его подразделов по порядку; иначе пусто
+ * @param trail    узлы над ним — от верхнего уровня к родителю
+ * @param contents отдельные узлы под ним — ссылки на их страницы; пусто, если их нет
+ * @param parts    заголовки внутри его текста — тексты по порядку; пусто, если их нет
  * @param pager    соседние страницы в сквозном порядке листания ({@link Outline#pages})
  */
-public record SectionReading(Section section, SectionRole role, String html, List<Section> trail,
+public record SectionReading(Section section, Block block, String html, List<Section> trail,
                              List<Section> contents, List<Part> parts, Pager pager) {
 
-    /** @return у раздела есть «Изменить» — правится вся глава одним текстом */
+    /** @return «Изменить» — у любого узла: его текст со всеми заголовками внутри */
     public boolean editable() {
-        return role == SectionRole.CHAPTER;
+        return true;
     }
 
     /**
@@ -39,19 +39,42 @@ public record SectionReading(Section section, SectionRole role, String html, Lis
         return List.of();
     }
 
-    /** @return у раздела есть «Удалить» — у главы и подтемы */
+    /** @return «Удалить» — у любого узла, вместе со всем, что под ним */
     public boolean deletable() {
-        return role == SectionRole.CHAPTER || role == SectionRole.SUBTOPIC;
+        return true;
     }
 
     /**
-     * Подраздел на странице раздела.
+     * Заголовок внутри текста узла.
      *
-     * @param section подраздел
-     * @param level   уровень заголовка на странице: 2 — подраздел, 3 — подраздел подраздела и глубже
+     * @param section узел-заголовок
+     * @param level   уровень заголовка на странице: 2 — под узлом, 3 — глубже
      * @param html    очищенный HTML его текста; может быть пустым
      */
     public record Part(Section section, int level, String html) {
+    }
+
+    /**
+     * Блок вопросов страницы (технический проект §0б, п. 11–15).
+     *
+     * @param owner        узел с флажком «Вопросы», чей блок покрывает страницу: сама страница или узел над ней;
+     *                     {@code null} — страница вне блоков
+     * @param below        узлы с флажком под страницей — при флажке на ней их блоки соберутся в один
+     * @param splitTargets у страницы с флажком — отдельные узлы прямо под ней с текстом: куда переходит блок при
+     *                     «Разделить по разделам»; иначе пусто
+     * @param questionText вне блоков — у страницы или под ней есть текст для вопросов (флажок можно поставить)
+     */
+    public record Block(Section owner, List<Section> below, List<Section> splitTargets, boolean questionText) {
+    }
+
+    /** @return у страницы свой флажок «Вопросы»: здесь подготовка и прохождение вопросов */
+    public boolean ownBlock() {
+        return block.owner() != null && block.owner().id() == section.id();
+    }
+
+    /** @return флажок можно поставить: страница вне блоков, и у неё или под ней есть текст */
+    public boolean canAddBlock() {
+        return block.owner() == null && block.questionText();
     }
 
     /**

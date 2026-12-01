@@ -8,7 +8,22 @@ package com.mindry.library;
  * @param heading  вид, название, адрес
  * @param notes        описание и требования
  * @param prerequisite раздел — пререквизит источника: в оглавлении первым и с пометкой
+ * @param page         отдельный узел — своя страница и строка в списке на странице родителя; {@code false} —
+ *                     заголовок внутри текста узла над ним (технический проект §0б)
+ * @param quiz         флажок «Вопросы»: у узла блок вопросов — он покрывает текст узла и всё под ним
+ *                     (технический проект §0б, п. 11)
  */
 public record Section(long id, SectionPosition position, SectionHeading heading, SectionNotes notes,
-                      boolean prerequisite) {
+                      boolean prerequisite, boolean page, boolean quiz) {
+
+    /** Отдельный узел ({@code page = true}) без флажка «Вопросы». */
+    public Section(long id, SectionPosition position, SectionHeading heading, SectionNotes notes, boolean prerequisite) {
+        this(id, position, heading, notes, prerequisite, true, false);
+    }
+
+    /** Узел без флажка «Вопросы». */
+    public Section(long id, SectionPosition position, SectionHeading heading, SectionNotes notes, boolean prerequisite,
+                   boolean page) {
+        this(id, position, heading, notes, prerequisite, page, false);
+    }
 }

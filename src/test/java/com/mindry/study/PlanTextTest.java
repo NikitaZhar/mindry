@@ -41,4 +41,13 @@ class PlanTextTest {
         assertThat(PlanText.withPlanContext("- 📖 [Операторы](/sections/45) — OCP · [Сайт](https://x.org/sections/9)", 7))
                 .isEqualTo("- 📖 [Операторы](/sections/45?plan=7&from=45) — OCP · [Сайт](https://x.org/sections/9)");
     }
+
+    @Test
+    void linkToDeletedSectionLosesLinkAndGetsMark() {
+        String text = "- 📖 [Операторы](/sections/45) — OCP\n- 📖 [Arrays \\[\\]](/sections/46) — OCP";
+
+        assertThat(PlanText.sectionIds(text)).containsExactly(45L, 46L);
+        assertThat(PlanText.withDeletedMarked(text, java.util.Set.of(45L)))
+                .isEqualTo("- 📖 [Операторы](/sections/45) — OCP\n- 📖 Arrays \\[\\] *(раздел удалён)* — OCP");
+    }
 }

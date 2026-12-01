@@ -225,8 +225,13 @@ public class PdfReader {
         tables.removeIf(table -> turned.stream().anyMatch(group -> table.touches(group, 0)));
         List<Area> taken = new ArrayList<>(tables);
         taken.addAll(turned);
-        taken.addAll(shapes.images);
-        tables.addAll(diagrams(glyphs, shapes.drawings, taken, width, height));
+        // Картинка не меньше MIN_FIGURE — сама рисунок; мельче — значок внутри схемы (Pluta, FIGURE 1-15: значки
+        // групп и подписок, соединённые линиями, подписи — контурами букв): часть схемы, как нарисованный путь.
+        List<Area> icons = shapes.images.stream().filter(image -> !isFigureSize(image)).toList();
+        shapes.images.stream().filter(PdfReader::isFigureSize).forEach(taken::add);
+        List<Area> drawn = new ArrayList<>(shapes.drawings);
+        drawn.addAll(icons);
+        tables.addAll(diagrams(glyphs, drawn, taken, width, height));
         List<Glyph> text = new ArrayList<>();
         List<List<Glyph>> inTables = new ArrayList<>();
         tables.forEach(table -> inTables.add(new ArrayList<>()));
@@ -251,7 +256,7 @@ public class PdfReader {
             figures.add(new Figure(turned.get(index), png(readable), plain(group.stream().map(TurnedTable.Letter::glyph).toList())));
         }
         for (Area image : shapes.images) {
-            if (image.width() >= MIN_FIGURE && image.height() >= MIN_FIGURE && tables.stream().noneMatch(t -> t.touches(image, 0))
+            if (isFigureSize(image) && tables.stream().noneMatch(t -> t.touches(image, 0))
                     && turned.stream().noneMatch(group -> group.touches(image, 0))) {
                 rendered = rendered == null ? renderer.renderImageWithDPI(number - 1, imageDpi, ImageType.RGB) : rendered;
                 figures.add(new Figure(image, crop(rendered, image), ""));
@@ -263,6 +268,11 @@ public class PdfReader {
         return new PdfPage(text, figures, height, List.of(), frames);
     }
 
+    /** @return картинка — рисунок сама по себе: не меньше {@link #MIN_FIGURE} в обе стороны (мельче — значок) */
+    private static boolean isFigureSize(Area image) {
+        return image.width() >= MIN_FIGURE && image.height() >= MIN_FIGURE;
+    }
+
     /**
      * Схемы, нарисованные линиями (Boyarsky 829: «FIGURE 3.1 The structure of an if statement» — стрелки и подписи
      * мелким шрифтом), — картинкой, как таблица: иначе подписи схемы становятся строками текста и врезками. Схема —
@@ -270,7 +280,7 @@ public class PdfReader {
      * что касается его (с допуском {@link #DIAGRAM_GAP}), и буквы мельче основного размера страницы рядом с ним
      * (подписи стрелок). Схема не берётся, если касается таблицы, повёрнутых букв или картинки — они уже картинки.
      *
-     * @param drawings нарисованные пути страницы ({@link Shapes#drawings})
+     * @param drawings нарисованные пути страницы ({@link Shapes#drawings}) и значки — картинки мельче {@link #MIN_FIGURE}
      * @param taken    области, которые уже картинки
      * @return области схем
      */

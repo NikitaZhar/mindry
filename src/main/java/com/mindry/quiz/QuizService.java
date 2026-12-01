@@ -10,18 +10,20 @@ import java.util.Locale;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mindry.library.OutlineNode;
 import com.mindry.library.Section;
-import com.mindry.library.SectionRole;
 import com.mindry.library.SectionService;
+import com.mindry.library.SectionsChanged;
 
 /**
- * Вопросы главы: текст главы для их подготовки, загрузка файла с проверкой правил, прохождение и повторение.
- * Вопросы есть только у главы — одинаково у главы книги и модуля с сайта.
+ * Блоки вопросов (технический проект §0б, п. 11–16): флажок «Вопросы» на узле, текст блока для подготовки вопросов,
+ * загрузка файла с проверкой правил, прохождение и повторение. Блок покрывает текст узла с флажком и всё под ним;
+ * вложенных блоков нет. Одинаково у книг и материалов с сайта.
  */
 @Service
 public class QuizService {
@@ -49,24 +51,119 @@ public class QuizService {
     }
 
     /**
-     * @return текст главы в Markdown со всеми разделами — для подготовки вопросов
-     * @throws QuizException если раздел не глава
+     * Ставит флажок «Вопросы». Блоки под узлом собираются в его блок: их вопросы с историей ответов переходят
+     * в него, их флажки снимаются (перенос флажка вверх, п. 15).
+     *
+     * @throws QuizException если узел — заголовок внутри текста, уже в блоке (свой флажок или флажок выше) или ни у
+     *                       него, ни под ним нет текста (п. 12)
      */
-    public String chapterText(long chapterId) {
-        requireChapter(chapterId);
-        return sections.editorMarkdown(chapterId);
+    public void addBlock(long nodeId) {
+        Section node = sections.section(nodeId);
+        String title = node.heading().title();
+        if (!node.page()) {
+            throw new QuizException(List.of("«" + title + "» — заголовок внутри текста: флажок ставится на узел со своей страницей."));
+        }
+        sections.blockOf(nodeId).ifPresent(owner -> {
+            throw new QuizException(List.of(owner.id() == nodeId
+                    ? "У «" + title + "» уже есть флажок «Вопросы»."
+                    : "«" + title + "» уже в блоке вопросов «" + owner.heading().title()
+                      + "»; вложенных блоков нет — сначала разделите тот блок по разделам или уберите его вопросы."));
+        });
+        if (!sections.hasTextIn(nodeId)) {
+            throw new QuizException(List.of("Ни у «" + title + "», ни под ним нет текста для вопросов."));
+        }
+        transactions.executeWithoutResult(status -> {
+            for (Section below : sections.blocksBelow(nodeId)) {
+                questions.moveBlock(below.id(), nodeId);
+                sections.setQuiz(below.id(), false);
+            }
+            sections.setQuiz(nodeId, true);
+        });
     }
 
     /**
-     * Загружает файл вопросов главы. Файл проверяется целиком ({@link QuizAudit}, название главы, разделы и их
+     * Снимает флажок «Вопросы»: вопросы блока и история ответов удаляются (п. 14).
+     *
+     * @throws QuizException если у узла нет флажка
+     */
+    public void removeBlock(long nodeId) {
+        requireBlock(nodeId);
+        transactions.executeWithoutResult(status -> {
+            questions.deleteBlock(nodeId);
+            sections.setQuiz(nodeId, false);
+        });
+    }
+
+    /**
+     * Переносит флажок «Вопросы» с узла на отдельные узлы прямо под ним, у которых есть текст
+     * ({@link SectionService#splitTargets}). Каждый вопрос с историей ответов переходит в блок, который покрывает его
+     * заголовок; вопрос к тексту самого узла (его название или заголовок внутри его текста) удаляется (п. 15).
+     *
+     * @return сколько вопросов удалено
+     * @throws QuizException если у узла нет флажка или под ним нет узлов с текстом
+     */
+    public int splitBlock(long nodeId) {
+        Section node = requireBlock(nodeId);
+        List<Section> targets = sections.splitTargets(nodeId);
+        if (targets.isEmpty()) {
+            throw new QuizException(List.of("Под «" + node.heading().title() + "» нет разделов с текстом, на которые перенести вопросы."));
+        }
+        Map<String, Long> target = new HashMap<>();
+        for (Section each : targets) {
+            target.putIfAbsent(normal(each.heading().title()), each.id());
+            sections.subtree(each.id()).forEach(child -> collect(child, each.id(), target));
+        }
+        return transactions.execute(status -> {
+            Map<Long, Integer> nextOrd = new HashMap<>();
+            int removed = 0;
+            for (QuizQuestion question : questions.findByBlock(nodeId)) {
+                Long to = target.get(normal(question.sectionTitle()));
+                if (to == null) {
+                    questions.delete(question.id());
+                    removed++;
+                } else {
+                    questions.moveQuestion(question.id(), to, nextOrd.merge(to, 1, Integer::sum) - 1);
+                }
+            }
+            targets.forEach(each -> sections.setQuiz(each.id(), true));
+            sections.setQuiz(nodeId, false);
+            return removed;
+        });
+    }
+
+    private static void collect(OutlineNode node, long targetId, Map<String, Long> target) {
+        target.putIfAbsent(normal(node.section().heading().title()), targetId);
+        node.children().forEach(child -> collect(child, targetId, target));
+    }
+
+    /**
+     * Заголовки узлов источника изменились: вопросы, чьих заголовков в блоке больше нет, удаляются (п. 16).
+     * Слушатель события Spring — вызывается тут же, в потоке того, кто сообщил.
+     */
+    @EventListener
+    public void sectionsChanged(SectionsChanged event) {
+        questions.prune(event.sourceId());
+    }
+
+    /**
+     * @return текст блока в Markdown — узел с флажком со всем, что под ним, — для подготовки вопросов
+     * @throws QuizException если у узла нет флажка «Вопросы»
+     */
+    public String blockText(long blockId) {
+        requireBlock(blockId);
+        return sections.blockMarkdown(blockId);
+    }
+
+    /**
+     * Загружает файл вопросов блока. Файл проверяется целиком ({@link QuizAudit}, название узла с флажком, разделы и их
      * покрытие); при нарушениях не сохраняется ничего. Вопрос с тем же текстом сохраняет повторение и комментарий,
      * вопросы, которых в файле нет, удаляются.
      *
      * @return число вопросов
      * @throws QuizException со списком нарушений
      */
-    public int load(long chapterId, byte[] file) {
-        Section chapter = requireChapter(chapterId);
+    public int load(long blockId, byte[] file) {
+        Section block = requireBlock(blockId);
         QuizFile quiz;
         try {
             quiz = json.readValue(file, QuizFile.class);
@@ -74,12 +171,12 @@ public class QuizService {
             throw new QuizException(List.of("Файл не читается как JSON вопросов: " + unreadable.getMessage()));
         }
         List<String> problems = new ArrayList<>();
-        String title = chapter.heading().title();
+        String title = block.heading().title();
         if (quiz.chapter() == null || !normal(quiz.chapter()).equals(normal(title))) {
-            problems.add("Файл для главы «" + quiz.chapter() + "», а загружается в «" + title + "».");
+            problems.add("Файл для «" + quiz.chapter() + "», а загружается в «" + title + "».");
         }
         problems.addAll(QuizAudit.check(quiz));
-        List<OutlineNode> subtree = sections.subtree(chapterId);
+        List<OutlineNode> subtree = sections.subtree(blockId);
         if (problems.isEmpty()) {
             checkSections(quiz, subtree, problems);
         }
@@ -88,15 +185,15 @@ public class QuizService {
         }
         transactions.executeWithoutResult(status -> {
             for (int ord = 0; ord < quiz.questions().size(); ord++) {
-                questions.save(chapterId, ord, quiz.questions().get(ord));
+                questions.save(blockId, ord, quiz.questions().get(ord));
             }
-            questions.deleteOthers(chapterId, quiz.questions().stream().map(item -> item.question().strip()).toList());
+            questions.deleteOthers(blockId, quiz.questions().stream().map(item -> item.question().strip()).toList());
         });
         return quiz.questions().size();
     }
 
     /**
-     * Раздел вопроса — раздел или подраздел главы; у каждого раздела главы с текстом есть хотя бы один вопрос
+     * Раздел вопроса — узел или заголовок под узлом с флажком; у каждого из них с текстом есть хотя бы один вопрос
      * (о нём самом или о его подразделах) — правило полноты.
      */
     private void checkSections(QuizFile quiz, List<OutlineNode> subtree, List<String> problems) {
@@ -106,7 +203,7 @@ public class QuizService {
             QuizFile.Item item = quiz.questions().get(index);
             Long section = byTitle.get(normal(item.section()));
             if (section == null) {
-                problems.add("Вопрос " + (index + 1) + ": раздела «" + item.section().strip() + "» в главе нет.");
+                problems.add("Вопрос " + (index + 1) + ": раздела «" + item.section().strip() + "» в блоке нет.");
             } else {
                 asked.merge(section, 1, Integer::sum);
             }
@@ -128,24 +225,24 @@ public class QuizService {
     }
 
     /**
-     * @return вопросы для прохождения, по порядку файла: те, что пора повторить; если таких нет — все вопросы главы
+     * @return вопросы для прохождения, по порядку файла: те, что пора повторить; если таких нет — все вопросы блока
      */
-    public List<QuizCard> session(long chapterId) {
-        requireChapter(chapterId);
+    public List<QuizCard> session(long blockId) {
+        requireBlock(blockId);
         LocalDate today = LocalDate.now(clock);
-        List<QuizQuestion> all = questions.findByChapter(chapterId);
+        List<QuizQuestion> all = questions.findByBlock(blockId);
         List<QuizQuestion> due = all.stream().filter(question -> Review.isDue(question.box(), question.nextReview(), today)).toList();
-        Map<String, Long> byTitle = titles(sections.subtree(chapterId));
+        Map<String, Long> byTitle = titles(sections.subtree(blockId));
         return (due.isEmpty() ? all : due).stream()
                 .map(question -> new QuizCard(question.id(), question.sectionTitle(), byTitle.get(normal(question.sectionTitle())),
                         question.question(), question.options(), question.answer(), question.explanation(), question.comment()))
                 .toList();
     }
 
-    /** @return сколько вопросов у главы всего и сколько пора повторить */
-    public Counts counts(long chapterId) {
+    /** @return сколько вопросов у блока всего и сколько пора повторить */
+    public Counts counts(long blockId) {
         LocalDate today = LocalDate.now(clock);
-        List<QuizQuestion> all = questions.findByChapter(chapterId);
+        List<QuizQuestion> all = questions.findByBlock(blockId);
         int due = (int) all.stream().filter(question -> Review.isDue(question.box(), question.nextReview(), today)).count();
         return new Counts(all.size(), due);
     }
@@ -175,11 +272,11 @@ public class QuizService {
     }
 
     /**
-     * @return сколько вопросов пора повторить — у каждой главы источника и у каждого раздела над главами (сумма);
+     * @return сколько вопросов пора повторить — у каждого блока источника и у каждого узла над блоками (сумма);
      *         разделы без таких вопросов не попадают
      */
     public Map<Long, Integer> due(long sourceId) {
-        Map<Long, Integer> byChapter = questions.dueByChapter(sourceId, LocalDate.now(clock));
+        Map<Long, Integer> byChapter = questions.dueByBlock(sourceId, LocalDate.now(clock));
         Map<Long, Integer> due = new HashMap<>();
         sections.outline(sourceId).forEach(node -> sum(node, byChapter, due));
         return due;
@@ -196,10 +293,10 @@ public class QuizService {
         return total;
     }
 
-    private Section requireChapter(long chapterId) {
-        Section section = sections.section(chapterId);
-        if (sections.role(chapterId) != SectionRole.CHAPTER) {
-            throw new QuizException(List.of("Вопросы есть только у главы, а «" + section.heading().title() + "» — не глава."));
+    private Section requireBlock(long nodeId) {
+        Section section = sections.section(nodeId);
+        if (!section.quiz()) {
+            throw new QuizException(List.of("У «" + section.heading().title() + "» нет флажка «Вопросы»."));
         }
         return section;
     }

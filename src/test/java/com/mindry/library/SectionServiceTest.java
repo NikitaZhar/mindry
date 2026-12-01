@@ -19,6 +19,7 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -43,7 +44,7 @@ class SectionServiceTest {
         when(sources.findById(SOURCE)).thenReturn(Optional.of(new Source(SOURCE,
                 new SourceCard("AZ-104", SourceKind.COURSE, "Azure", null, null), LocalDate.of(2026, 11, 26))));
         TransactionTemplate transactions = new TransactionTemplate(mock(PlatformTransactionManager.class));
-        service = new SectionService(sections, assets, sources, loader, transactions);
+        service = new SectionService(sections, assets, sources, loader, transactions, mock(ApplicationEventPublisher.class));
     }
 
     @Test
@@ -172,7 +173,7 @@ class SectionServiceTest {
     void chapterShowsItsSectionsAndSectionShowsItsSubsections() {
         Section chapter = text(1, null, 0, "Introducing Spring");
         Section whatIs = text(2, 1L, 0, "What Is Spring?");
-        Section evolution = text(3, 2L, 0, "Evolution");
+        Section evolution = inline(text(3, 2L, 0, "Evolution"));
         Section next = text(4, null, 1, "Getting Started");
         List<Section> all = List.of(next, evolution, whatIs, chapter);
         for (Section each : all) {
@@ -186,7 +187,9 @@ class SectionServiceTest {
         SectionReading chapterPage = service.reading(1);
         SectionReading sectionPage = service.reading(2);
 
-        assertThat(chapterPage.role()).isEqualTo(SectionRole.CHAPTER);
+        // Флажков «Вопросы» нет, а текста для вопросов (не меньше 20 слов) — тоже: флажок поставить нельзя.
+        assertThat(chapterPage.block().owner()).isNull();
+        assertThat(chapterPage.canAddBlock()).isFalse();
         assertThat(chapterPage.contents()).containsExactly(whatIs);
         assertThat(chapterPage.parts()).isEmpty();
         assertThat(chapterPage.pager()).isEqualTo(new SectionReading.Pager(null, whatIs));
@@ -208,29 +211,149 @@ class SectionServiceTest {
         assertThat(sectionPage.trailFrom(2)).isEmpty();
     }
 
+    /** @return тот же раздел — заголовок внутри текста узла над ним, а не отдельный узел */
+    @Test
+    void blockCoversNodeWithFlagAndEverythingBelow() {
+        String words = "<p>" + "word ".repeat(SectionService.MIN_TEXT_WORDS) + "</p>";
+        Section chapter = flagged(text(1, null, 0, "Chapter"));
+        Section first = text(2, 1L, 0, "First");
+        Section empty = text(3, 1L, 1, "Empty");
+        Section other = text(4, null, 1, "Other");
+        Section otherSection = flagged(text(5, 4L, 0, "Other section"));
+        List<Section> all = List.of(chapter, first, empty, other, otherSection);
+        for (Section each : all) {
+            when(sections.findById(each.id())).thenReturn(Optional.of(each));
+        }
+        when(sections.findBySource(SOURCE)).thenReturn(all);
+        when(sections.findContent(2)).thenReturn(Optional.of(words));
+        when(sections.findContent(5)).thenReturn(Optional.of(words));
+
+        SectionReading chapterPage = service.reading(1);
+        SectionReading firstPage = service.reading(2);
+        SectionReading otherPage = service.reading(4);
+
+        assertThat(chapterPage.ownBlock()).isTrue();
+        assertThat(chapterPage.block().splitTargets()).containsExactly(first);
+        assertThat(firstPage.ownBlock()).isFalse();
+        assertThat(firstPage.block().owner()).isEqualTo(chapter);
+        assertThat(otherPage.canAddBlock()).isTrue();
+        assertThat(otherPage.block().below()).containsExactly(otherSection);
+        assertThat(service.blockOf(3)).contains(chapter);
+        assertThat(service.blocksBelow(4)).containsExactly(otherSection);
+        assertThat(service.hasTextIn(3)).isFalse();
+    }
+
+    @Test
+    void headingInsideTextOfPageBecomesItsOwnNode() {
+        Section chapter = text(1, null, 0, "Chapter");
+        Section heading = inline(text(2, 1L, 0, "Heading"));
+        Section deeper = inline(text(3, 2L, 0, "Deeper"));
+        for (Section each : List.of(chapter, heading, deeper)) {
+            when(sections.findById(each.id())).thenReturn(Optional.of(each));
+        }
+
+        assertThat(service.promote(2)).isEqualTo(2);
+
+        verify(sections).markPage(2);
+        assertThatThrownBy(() -> service.promote(1)).isInstanceOf(ImportException.class);
+        assertThatThrownBy(() -> service.promote(3)).isInstanceOf(ImportException.class);
+    }
+
+    private static Section flagged(Section section) {
+        return new Section(section.id(), section.position(), section.heading(), section.notes(), section.prerequisite(),
+                section.page(), true);
+    }
+
+    private static Section inline(Section section) {
+        return new Section(section.id(), section.position(), section.heading(), section.notes(), section.prerequisite(), false);
+    }
+
     private static Section text(long id, Long parentId, int ord, String title) {
         return new Section(id, new SectionPosition(SOURCE, parentId, ord),
                 new SectionHeading(SectionKind.TEXT, title, "text:" + id), new SectionNotes(null, List.of()), false);
     }
 
     @Test
-    void textAddedToChapterGoesToItsEndAsSections() {
+    void textAddedToNodeGoesToItsEndTopHeadingAsNodeDeeperInsideText() {
         Section chapter = text(1, null, 0, "Describe cloud computing");
         when(sections.findById(1)).thenReturn(Optional.of(chapter));
         when(sections.findBySource(SOURCE)).thenReturn(List.of(chapter));
         when(sections.nextOrd(SOURCE, 1L)).thenReturn(8);
-        when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(20L, 21L);
+        when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(20L, 21L, 22L);
 
         service.importText(SOURCE, 1L, "# Cloud page\n<!-- source: https://docs.spring.io/a.html -->\nText.\n## Detail\nMore.\n### Deep\nDeepest.", true);
 
         org.mockito.ArgumentCaptor<SectionPosition> position = org.mockito.ArgumentCaptor.forClass(SectionPosition.class);
-        verify(sections, org.mockito.Mockito.times(2)).insert(position.capture(), any(), any(), any(), eq(false));
-        assertThat(position.getAllValues()).containsExactly(
-                new SectionPosition(SOURCE, 1L, 8), new SectionPosition(SOURCE, 20L, 0));
+        verify(sections, org.mockito.Mockito.times(3)).insert(position.capture(), any(), any(), any(), eq(false));
+        assertThat(position.getAllValues()).containsExactly(new SectionPosition(SOURCE, 1L, 8),
+                new SectionPosition(SOURCE, 20L, 0), new SectionPosition(SOURCE, 21L, 0));
         verify(sections).insert(eq(new SectionPosition(SOURCE, 1L, 8)),
                 eq(new SectionHeading(SectionKind.TEXT, "Cloud page", "https://docs.spring.io/a.html")), any(), any(), eq(false));
         verify(sections).updateMarkdown(20L, "Text.");
-        verify(sections).updateMarkdown(21L, "More.\n### Deep\nDeepest.");
+        verify(sections).updateMarkdown(21L, "More.");
+        verify(sections).updateMarkdown(22L, "Deepest.");
+        // Верхний заголовок — отдельный узел, два следующих уровня — заголовки внутри его текста (§0б, п. 7).
+        verify(sections, never()).markInline(20L);
+        verify(sections).markInline(21L);
+        verify(sections).markInline(22L);
+    }
+
+    @Test
+    void textBeforeFirstHeadingBecomesNodeText() {
+        Section chapter = text(1, null, 0, "Describe cloud computing");
+        when(sections.findById(1)).thenReturn(Optional.of(chapter));
+        when(sections.findBySource(SOURCE)).thenReturn(List.of(chapter));
+        when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(20L);
+
+        service.importText(SOURCE, 1L, "Extra words.\n# New page\nBody.", false);
+
+        verify(sections).updateText(eq(1L), eq("Describe cloud computing"), eq("Extra words."), anyString());
+        verify(sections).updateMarkdown(20L, "Body.");
+        assertThatThrownBy(() -> service.importText(SOURCE, 1L, " ", false)).isInstanceOf(ImportException.class);
+    }
+
+    @Test
+    void textStartingWithNodeTitleIsTheNodeItself() {
+        Section skill = text(1, null, 0, "Skill 1.1: Manage users");
+        when(sections.findById(1)).thenReturn(Optional.of(skill));
+        when(sections.findBySource(SOURCE)).thenReturn(List.of(skill));
+        when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(20L, 21L);
+
+        service.importText(SOURCE, 1L, "# Skill 1.1:  Manage users\nIntro.\n## Users\nU.\n### Bulk\nB.", false);
+
+        verify(sections).updateText(eq(1L), eq("Skill 1.1: Manage users"), eq("Intro."), anyString());
+        verify(sections).insert(eq(new SectionPosition(SOURCE, 1L, 0)),
+                org.mockito.ArgumentMatchers.<SectionHeading>argThat(heading -> heading.title().equals("Users")), any(), any(), eq(false));
+        verify(sections, never()).markInline(20L);
+        verify(sections).markInline(21L);
+    }
+
+    @Test
+    void sameFragmentAgainUpdatesNodesWithSameTitleInPlace() {
+        Section chapter = text(1, null, 0, "Introducing Spring");
+        Section whatIs = text(2, 1L, 3, "What Is Spring?");
+        Section evolution = inline(text(3, 2L, 0, "Evolution"));
+        Section other = text(4, 1L, 4, "Other page");
+        List<Section> all = List.of(chapter, whatIs, evolution, other);
+        for (Section each : all) {
+            when(sections.findById(each.id())).thenReturn(Optional.of(each));
+        }
+        when(sections.findBySource(SOURCE)).thenReturn(all);
+        when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(30L);
+
+        service.importText(SOURCE, 1L, "Intro text.\n# What is spring?\nNew.\n## Modules\nM.", false);
+
+        verify(sections).updateText(eq(1L), eq("Introducing Spring"), eq("Intro text."), anyString());
+        // Тот же узел (номер 2) на своём месте — флажок, вопросы и ссылки из плана остаются; название — из текста.
+        verify(sections).updateNode(eq(2L), eq("What is spring?"), eq(3), eq(true), eq("New."), anyString(), isNull());
+        verify(assets).detach(List.of(2L));
+        // Его заголовки внутри текста — по новому тексту; отдельный узел, которого в тексте нет, остаётся.
+        verify(sections).insert(eq(new SectionPosition(SOURCE, 2L, 0)), any(), any(), any(), eq(false));
+        verify(sections).markInline(30L);
+        verify(sections).delete(3L);
+        verify(sections, never()).delete(4L);
+        verify(sections, never()).delete(2L);
+        verify(assets).deleteDrafts(SOURCE);
     }
 
     @Test
@@ -266,17 +389,18 @@ class SectionServiceTest {
         verify(assets).attach(SOURCE, 40L, List.of(7L));
         verify(assets).deleteDrafts(SOURCE);
 
-        Section chapter = text(5, null, 0, "Chapter");
-        when(sections.findById(5)).thenReturn(Optional.of(chapter));
-        when(sections.findBySource(SOURCE)).thenReturn(List.of(chapter));
-        assertThatThrownBy(() -> service.addSubtopic(SOURCE, 5L, "Inside chapter", null, null, false))
+        // В заголовок внутри текста (не отдельный узел) подтема не добавляется; в отдельный узел — да.
+        Section insideText = inline(text(5, null, 0, "Heading inside text"));
+        when(sections.findById(5)).thenReturn(Optional.of(insideText));
+        when(sections.findBySource(SOURCE)).thenReturn(List.of(insideText));
+        assertThatThrownBy(() -> service.addSubtopic(SOURCE, 5L, "Inside heading", null, null, false))
                 .isInstanceOf(ImportException.class);
     }
 
     @Test
-    void textIsAddedOnlyIntoChapter() {
+    void textIsAddedOnlyIntoNodeWithItsOwnPage() {
         Section chapter = text(1, null, 0, "Chapter");
-        Section section = text(2, 1L, 0, "Section");
+        Section section = inline(text(2, 1L, 0, "Section"));
         when(sections.findById(2)).thenReturn(Optional.of(section));
         when(sections.findBySource(SOURCE)).thenReturn(List.of(chapter, section));
 
@@ -303,17 +427,23 @@ class SectionServiceTest {
     }
 
     @Test
-    void editorShowsSectionWithSubsectionsAndSiteHtmlAsMarkdown() {
+    void editorShowsNodeWithHeadingsInsideTextAndSiteHtmlAsMarkdown() {
         Section module = new Section(90, new SectionPosition(SOURCE, null, 0),
                 new SectionHeading(SectionKind.MODULE, "Cloud Shell", MODULE), new SectionNotes(null, List.of()), false);
         Section unit = new Section(91, new SectionPosition(SOURCE, 90L, 0),
-                new SectionHeading(SectionKind.UNIT, "Introduction", UNIT), new SectionNotes(null, List.of()), false);
+                new SectionHeading(SectionKind.UNIT, "Introduction", UNIT), new SectionNotes(null, List.of()), false, false);
+        Section summary = new Section(92, new SectionPosition(SOURCE, 90L, 1),
+                new SectionHeading(SectionKind.UNIT, "Summary", UNIT + "summary"), new SectionNotes(null, List.of()), false);
         when(sections.findById(90)).thenReturn(Optional.of(module));
-        when(sections.findBySource(SOURCE)).thenReturn(List.of(module, unit));
+        when(sections.findBySource(SOURCE)).thenReturn(List.of(module, unit, summary));
         when(sections.findContent(91)).thenReturn(Optional.of("<p>Use <code>az</code>.</p>"));
+        when(sections.findContent(92)).thenReturn(Optional.of("<p>Done.</p>"));
 
+        // «Изменить» — текст узла с заголовками внутри; отдельный узел «Summary» правится на своей странице.
         assertThat(service.editorMarkdown(90))
                 .isEqualTo("# Cloud Shell\n\n## Introduction\n\n<!-- source: " + UNIT + " -->\n\nUse `az`.\n");
+        // Текст для вопросов — со всем, что под узлом.
+        assertThat(service.blockMarkdown(90)).contains("## Introduction", "## Summary", "Done.");
     }
 
     @Test
@@ -321,7 +451,7 @@ class SectionServiceTest {
         Section module = new Section(90, new SectionPosition(SOURCE, null, 0),
                 new SectionHeading(SectionKind.MODULE, "Cloud Shell", MODULE), new SectionNotes(null, List.of()), false);
         Section unit = new Section(91, new SectionPosition(SOURCE, 90L, 0),
-                new SectionHeading(SectionKind.UNIT, "Introduction", UNIT), new SectionNotes(null, List.of()), false);
+                new SectionHeading(SectionKind.UNIT, "Introduction", UNIT), new SectionNotes(null, List.of()), false, false);
         when(sections.findById(90)).thenReturn(Optional.of(module));
         when(sections.findBySource(SOURCE)).thenReturn(List.of(module, unit));
         when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(95L, 96L);
@@ -334,6 +464,8 @@ class SectionServiceTest {
         verify(sections).insert(eq(new SectionPosition(SOURCE, 90L, 0)), any(), any(), any(), eq(false));
         verify(sections).insert(eq(new SectionPosition(SOURCE, 90L, 1)), any(), any(), any(), eq(false));
         verify(assets).attach(SOURCE, 95L, List.of(4L));
+        verify(sections).markInline(95L);
+        verify(sections).markInline(96L);
         verify(assets).deleteDrafts(SOURCE);
     }
 

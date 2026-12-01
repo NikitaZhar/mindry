@@ -28,10 +28,9 @@ import com.mindry.library.SectionHeading;
 import com.mindry.library.SectionKind;
 import com.mindry.library.SectionNotes;
 import com.mindry.library.SectionPosition;
-import com.mindry.library.SectionRole;
 import com.mindry.library.SectionService;
 
-/** Загрузка файла вопросов главы. */
+/** Загрузка файла вопросов блока и правила флажка «Вопросы». */
 class QuizServiceTest {
 
     private static final long CHAPTER = 1;
@@ -47,7 +46,6 @@ class QuizServiceTest {
         questions = mock(QuizRepository.class);
         sections = mock(SectionService.class);
         when(sections.section(CHAPTER)).thenReturn(section(CHAPTER, "Understand Microsoft Entra ID"));
-        when(sections.role(CHAPTER)).thenReturn(SectionRole.CHAPTER);
         when(sections.subtree(CHAPTER)).thenReturn(List.of(new OutlineNode(TENANTS, List.of()), new OutlineNode(CHECK, List.of())));
         when(sections.hasText(TENANTS.id())).thenReturn(true);
         when(sections.hasText(CHECK.id())).thenReturn(false);
@@ -57,8 +55,10 @@ class QuizServiceTest {
     }
 
     private static Section section(long id, String title) {
+        // У главы — флажок «Вопросы».
         return new Section(id, new SectionPosition(10, id == CHAPTER ? null : CHAPTER, 0),
-                new SectionHeading(SectionKind.TEXT, title, "text:" + id), new SectionNotes(null, List.of()), false);
+                new SectionHeading(SectionKind.TEXT, title, "text:" + id), new SectionNotes(null, List.of()), false,
+                true, id == CHAPTER);
     }
 
     private static byte[] file(String chapter, String section) {
@@ -84,7 +84,7 @@ class QuizServiceTest {
         assertThatThrownBy(() -> service.load(CHAPTER, file("Another chapter", "Microsoft Entra Tenants")))
                 .isInstanceOf(QuizException.class).hasMessageContaining("Another chapter");
         assertThatThrownBy(() -> service.load(CHAPTER, file("Understand Microsoft Entra ID", "Schema")))
-                .isInstanceOf(QuizException.class).hasMessageContaining("«Schema» в главе нет");
+                .isInstanceOf(QuizException.class).hasMessageContaining("«Schema» в блоке нет");
         verify(questions, never()).save(anyLong(), anyInt(), any());
     }
 
@@ -102,5 +102,77 @@ class QuizServiceTest {
     void notJsonIsRefused() {
         assertThatThrownBy(() -> service.load(CHAPTER, "not json".getBytes(StandardCharsets.UTF_8)))
                 .isInstanceOf(QuizException.class).hasMessageContaining("JSON");
+    }
+
+    @Test
+    void nodeWithoutFlagHasNoQuestions() {
+        when(sections.section(TENANTS.id())).thenReturn(TENANTS);
+
+        assertThatThrownBy(() -> service.blockText(TENANTS.id()))
+                .isInstanceOf(QuizException.class).hasMessageContaining("нет флажка «Вопросы»");
+    }
+
+    @Test
+    void flagInsideBlockOrWithoutTextIsRefused() {
+        Section chapter = section(CHAPTER, "Understand Microsoft Entra ID");
+        when(sections.section(TENANTS.id())).thenReturn(TENANTS);
+        when(sections.blockOf(TENANTS.id())).thenReturn(java.util.Optional.of(chapter));
+        assertThatThrownBy(() -> service.addBlock(TENANTS.id()))
+                .isInstanceOf(QuizException.class).hasMessageContaining("уже в блоке вопросов «Understand Microsoft Entra ID»");
+
+        when(sections.section(CHECK.id())).thenReturn(CHECK);
+        when(sections.blockOf(CHECK.id())).thenReturn(java.util.Optional.empty());
+        when(sections.hasTextIn(CHECK.id())).thenReturn(false);
+        assertThatThrownBy(() -> service.addBlock(CHECK.id()))
+                .isInstanceOf(QuizException.class).hasMessageContaining("нет текста для вопросов");
+        verify(sections, never()).setQuiz(anyLong(), org.mockito.ArgumentMatchers.anyBoolean());
+    }
+
+    @Test
+    void flagAboveBlocksGathersTheirQuestions() {
+        Section part = new Section(5, new SectionPosition(10, null, 0),
+                new SectionHeading(SectionKind.PART, "Identities", "part:5"), new SectionNotes(null, List.of()), false);
+        Section chapter = section(CHAPTER, "Understand Microsoft Entra ID");
+        when(sections.section(5)).thenReturn(part);
+        when(sections.blockOf(5)).thenReturn(java.util.Optional.empty());
+        when(sections.hasTextIn(5)).thenReturn(true);
+        when(sections.blocksBelow(5)).thenReturn(List.of(chapter));
+
+        service.addBlock(5);
+
+        verify(questions).moveBlock(CHAPTER, 5);
+        verify(sections).setQuiz(CHAPTER, false);
+        verify(sections).setQuiz(5, true);
+    }
+
+    @Test
+    void splitMovesQuestionsToSectionsOfTheirHeadingsAndDeletesQuestionsAboutOwnText() {
+        Section users = section(6, "Users");
+        when(sections.splitTargets(CHAPTER)).thenReturn(List.of(TENANTS));
+        when(sections.subtree(TENANTS.id())).thenReturn(List.of(new OutlineNode(users, List.of())));
+        when(questions.findByBlock(CHAPTER)).thenReturn(List.of(question(20, "Microsoft Entra Tenants"),
+                question(21, "users"), question(22, "Understand Microsoft Entra ID")));
+
+        int removed = service.splitBlock(CHAPTER);
+
+        assertThat(removed).isEqualTo(1);
+        verify(questions).moveQuestion(20, TENANTS.id(), 0);
+        verify(questions).moveQuestion(21, TENANTS.id(), 1);
+        verify(questions).delete(22);
+        verify(sections).setQuiz(TENANTS.id(), true);
+        verify(sections).setQuiz(CHAPTER, false);
+    }
+
+    @Test
+    void removingFlagDeletesQuestions() {
+        service.removeBlock(CHAPTER);
+
+        verify(questions).deleteBlock(CHAPTER);
+        verify(sections).setQuiz(CHAPTER, false);
+    }
+
+    private static QuizQuestion question(long id, String sectionTitle) {
+        return new QuizQuestion(id, CHAPTER, sectionTitle, "Question " + id + "?", List.of("A", "B"), List.of(0),
+                "Because.", null, 0, null);
     }
 }
