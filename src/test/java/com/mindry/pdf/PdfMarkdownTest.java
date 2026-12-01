@@ -352,6 +352,21 @@ class PdfMarkdownTest {
         assertThat(markdown).contains("the value of the counter is 61").doesNotContain("Skill 1.1");
     }
 
+    @Test
+    void smallCaptionLabelStaysWholeAtStartOfItsCaption() {
+        // Pluta: метка «FIGURE 1-2» (7 пт) мельче текста подписи (8 пт) и основного (9 пт); первые буквы метки дальше
+        // трёх основных размеров от начала текста подписи.
+        List<Glyph> glyphs = new ArrayList<>();
+        glyphs.addAll(word("Body text of the section with more words to be the main font.", SERIF, 15, SERIF_WIDTH, LEFT, 100));
+        glyphs.addAll(word("FIGURE 1-2", SERIF + "-Bold", 10, 5, LEFT, 200));
+        glyphs.addAll(word("New Group blade in the Azure portal", SERIF, 13, 6, LEFT + 63, 200));
+        glyphs.addAll(word("Body text goes on after the figure with the second paragraph.", SERIF, 15, SERIF_WIDTH, LEFT, 200 + 2 * LEADING));
+
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
+
+        assertThat(markdown).contains("**FIGURE 1-2** New Group blade in the Azure portal\n");
+    }
+
     /** Слово или строка: буквы одна за другой, пробел — пустое место шириной в букву. */
     private static List<Glyph> word(String text, String font, float size, float width, float x, float bottom) {
         List<Glyph> glyphs = new ArrayList<>();

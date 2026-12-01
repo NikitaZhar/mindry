@@ -53,6 +53,9 @@
 | 10 | **Neil Madden. *API Security in Action*** (Manning) | 2020 | Продвинутый | Защита API изнутри: TLS, токены, JWT, OAuth2, capability-based security, rate limiting | Для этапа 10 (взгляд защитника) |
 | 11 | **James Gough, Daniel Bryant, Matthew Auburn. *Mastering API Architecture*** (O'Reilly) | 2022 | Продвинутый | API gateway, service mesh, тестирование контрактов, эволюция архитектуры, cloud | Для этапа 12 |
 | 12 | **Roy Fielding. *Architectural Styles and the Design of Network-based Software Architectures*, гл. 5** — [онлайн](https://ics.uci.edu/~fielding/pubs/dissertation/rest_arch_style.htm) | 2000 | Теория | Первоисточник REST: ограничения архитектурного стиля | Прочитать гл. 5 (~20 стр.) в этапе 1 |
+| 13 | **Sourabh Sharma. *Modern API Development with Spring 6 and Spring Boot 3*, 2nd ed.** — [оглавление](https://www.oreilly.com/library/view/modern-api-development/9781804613276/B19349_TOC_ePub.xhtml) | 2023 | Средний | OpenAPI и реализация REST API, бизнес-логика, Spring Security и JWT, тестирование | Основная практическая книга для Java-трека. Главы 3–4, 6 и 8 читать по этапам |
+| 14 | **Iuliana Cosmina, Rob Harrop, Chris Schaefer, Clarence Ho. *Pro Spring 6*** — [Apress](https://link.springer.com/book/10.1007/978-1-4842-8640-1) | 2023 | Средний → продвинутый | Spring MVC и REST, валидация, преобразование типов, транзакции и Spring Data | Выборочно в этапе 6 для понимания механизмов Spring |
+| 15 | **Laurentiu Spilca. *Spring Security in Action*, 2nd ed.** — [Manning](https://www.manning.com/books/spring-security-in-action-second-edition) | 2024 | Средний → продвинутый | Архитектура Spring Security, авторизация запросов и методов, OAuth 2, тестирование безопасности | Выборочно в этапах 7 и 9, по мере настройки защиты API |
 
 **Содержание основной книги (Lauret, 2nd ed.).** Структура книги совпадает со структурой этого плана, поэтому она выбрана основной:
 - **Part 1:** 1 What is API design? · 2 Identifying API capabilities · 3 Observing operations from the REST angle · 4 Representing operations with HTTP · 5 Modeling data · 6 Describing HTTP operations with OpenAPI · 7 Describing data with JSON Schema in OpenAPI
@@ -117,7 +120,7 @@
 | Governance, linting гайдлайнов | ● | | ◐ | ● | | | |
 | GraphQL / gRPC / async | ◐ | | ● | ● | | | |
 
-**Пробелы, закрытые в плане отдельными ресурсами:** практическая реализация (FastAPI / ASP.NET Core), контрактное и fuzz-тестирование (Schemathesis, Pact), нагрузочное тестирование (k6), наблюдаемость (OpenTelemetry), API gateway (Azure API Management), webhooks (Standard Webhooks), новые IETF-драфты (Idempotency-Key, RateLimit headers).
+**Пробелы, закрытые в плане отдельными ресурсами:** практическая реализация (FastAPI / ASP.NET Core / Spring Boot), контрактное и fuzz-тестирование (Schemathesis, Pact), нагрузочное тестирование (k6), наблюдаемость (OpenTelemetry), API gateway (Azure API Management), webhooks (Standard Webhooks), новые IETF-драфты (Idempotency-Key, RateLimit headers).
 
 ## A.5 Выводы: что брать и в каком порядке
 
@@ -126,6 +129,7 @@
 3. **Безопасность:** OWASP API Top 10 2023 + crAPI + Hacking APIs или API Security in Action.
 4. **Архитектура и выбор стиля:** Learning API Styles + Higginbotham + Mastering API Architecture.
 5. Классику (Fielding гл. 5, Richardson Maturity Model) читать в начале, но коротко: это фундамент терминологии, а не руководство к действию.
+6. **Для Java-трека:** после проектирования и проверки контракта «Библиотеки» пройти главы Sharma по реализации, защите и тестированию на этапах 6, 7 и 9 соответственно. Cosmina и Spilca использовать выборочно при работе над соответствующими задачами.
 
 ---
 
@@ -152,7 +156,7 @@
 
 ### 0.3 Командная строка и один язык программирования
 - Терминал (bash или PowerShell)
-- Один язык на выбор: **Python** ([официальный tutorial](https://docs.python.org/3/tutorial/)) или **C#** ([Learn: C# for beginners](https://learn.microsoft.com/en-us/dotnet/csharp/tour-of-csharp/)). Для этапа 6 достаточно базового уровня: функции, классы, работа со словарями и коллекциями.
+- Один язык на выбор: **Python** ([официальный tutorial](https://docs.python.org/3/tutorial/)), **C#** ([Learn: C# for beginners](https://learn.microsoft.com/en-us/dotnet/csharp/tour-of-csharp/)) или **Java** для трека Spring Boot. Для этапа 6 достаточно базового уровня: функции, классы, работа со словарями и коллекциями.
 - Git: 📘 [Pro Git, гл. 1–3](https://git-scm.com/book/ru/v2) (есть на русском)
 
 ---
@@ -242,6 +246,18 @@
 🧪 Через GitHub REST API: получите свои репозитории с пагинацией (заголовок `Link`), создайте issue с токеном, обработайте 404 и 403 (rate limit).
 ✅ Напишите скрипт, который выгружает все страницы ответа и корректно ведёт себя при 429.
 
+
+### 3.5 Лабораторная для Java-трека: первый REST-эндпоинт на Spring Boot
+
+*~1–2 часа. Если вы уже уверенно пишете контроллеры и тесты с `MockMvc`, переходите к этапу 4.*
+
+1. Через [Spring Initializr](https://start.spring.io/) создайте и запустите проект Spring Boot с поддержкой Spring MVC и тестирования.
+2. Добавьте `@RestController` с маршрутом `GET /books/{id}`. Храните одну тестовую книгу в памяти. Для существующего ID верните `200 OK` и JSON с полями `id` и `title`, для отсутствующего — `404 Not Found`.
+3. Проверьте ответы через `curl -i http://localhost:8080/books/1` и `curl -i http://localhost:8080/books/999`, если тестовая книга имеет ID `1`. Сравните статусы, заголовки и тело ответа.
+4. Напишите два теста с `@WebMvcTest` и `MockMvc`. Для существующей книги проверьте статус `200` и поля JSON, для отсутствующей — статус `404`. Сверяйте импорты с [документацией по тестированию вашей версии Spring Boot](https://docs.spring.io/spring-boot/reference/testing/spring-boot-applications.html).
+
+✅ Оба теста проходят, и вы можете объяснить, как ID из URL попадает в контроллер и от чего зависит код ответа. Далее спроектируйте контракт «Библиотеки» на этапах 4–5 и реализуйте его на этапе 6.
+
 ---
 
 ## Этап 4. Основы дизайна REST API
@@ -322,7 +338,14 @@
 ### 6.3 Трек JavaScript (альтернатива): Node.js + Express или Fastify
 - 📘 [Express: Getting started](https://expressjs.com/en/starter/installing.html) · [Fastify](https://fastify.dev/docs/latest/Guides/Getting-Started/)
 
-### 6.4 Общие темы реализации
+### 6.4 Трек Java: Spring Boot и Spring MVC
+
+- 📗 **Sharma, гл. 3–4.** Возьмите OpenAPI-контракт «Библиотеки» из этапа 5 и реализуйте по нему маршруты и бизнес-логику. Используйте `@RestController`, DTO запросов и ответов, Bean Validation и один способ доступа к данным через Spring Data.
+- 📗 **Cosmina и соавторы, выборочно.** В главе *Spring MVC* разберите маршрутизацию и обработку запросов. Главу *Spring REST Support* читайте параллельно с реализацией эндпоинтов. К главам по валидации, транзакциям и Spring Data обращайтесь по мере работы.
+- 📄 [Ошибки Spring MVC](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-ann-rest-exceptions.html). Используйте `ProblemDetail` и `@RestControllerAdvice` для формата ошибок, заданного в контракте.
+- Примеры Sharma рассчитаны на Spring 6 и Boot 3. Для Boot 4 сверяйте настройки и зависимости с документацией выбранной версии. Проверьте, какую версию OpenAPI поддерживают генератор документации и инструменты проверки контракта.
+
+### 6.5 Общие темы реализации
 - Валидация входных данных по схеме, маппинг ошибок в RFC 9457
 - ETag и условные запросы, `201 Created` + `Location`
 - Пагинация на стороне сервера
@@ -357,6 +380,13 @@
 ### 7.4 На практике в Microsoft-стеке
 - 📄 [Microsoft identity platform](https://learn.microsoft.com/en-us/entra/identity-platform/)
 - 📄 [Protected web API: overview](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-protected-web-api-overview)
+
+### 7.5 На практике в Java-треке
+
+- 📗 **Sharma, гл. 6.** После разделов 7.2–7.3 настройте «Библиотеку» как OAuth 2.0 Resource Server. Используйте access token от выбранного сервера авторизации. Настройте проверку JWT и доступ по scope, роли и владельцу записи.
+- 📗 **Spilca, выборочно.** Используйте разделы про архитектуру Spring Security, авторизацию запросов и методов и OAuth 2.0 Resource Server, когда настраиваете `SecurityFilterChain` и правила доступа.
+
+### 7.6 Общая практика
 
 🧪 Защитите API «Библиотека»: client credentials для сервисного клиента и authorization code + PKCE для пользователя (Entra ID или локальный [Keycloak](https://www.keycloak.org/getting-started/getting-started-docker)). Сделайте авторизацию по scope и роли и проверку владельца ресурса.
 ✅ Запрос без токена → 401 с `WWW-Authenticate`; с токеном без нужного scope → 403; чужая книга недоступна (это защита от BOLA).
@@ -412,6 +442,7 @@
 ### 9.1 Функциональные тесты
 - 📘 [Postman: Writing tests](https://learning.postman.com/docs/tests-and-scripts/write-scripts/test-scripts/) · [Newman (CLI/CI)](https://learning.postman.com/docs/collections/using-newman-cli/command-line-integration-with-newman/)
 - Тесты в коде: pytest + HTTPX / [FastAPI TestClient](https://fastapi.tiangolo.com/tutorial/testing/) или [ASP.NET integration tests](https://learn.microsoft.com/en-us/aspnet/core/test/integration-tests)
+- Для Java-трека: 📗 **Sharma, гл. 8**, и разделы **Spilca** о тестировании Spring Security. Покройте статусы, заголовки и ошибки MVC через `@WebMvcTest` + `MockMvc`, проверьте правила доступа из этапа 7. Для проверки взаимодействия с БД добавьте интеграционные тесты через `@SpringBootTest` с PostgreSQL в Testcontainers. [Тестирование Spring Boot](https://docs.spring.io/spring-boot/reference/testing/spring-boot-applications.html) · [Testcontainers](https://docs.spring.io/spring-boot/reference/testing/testcontainers.html)
 - 📗 H гл. 12 «API Testing Strategies»
 
 ### 9.2 Контракт и линтинг
@@ -533,7 +564,7 @@
 1. **Align/Define:** job stories, список capabilities, API profile (📗 H)
 2. **Design:** OpenAPI 3.2 design-first, стайлгайд на базе Zalando, Spectral-линтинг (📗 L)
 3. **Mock:** Prism; получить обратную связь от «потребителя» (коллега или сами через Postman)
-4. **Implement:** FastAPI или ASP.NET Core; RFC 9457, ETag, пагинация, Idempotency-Key, LRO
+4. **Implement:** FastAPI, ASP.NET Core или Spring Boot; RFC 9457, ETag, пагинация, Idempotency-Key, LRO
 5. **Secure:** OAuth 2.x (client credentials + auth code с PKCE), проверка по OWASP Top 10
 6. **Test:** unit + contract (Schemathesis) + Newman + k6 в CI
 7. **Operate:** gateway (APIM или Kong), OpenTelemetry, rate limits
@@ -556,10 +587,10 @@
 | 5 | 3. Потребление | Postman Student Expert, скрипты |
 | 6–7 | 4. Основы дизайна | Дизайн «Библиотеки» на бумаге |
 | 8 | 5. OpenAPI | Контракт + mock |
-| 9–10 | 6. Реализация | Работающий API |
-| 11 | 7. AuthN/AuthZ | OAuth + JWT |
+| 9–10 | 6. Реализация | Работающий API. В Java-треке — Sharma, гл. 3–4, и Cosmina выборочно |
+| 11 | 7. AuthN/AuthZ | OAuth + JWT. В Java-треке — Sharma, гл. 6, и Spilca по настройке защиты |
 | 12–13 | 8. Паттерны | Идемпотентность, LRO, пагинация |
-| 14 | 9. Тестирование | CI-пайплайн |
+| 14 | 9. Тестирование | CI-пайплайн. В Java-треке — Sharma, гл. 8, и тесты защиты по Spilca |
 | 15–16 | 10. Безопасность | crAPI + аудит своего API |
 | 17 | 11. Эволюция | v2, oasdiff, SDK |
 | 18 | 12. Эксплуатация | Gateway + наблюдаемость |
@@ -639,6 +670,9 @@
 - Dynowski & Dulak, Learning API Styles: https://www.oreilly.com/library/view/-/9781098153984/
 - Higginbotham, Principles of Web API Design: https://www.oreilly.com/library/view/-/9780137355754/
 - Jarzyna & Amzani, RESTful API Design Patterns and Best Practices: https://www.oreilly.com/library/view/restful-api-design/9781835885284/
+- Sharma, Modern API Development with Spring 6 and Spring Boot 3, 2nd ed.: https://www.oreilly.com/library/view/modern-api-development/9781804613276/B19349_TOC_ePub.xhtml
+- Cosmina и соавторы, Pro Spring 6: https://link.springer.com/book/10.1007/978-1-4842-8640-1
+- Spilca, Spring Security in Action, 2nd ed.: https://www.manning.com/books/spring-security-in-action-second-edition
 
 ### Инструменты
 - Postman · Bruno · Insomnia · HTTPie · jq

@@ -30,7 +30,7 @@
 
 | Изменение | Что это значит для вас |
 |---|---|
-| **AZ-204 выведен из обращения 31.07.2026** и заменён на **AI-200: Azure AI Cloud Developer Associate** ([список выводимых экзаменов](https://learn.microsoft.com/en-us/credentials/retired-certification-exams)) | Готовиться к AZ-204 больше нельзя. Новый сертификат разработчика Azure — AI-200 |
+| **AZ-204 выведен из обращения 31.07.2026** и заменён на **AI-200: Azure AI Cloud Developer Associate** ([список выводимых экзаменов](https://learn.microsoft.com/en-us/credentials/retired-certification-exams)) | AZ-204 закрыт. Фокус AI-200 — разработка облачных AI-решений |
 | **AI-200 ориентирован на Python**: из языков в профиле кандидата назван только Python ([study guide](https://learn.microsoft.com/en-us/credentials/certifications/resources/study-guides/ai-200)) | Сертификата Microsoft «именно для Java» нет. Концепции AI-200 (контейнеры, Cosmos DB, PostgreSQL + pgvector, Redis, Service Bus, Event Grid, Functions, Key Vault, OpenTelemetry, KQL) отлично ложатся на Java-стек, но на экзамене придётся читать Python-код |
 | **Azure Spring Apps выводится из эксплуатации 31.03.2028** ([объявление](https://learn.microsoft.com/en-us/azure/spring-apps/basic-standard/retirement-announcement)) | Не учите Azure Spring Apps как целевую платформу. Её место заняли Azure Container Apps с Java-функциями (managed Eureka, Config Server, JVM-метрики) |
 | **Java 25 — текущий LTS**; у Oracle появился экзамен **1Z0-831 (Java SE 25 Developer Professional)** рядом с действующим 1Z0-830 (Java SE 21) | Учите Java 25. Перед записью сверьте код экзамена в каталоге Oracle MyLearn |
@@ -42,14 +42,20 @@
 |---|---|---|---|---|
 | **Бейджи (trophies) Microsoft Learn** за learning paths «Java on Azure» | Бейдж | Бесплатно | Прохождение учебных путей | ✅ Собрать все по ходу плана (этапы 9–14) |
 | **Oracle Certified Professional: Java SE 25 Developer (1Z0-831)** или **SE 21 (1Z0-830)** — [обзор Java-сертификаций](https://dev.java/learn/java-cert-overview/) · [Oracle MyLearn](https://mylearn.oracle.com/) | Сертификат (бессрочный) | ~$245 | Глубокое знание языка и Core API | ✅ **Главная Java-сертификация.** 50 вопросов, 120 мин, проходной балл 68%. Сдавать после этапа 5 |
-| **Spring Certified Professional** (Broadcom) — [Spring Academy](https://spring.academy/) · [learning path](https://spring.io/training) | Сертификат | Курсы бесплатно, ваучер платный | Spring Framework + Spring Boot | ✅ Сдавать после этапа 8. Это самый ценный сертификат для Java-бэкендера |
+| **Spring Certified Professional** (Broadcom) — [Spring Academy](https://spring.academy/) · [learning path](https://spring.io/training) | Сертификат | Курсы бесплатно, ваучер платный | Spring Framework + Spring Boot | Опционально после этапа 8. Подготовку можно вести параллельно с Azure-практикой |
 | **Microsoft Applied Skills: Deploy cloud-native apps using Azure Container Apps** — [страница](https://learn.microsoft.com/en-us/credentials/applied-skills/deploy-cloud-native-apps-using-azure-container-apps) | Applied Skill (лабораторный ассессмент) | Бесплатно | Практика: Container Apps, CI, масштабирование, ревизии | ✅ После этапа 11 |
-| **Microsoft Certified: Azure AI Cloud Developer Associate (AI-200)** — [сертификация](https://learn.microsoft.com/en-us/credentials/certifications/azure-ai-cloud-developer-associate/) · [study guide](https://aka.ms/aI200-StudyGuide) | Сертификат (продление ежегодно) | ~$165 | Разработка облачных решений в Azure | ⚠️ Опционально, после этапа 19. Темы покрываются планом, но код на экзамене на Python |
+| **Microsoft Certified: Azure AI Cloud Developer Associate (AI-200)** — [сертификация](https://learn.microsoft.com/en-us/credentials/certifications/azure-ai-cloud-developer-associate/) · [study guide](https://aka.ms/aI200-StudyGuide) | Сертификат (продление ежегодно) | ~$165 | Разработка облачных решений в Azure | Опционально после AI-блока. Сверьте темы со study guide и добавьте практику программирования на Python |
 | **AZ-900 Azure Fundamentals** | Сертификат | ~$99 | Основы Azure | Не нужен, если идёте по плану AZ-104 |
 | **AZ-104** (ваш предыдущий план) | Сертификат | — | Администрирование | Сильно помогает в блоке III |
 | **GitHub Actions (GH-200)** | Сертификат | ~$99 | CI/CD | Опционально, после этапа 16 |
 
 ## A.3 Курсы и учебные пути
+
+**Ресурсы для сквозной практики**
+
+- [Java and AI on Azure Container Apps — Azure Samples](https://azure-samples.github.io/java-on-aca/). Лабы 1–2: архитектура Petclinic, развёртывание в ACA, MySQL, ACR и managed identity. Лаба 3: Azure OpenAI. Лабы 4–5: мониторинг и доступ к БД через managed identity. Используйте лабы 1–2 как образец для этапа 11, а 4–5 — по мере работы над мониторингом и доступом к данным. Для «Библиотеки» используйте PostgreSQL из этапа 12.
+- [Java Runtimes and Azure Container Apps Workshop](https://azure.github.io/aca-java-runtimes-workshop/). Контейнеризация и сравнение Spring Boot, Quarkus и Micronaut с PostgreSQL. Выборочно на этапе 17.2 для методики замеров.
+- [Well-Architected: рекомендации для Azure Container Apps](https://learn.microsoft.com/en-us/azure/well-architected/service-guides/azure-container-apps). Ревизии, сеть, идентичность, масштабирование, мониторинг и стоимость. Используйте при выполнении этапов 14–17 и проверке итогового проекта.
 
 ### Официальные бесплатные (Microsoft)
 
@@ -89,8 +95,9 @@
 | **Laurentiu Spilca. *Spring Start Here*** (Manning) | 2021 | Мягкий вход в Spring (этап 6) |
 | ***Learning Spring Boot 4*, 4th ed.** (Packt) | 2026, Boot 4 | **Основная книга по Spring Boot** (этапы 6–8): конфигурация, native, virtual threads, messaging, observability, Spring AI |
 | **Laurentiu Spilca. *Spring Security in Action*, 2nd ed.** | 2024, Security 6 | Этап 7 |
-| **Thomas Vitale. *Cloud Native Spring in Action*** (Manning) | 2022, Boot 2.x / K8s | Cloud-native-мышление: 12-factor, контейнеры, K8s, observability (этапы 10, 17). Версии устарели, идеи нет |
-| **Ben Evans, James Gough. *Optimizing Cloud Native Java*, 2nd ed.** | 2024 | Производительность JVM в облаке (этап 16) |
+| **Thomas Vitale. *Cloud Native Spring in Action*** (Manning) | 2022, Boot 2.x / K8s | Выборочно: гл. 2 и 6 — cloud-native и контейнеры, гл. 13 — наблюдаемость, гл. 15 — этапы доставки. Практика с Kubernetes и Argo CD — для ветки AKS |
+| **Ben Evans, James Gough. *Optimizing Cloud Native Java*, 2nd ed.** | 2024 | Методология измерений, профилирование и производительность JVM в облаке (этап 17.2) |
+| **Michael Nygard. [*Release It!*, 2nd ed.](https://www.fora.pragprog.com/titles/mnee2/)** | 2018 | Опционально на этапе 17.3: каскадные отказы, таймауты, circuit breaker, bulkheads и перегрузка |
 | **Mark Heckler. *Spring Boot: Up and Running*** | 2021 | Альтернатива для практиков |
 
 ## A.5 Матрица покрытия и выводы
@@ -114,7 +121,7 @@
 **Выводы**
 1. Ни один ресурс не покрывает всё. Связка такая: **язык** — dev.java + Core Java; **Spring** — Spring Academy + Learning Spring Boot 4; **Azure** — три learning path Microsoft Learn + документация Azure for Java developers.
 2. Модули Microsoft Learn местами устарели: часть упражнений ещё использует Azure Spring Apps. Проходите их, но новые деплои делайте в **Container Apps**.
-3. Порядок сертификаций: **OCP → Spring Professional → Applied Skills (ACA) → AI-200 (по желанию)**.
+3. Сертификационные вехи привязаны к темам: OCP после Java, Spring Professional после Spring, Applied Skills после лабораторных ACA, AI-200 по желанию после AI-блока. Подготовку к экзаменам можно вести параллельно с Azure-практикой.
 
 ---
 
@@ -123,6 +130,8 @@
 **Обозначения:** 📘 курс / Learn · 📄 документация · 📗 книга · 🛠 инструмент · 🧪 практика · 🏅 бейдж или сертификат · ✅ проверь себя
 
 ---
+
+**Основной маршрут для Spring Boot на Azure:** после этапов 6–7 переходите к развёртыванию «Библиотеки». Подготовку к Oracle OCP и Spring Certified Professional можно вести параллельно с этапами 9–11. AI-200 — отдельная опция после AI-блока для тех, кому нужен экзамен по облачным AI-решениям. Для него предусмотрите отдельную практику на Python.
 
 ## Блок I. Основы Java
 
@@ -310,6 +319,7 @@
 - 📄 [Azure SDK for Java](https://learn.microsoft.com/en-us/azure/developer/java/sdk/): Maven BOM, клиенты, async, retry, логирование
 - 📄 [Identity and authentication — DefaultAzureCredential](https://learn.microsoft.com/en-us/azure/developer/java/sdk/identity): локально через Azure CLI, в облаке через Managed Identity
 - 📄 [Spring Cloud Azure](https://learn.microsoft.com/en-us/azure/developer/java/spring-framework/): starters, auto-configuration, `spring-cloud-azure-dependencies`
+- До подключения первого стартера проверьте совместимость выбранных версий JDK, Spring Boot и Spring Cloud Azure BOM. Зафиксируйте версии в сборке и README. [Spring Cloud Azure Developer Guide](https://learn.microsoft.com/en-us/azure/developer/java/spring-framework/developer-guide-overview)
 
 ✅ Из локального Java-приложения запишите файл в Blob Storage через `DefaultAzureCredential` без ключей, только с ролью RBAC (связь с AZ-104: этапы 3–4).
 
@@ -319,7 +329,7 @@
 - 📄 [Containerize Java apps — overview](https://learn.microsoft.com/en-us/azure/developer/java/containers/overview): JVM в контейнере, память, CPU, `-XX:MaxRAMPercentage`
 - 🛠 Сборка образов: Dockerfile (multi-stage) · [Jib](https://github.com/GoogleContainerTools/jib) · [Spring Boot Buildpacks](https://docs.spring.io/spring-boot/reference/packaging/container-images/cloud-native-buildpacks.html)
 - 🛠 [Azure Container Registry](https://learn.microsoft.com/en-us/azure/container-registry/) и ACR Tasks (входят в AI-200)
-- 📗 Cloud Native Spring in Action, гл. 1–6 (12-factor, контейнеры)
+- 📗 Cloud Native Spring in Action, гл. 2 и 6 (принципы cloud-native и контейнеризация Spring Boot)
 - 🧪 Образ «Библиотеки» ≤ 250 МБ, запуск без root, health-probes через Actuator
 
 ---
@@ -339,6 +349,8 @@
 - 📄 Revisions, ingress, KEDA-scaling, secrets, Dapr (обзорно)
 - 📄 Если встретите Azure Spring Apps: [миграция в Container Apps](https://learn.microsoft.com/en-us/azure/spring-apps/migration/migrate-to-azure-container-apps-overview)
 - 🏅 После этапа: **Applied Skills — Deploy cloud-native apps using Azure Container Apps**
+
+🧪 **Первый деплой «Библиотеки».** Возьмите API из этапа 7 или готовый проект из плана по REST API. Опубликуйте собранный на этапе 10 образ в ACR, разверните его в ACA и проверьте health endpoint и один REST-запрос. Зафиксируйте параметры окружения и шаги повторного деплоя в README. Подключение к Azure PostgreSQL завершите на этапе 12.
 
 #### 11.3 Azure Kubernetes Service
 - 📘 [Containerize and deploy a Java app to Azure (AKS)](https://learn.microsoft.com/en-us/training/modules/containerize-deploy-java-app-aks/)
@@ -360,6 +372,8 @@
 - 📄 [Service Connector](https://learn.microsoft.com/en-us/azure/service-connector/overview)
 - pgvector обзорно (детально в этапе 18)
 
+🧪 **Подключение «Библиотеки» к PostgreSQL.** Настройте доступ приложения через managed identity и проверьте, что REST API читает и сохраняет запись в Azure PostgreSQL. Дополните README настройками идентичности и подключением к БД. На этапе 14 повторите проверку с приватным доступом.
+
 #### 12.2 Azure Cosmos DB for NoSQL
 - 📄 [Quickstart: Java SDK](https://learn.microsoft.com/en-us/azure/cosmos-db/nosql/quickstart-java) · [Spring Data Azure Cosmos DB](https://learn.microsoft.com/en-us/azure/cosmos-db/nosql/how-to-java-spring-data)
 - Partition key, RU, consistency levels, indexing policy, change feed processor (всё есть в AI-200)
@@ -380,6 +394,8 @@
 - 📗 Learning Spring Boot 4, гл. 12 (messaging)
 - 🧪 «Библиотека»: событие «книга выдана» → Service Bus topic → Java-функция → письмо или лог; сценарий с dead-letter
 
+✅ **Проверьте повторную доставку.** Обработайте один и тот же идентификатор события дважды и убедитесь, что уведомление создаётся один раз. В учебной среде отправьте тестовое сообщение в DLQ и опишите, как выяснить причину и повторить обработку после исправления. Глава 12 *Learning Spring Boot 4* даёт общие паттерны на примерах Kafka. Для Service Bus используйте его документацию. Transactional outbox — опциональное усложнение, если нужно обеспечить публикацию события после фиксации выдачи в PostgreSQL. [Обнаружение дубликатов в Service Bus](https://learn.microsoft.com/en-us/azure/service-bus-messaging/duplicate-detection)
+
 ---
 
 ### Этап 14. Безопасность в Azure (1–2 недели)
@@ -388,6 +404,7 @@
 - 📄 [Spring Boot + Microsoft Entra ID](https://learn.microsoft.com/en-us/azure/developer/java/spring-framework/configure-spring-boot-starter-java-app-with-azure-active-directory) · [MSAL4J](https://learn.microsoft.com/en-us/entra/msal/java/)
 - 📄 [Key Vault в Spring Boot](https://learn.microsoft.com/en-us/azure/developer/java/spring-framework/configure-spring-boot-starter-java-app-with-azure-key-vault) · [Azure App Configuration + Spring](https://learn.microsoft.com/en-us/azure/azure-app-configuration/quickstart-java-spring-app) (feature flags)
 - Managed Identity везде, ни одного секрета в коде и переменных окружения
+- 🧪 Подключите «Библиотеку» из ACA к Azure PostgreSQL по приватной сети. Проверьте разрешение имени из среды приложения, соединение с БД, получение токена и права пользователя в PostgreSQL. Запишите, по каким признакам различаются ошибки DNS, сетевого доступа и аутентификации или прав. [Рекомендации Microsoft по сети и идентичности в ACA](https://learn.microsoft.com/en-us/azure/well-architected/service-guides/azure-container-apps)
 - 🏅 Бейдж пути «Expand the capabilities»
 
 ---
@@ -414,12 +431,18 @@
 - JVM-диагностика в ACA и App Service: heap dump, thread dump, JFR в облаке
 - ✅ Найдите медленный SQL-запрос по trace в Application Insights; настройте alert на p95 > 500 мс
 
+- 📗 *Learning Spring Boot 4*, гл. 13, и *Cloud Native Spring in Action*, гл. 13. Сопоставьте логи, метрики и трассы из примеров со своим наблюдаемым запросом в Application Insights.
+
 ### Этап 16. CI/CD и Infrastructure as Code (1–2 недели)
 - 📘 [Rapidly develop and deploy Java apps using GitHub Actions or Azure Pipelines](https://learn.microsoft.com/en-us/training/modules/deploy-java-azure-pipeline-terraform/)
 - 📄 [GitHub Actions: Deploy to Azure](https://learn.microsoft.com/en-us/azure/developer/github/github-actions) · OIDC (federated credentials) вместо секретов
 - IaC: Bicep (связь с AZ-104, этап 7) или [Terraform на Azure](https://learn.microsoft.com/en-us/azure/developer/terraform/); `azd` как связка «код + инфраструктура»
 - Пайплайн: build → test (Testcontainers) → scan (Dependabot, CodeQL) → образ в ACR → deploy в ACA (blue/green через revisions)
 - 🏅 Бейдж «Best practices for Java apps on Azure» (после этапов 14–17)
+
+🧪 **Обновление и откат в учебном окружении.** Разверните новую ревизию с намеренно некорректной readiness-пробой. Определите причину по логам и убедитесь, что стабильная ревизия продолжает обслуживать запросы. Затем выпустите исправленную ревизию, переключите на неё часть трафика и отработайте возврат трафика на предыдущую. Зафиксируйте команды и результаты smoke-тестов. Если релиз меняет схему БД, проверьте, что предыдущая ревизия совместима с изменённой схемой. [Архитектурные рекомендации для ACA](https://learn.microsoft.com/en-us/azure/well-architected/service-guides/azure-container-apps)
+
+📗 *Cloud Native Spring in Action*, выборочно гл. 15 о проверках и продвижении выпуска между средами.
 
 ### Этап 17. Производительность, масштабирование, cloud-native-паттерны (2 недели)
 
@@ -428,7 +451,7 @@
 - KEDA в Container Apps (HTTP, Service Bus scaler); правила autoscale в App Service
 
 #### 17.2 Тюнинг JVM в облаке
-- 📗 Optimizing Cloud Native Java 2e
+- 📗 *Optimizing Cloud Native Java*, 2-е изд.: начните с методологии измерений и профилирования. Возьмите одинаковый сценарий нагрузки и зафиксируйте базовые значения времени запуска, задержек и памяти. Затем меняйте один параметр за раз.
 - 📄 [Java memory management in containers](https://learn.microsoft.com/en-us/azure/developer/java/containers/overview)
 - Холодный старт: [GraalVM Native Image](https://www.graalvm.org/latest/reference-manual/native-image/) + [Spring Boot native](https://docs.spring.io/spring-boot/reference/packaging/native-image/index.html), AOT cache (Java 24/25), CDS
 
@@ -436,7 +459,7 @@
 - 📄 [Spring Cloud](https://spring.io/projects/spring-cloud): Config, Gateway, Discovery (managed-компоненты в ACA)
 - Resilience: `@Retryable` и concurrency throttling (Spring 7), [Resilience4j](https://resilience4j.readme.io/) (circuit breaker, bulkhead)
 - 📄 [Azure Architecture Center: Cloud design patterns](https://learn.microsoft.com/en-us/azure/architecture/patterns/)
-- 📗 Cloud Native Spring in Action, гл. 7–15
+- 📗 Опционально: *Release It!*, 2-е изд., разделы про каскадные сбои, таймауты и изоляцию отказов. В учебной среде сделайте одну зависимость медленной и проверьте, что таймаут ограничивает задержку, а остальные запросы продолжают обслуживаться.
 
 ### Этап 18. AI-приложения на Java в Azure (2 недели)
 - 📘 [Java and AI for Beginners](https://aka.ms/java-ai-beginners)
@@ -450,20 +473,21 @@
 - 📄 [Migrate Java applications to Azure](https://learn.microsoft.com/en-us/azure/developer/java/migration/): Tomcat, JBoss, WebLogic, WebSphere → App Service, ACA, AKS
 - 🛠 [Azure Migrate](https://learn.microsoft.com/en-us/azure/migrate/) (discovery Java-приложений) · [OpenRewrite](https://docs.openrewrite.org/) (автоматический апгрейд Java 8/11 → 25, Boot 3 → 4)
 - GitHub Copilot app modernization for Java: обзорно, через ту же страницу миграции
-- 🏅 Опционально: **AI-200**. По study guide закройте пробелы и потренируйтесь читать примеры на Python
+- 🏅 Опционально: **AI-200**. По study guide закройте пробелы и выполните отдельные практические задания на Python
 
 ### Этап 20. Capstone-проект (2–3 недели)
-**Платформа «Библиотека»** — портфолио-проект на GitHub:
-1. 3 микросервиса на Spring Boot 4 / Java 25 (каталог, выдачи, уведомления) и 1 Azure Function
-2. PostgreSQL (passwordless), Cosmos DB (история событий, change feed), Managed Redis
-3. Service Bus между сервисами, Event Grid для внешних событий
-4. Entra ID (OAuth2), Key Vault, App Configuration (feature flags), Managed Identity везде
-5. Azure Container Apps (managed Config Server и Eureka, KEDA), ACR
-6. Application Insights (OTel), dashboards, alerts
-7. Bicep или Terraform + `azd up`; GitHub Actions с OIDC; blue/green через revisions
-8. AI-фича: семантический поиск и ассистент (Spring AI + Azure OpenAI)
-9. README с архитектурной диаграммой, ADR и расчётом стоимости
-10. **Well-Architected Review:** пройдите [Azure Well-Architected Review](https://learn.microsoft.com/en-us/assessments/azure-architecture-review/) для своего проекта, приложите отчёт и план улучшений по пяти принципам
+**«Библиотека» — портфолио-проект на GitHub.** Развивайте приложение, которое уже развернули на этапе 11.
+
+**Базовая версия**
+
+1. Один REST API на Spring Boot и Java 25 в Azure Container Apps, образ в ACR, Azure PostgreSQL с доступом через managed identity. Для клиентских запросов настройте OAuth 2.0 через Entra ID.
+2. Воспроизводимая инфраструктура на Bicep или Terraform, документированный запуск и CI/CD через GitHub Actions с OIDC. Из чистого окружения можно поднять приложение и выполнить smoke-тесты по README.
+3. Трассировка, логи и алерт в Application Insights. Покажите, как по телеметрии определить причину сбоя. Выполните выпуск новой ревизии и проверенный возврат трафика. Если менялась схема БД, подтвердите совместимость со старой ревизией.
+4. README с архитектурной диаграммой, ключевыми ADR, оценкой стоимости, порядком удаления учебных ресурсов и результатом [Well-Architected Review](https://learn.microsoft.com/en-us/assessments/azure-architecture-review/).
+
+**Следующее расширение — один событийный сценарий.** «Книга выдана» → Service Bus → обработчик уведомлений. Покажите идемпотентность обработки и разбор сообщения из DLQ. При необходимости используйте Azure Function.
+
+**Дальнейшие расширения по задаче проекта.** Разделение на сервисы, Cosmos DB и change feed, Managed Redis, Event Grid, управляемые Eureka и Config Server, KEDA, Key Vault и App Configuration, семантический поиск или ассистент. Для каждого выбранного компонента зафиксируйте, какую задачу он решает.
 
 ---
 
@@ -475,14 +499,14 @@
 |---|---|---|
 | 1 | 0–2 | Базовый Java-проект с тестами |
 | 2 | 3–4 | JVM и concurrency |
-| 3 | 5 | 🏅 **Oracle OCP (1Z0-831 / 1Z0-830)** |
+| 3 | 5 | 🏅 Опционально: подготовка к Oracle OCP, возможна параллельно |
 | 4 | 6–7 | REST API на Spring Boot 4 с JPA и Security |
-| 5 | 8 | 🏅 **Spring Certified Professional** |
+| 5 | 8 | Обзор альтернатив Spring. 🏅 Подготовка к Spring Certified Professional по желанию |
 | 6 | 9–11 | 🏅 Бейдж «Get started with Java on Azure» + 🏅 **Applied Skills: Container Apps** |
 | 7 | 12–14 | 🏅 Бейдж «Expand the capabilities» |
 | 8 | 15–17 | 🏅 Бейдж «Best practices» + 🏅 бейдж «Well-Architected Framework» |
 | 9 | 18–19 | 🏅 (опционально) **AI-200** |
-| 10 | 20 | Capstone-проект в портфолио |
+| 10 | 20 | «Библиотека» в портфолио: воспроизводимый деплой, диагностика и проверенный откат |
 
 ### Чек-лист компетенций
 - [ ] Свободно пишу на Java 25: records, sealed, pattern matching, streams, virtual threads
@@ -495,6 +519,9 @@
 - [ ] Интегрирую Entra ID, Key Vault, App Configuration
 - [ ] Настраиваю Application Insights, пишу KQL, нахожу узкие места по trace
 - [ ] Автоматизирую CI/CD (GitHub Actions + OIDC) и IaC (Bicep/Terraform, azd)
+- [ ] Различаю сбои DNS, сетевой доступности и прав при подключении к PostgreSQL
+- [ ] Выпускаю ревизию ACA, нахожу причину сбоя и возвращаю трафик на стабильную версию
+- [ ] Проверяю повторную доставку события и умею обработать сообщение из DLQ
 - [ ] Масштабирую через KEDA и autoscale, применяю resilience-паттерны
 - [ ] Строю RAG-приложение на Spring AI или LangChain4j с Azure OpenAI
 - [ ] Умею мигрировать legacy Java-приложение (Tomcat/JBoss) в Azure

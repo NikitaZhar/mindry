@@ -22,14 +22,31 @@ class TablesTest {
 
     @Test
     void ruledTableUnderCaptionSpansFromFirstToLastRuleAndColumnPiecesJoin() {
+        // Линейки по колонкам (куски) — одна линейка; сплошная линейка далеко под таблицей (580) — уже не её
+        // (Boyarsky 829, таблица 3.1).
         List<Area> segments = List.of(
                 new Area(36, 260, 100, 260), new Area(102, 260, 470, 260),
-                new Area(36, 275, 470, 275),
-                new Area(36, 500, 470, 500),
+                new Area(36, 275, 100, 275), new Area(102, 275, 470, 275),
+                new Area(36, 500, 100, 500), new Area(102, 500, 470, 500),
+                new Area(36, 580, 470, 580),
                 new Area(36, 700, 90, 700));
 
-        assertThat(Tables.underCaption(250, segments, 504, 720)).isEqualTo(new Area(36, 260, 470, 500));
-        assertThat(Tables.underCaption(600, segments, 504, 720)).isNull();
+        assertThat(Tables.underCaption(250, segments, 504, 720, Float.MAX_VALUE)).isEqualTo(new Area(36, 260, 470, 500));
+        assertThat(Tables.underCaption(600, segments, 504, 720, Float.MAX_VALUE)).isNull();
+    }
+
+    @Test
+    void ruledTableUnderCaptionStopsAtNextTableCaption() {
+        // Boyarsky 830, страница 95: таблица 1.3 — линейки 234,4–320,2; подпись «TABLE 1.4» (430); линейки таблицы 1.4
+        // 456,8–649,6 той же ширины.
+        List<Area> segments = new java.util.ArrayList<>();
+        for (float top : new float[] {234.4f, 253.5f, 318.2f, 320.2f, 456.8f, 476, 649.6f}) {
+            segments.add(new Area(103.7f, top, 508.3f, top));
+        }
+
+        assertThat(Tables.underCaption(219.9f, segments, 612, 792, 430)).isEqualTo(new Area(103.7f, 234.4f, 508.3f, 320.2f));
+        assertThat(Tables.underCaption(442.3f, segments, 612, 792, Float.MAX_VALUE))
+                .isEqualTo(new Area(103.7f, 456.8f, 508.3f, 649.6f));
     }
 
     @Test
@@ -37,9 +54,11 @@ class TablesTest {
         Glyph text = new Glyph("a", new Area(0, 0, 5, 10), 10, "PT-Serif");
         Glyph code = new Glyph("a", new Area(0, 0, 5, 10), 10, "Menlo");
 
-        assertThat(Tables.isTable(java.util.Collections.nCopies(25, text))).isTrue();
-        assertThat(Tables.isTable(java.util.Collections.nCopies(5, text))).isFalse();
-        assertThat(Tables.isTable(java.util.Collections.nCopies(25, code))).isFalse();
+        assertThat(Tables.isTable(java.util.Collections.nCopies(25, text), false)).isTrue();
+        assertThat(Tables.isTable(java.util.Collections.nCopies(5, text), false)).isFalse();
+        assertThat(Tables.isTable(java.util.Collections.nCopies(25, code), false)).isFalse();
+        // Под подписью «Table N» — таблица, даже если в ней один код (Boyarsky 829, таблица 1.7).
+        assertThat(Tables.isTable(java.util.Collections.nCopies(25, code), true)).isTrue();
     }
 
     @Test

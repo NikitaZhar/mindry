@@ -26,7 +26,10 @@ final class Tables {
     private static final int MIN_HEADER_CELLS = 2;
     /** Допуск соприкосновения ячеек, пункты. */
     private static final float TOUCH = 2;
-    /** Прямоугольник почти во всю страницу — фон, а не ячейка. */
+    /**
+     * Прямоугольник почти во всю высоту страницы (или выше неё) — фон, а не ячейка: у Boyarsky 830 белый фон колонки
+     * 0,76 ширины и в десятки раз выше страницы касался ячеек всех таблиц, и таблицей становилась вся страница.
+     */
     private static final float BACKGROUND_SHARE = 0.9f;
 
     /** Букв в таблице должно быть хотя бы столько: меньше — рамка вокруг значка или буквы, не таблица. */
@@ -42,6 +45,8 @@ final class Tables {
      * (у Pluta строки до 70 пт при высоте страницы 657 — около 0,11).
      */
     private static final float ROW_STEP_SHARE = 0.2f;
+    /** Линеек кусками по колонкам у закрытой таблицы: верх, под шапкой, низ. */
+    private static final int CLOSED_TABLE_RULES = 3;
     /** Куски одной линейки (по столбцам) на одной высоте с просветом не больше — одна линейка. */
     private static final float RULE_JOIN = 3;
 
@@ -53,19 +58,32 @@ final class Tables {
      *
      * @param caption  нижний край строки подписи «Table N»
      * @param segments горизонтальные отрезки страницы (верх = низ)
+     * @param stop     верх подписи следующей таблицы ниже этой — линейки с неё и ниже принадлежат другой таблице
+     *                 ({@link Float#MAX_VALUE} — подписи ниже нет); без этого две таблицы на странице (Boyarsky 830,
+     *                 таблицы 1.3 и 1.4) становились одной вместе с текстом между ними
      * @return область от первой линейки под подписью до последней линейки таблицы или {@code null}, если линеек меньше двух
      */
-    static Area underCaption(float caption, List<Area> segments, float pageWidth, float pageHeight) {
-        List<Area> rules = rules(segments, pageWidth).stream().filter(rule -> rule.top() > caption)
+    static Area underCaption(float caption, List<Area> segments, float pageWidth, float pageHeight, float stop) {
+        List<Area> rules = rules(segments, pageWidth).stream()
+                .filter(rule -> rule.top() > caption && rule.top() < stop)
                 .sorted(Comparator.comparingDouble(Area::top)).toList();
         if (rules.size() < 2) {
             return null;
         }
         Area table = rules.getFirst();
+        int columned = pieces(rules.getFirst(), segments) > 1 ? 1 : 0;
         for (Area rule : rules.subList(1, rules.size())) {
             if (rule.top() - table.bottom() > RULE_STEP_SHARE * pageHeight) {
                 break;
             }
+            // Линейки таблицы с колонками нарисованы кусками по колонкам. Таблица закрыта, когда таких линеек три (верх,
+            // под шапкой, низ); сплошная линейка далеко под закрытой таблицей — уже не её (Boyarsky 829, таблица 3.1:
+            // под ней абзац и линейка через 69 пт). Незакрытая таблица (Pro Spring 6, таблица 2-2: верх и линейка под
+            // шапкой кусками, низ на краю страницы сплошной) и сплошная рамка вплотную (830, таблицы 1.2–1.3) — её край.
+            if (columned >= CLOSED_TABLE_RULES && pieces(rule, segments) == 1 && rule.top() - table.bottom() > RULE_JOIN) {
+                break;
+            }
+            columned += pieces(rule, segments) > 1 ? 1 : 0;
             table = table.union(rule);
         }
         return table.height() > 0 ? table : null;
@@ -103,13 +121,21 @@ final class Tables {
     }
 
     /**
-     * @param inside буквы внутри области
-     * @return в области хватает текста и это не листинг кода
+     * @param inside    буквы внутри области
+     * @param captioned у области подпись «Table N» — это таблица, даже если в ней больше половины кода (Boyarsky 829:
+     *                  таблица 1.7 «Wrapper classes» — столбцы кода; 830: таблицы опций {@code javac}, {@code java})
+     * @return в области хватает текста и это не листинг кода (или таблица с подписью)
      */
-    static boolean isTable(List<Glyph> inside) {
+    static boolean isTable(List<Glyph> inside, boolean captioned) {
         List<Glyph> visible = inside.stream().filter(glyph -> !glyph.text().isBlank()).toList();
         long mono = visible.stream().filter(glyph -> PdfMarkdown.isMono(glyph.font())).count();
-        return visible.size() >= MIN_GLYPHS && mono < CODE_SHARE * visible.size();
+        return visible.size() >= MIN_GLYPHS && (captioned || mono < CODE_SHARE * visible.size());
+    }
+
+    /** @return из скольких отрезков сложена линейка (куски по колонкам таблицы) */
+    private static long pieces(Area rule, List<Area> segments) {
+        return segments.stream().filter(segment -> Math.abs(segment.top() - rule.top()) < RULE_JOIN / 2
+                && segment.x0() >= rule.x0() - RULE_JOIN && segment.x1() <= rule.x1() + RULE_JOIN).count();
     }
 
     /** Куски одной линейки — в одну; остаются линейки не уже доли страницы. */
@@ -149,12 +175,22 @@ final class Tables {
         return groups(rectangles, pageWidth, pageHeight, MIN_HEADER_CELLS, MIN_CELLS - 1);
     }
 
+    /**
+     * Меньше {@link #MIN_CELLS} ячеек — таблица, только если над ней подпись «Table N» (Mughal: таблица 2.3 «Reserved
+     * Keywords Not Currently in Use» — одна строка в одном прямоугольнике).
+     *
+     * @return группы соприкасающихся прямоугольников из 1–{@code MIN_CELLS - 1} ячеек
+     */
+    static List<Area> few(List<Area> rectangles, float pageWidth, float pageHeight) {
+        return groups(rectangles, pageWidth, pageHeight, 1, MIN_CELLS - 1);
+    }
+
     /** @return группы соприкасающихся прямоугольников (без фона во всю страницу) из {@code min}–{@code max} ячеек */
     private static List<Area> groups(List<Area> rectangles, float pageWidth, float pageHeight, int min, int max) {
         List<Area> boxes = new ArrayList<>();
         List<Integer> counts = new ArrayList<>();
         for (Area cell : rectangles) {
-            if (cell.width() > BACKGROUND_SHARE * pageWidth && cell.height() > BACKGROUND_SHARE * pageHeight) {
+            if (cell.height() > BACKGROUND_SHARE * pageHeight) {
                 continue;
             }
             Area merged = cell;

@@ -15,7 +15,8 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
  */
 class PdfSampleRun {
 
-    private static final int MAX_PAGES = 200;
+    /** Самый длинный диапазон регрессии — 505 страниц (Mughal, 15% файла). */
+    private static final int MAX_PAGES = 600;
     private static final int IMAGE_DPI = 120;
 
     @Test
@@ -24,12 +25,42 @@ class PdfSampleRun {
         PdfReader reader = new PdfReader(new PdfProperties(MAX_PAGES, IMAGE_DPI, List.of()));
         List<PdfPage> pages = reader.read(Files.readAllBytes(Path.of(System.getProperty("pdf"))),
                 Integer.parseInt(System.getProperty("from", "1")), Integer.parseInt(System.getProperty("to", "0")));
-        List<Pattern> junk = List.of("^©", "t\\.me/", "doi\\.org/", "^Click here to view code image$").stream()
+        List<Pattern> junk = List.of("^\\s*©.*", ".*t\\.me/.*", ".*doi\\.org/.*", "Click here to view code image").stream()
                 .map(Pattern::compile).toList();
         PdfMarkdown.Result result = PdfMarkdown.build(pages, "java", junk);
         Path out = Path.of(System.getProperty("out", "target/check/sample.md"));
         Files.createDirectories(out.getParent());
         Files.writeString(out, result.markdown());
+        // Картинки всех страниц (рисунки, таблицы, повёрнутое) — для разбора: страница PDF, область, начало текста.
+        StringBuilder areas = new StringBuilder();
+        int first = Integer.parseInt(System.getProperty("from", "1"));
+        for (int index = 0; index < pages.size(); index++) {
+            for (Figure figure : pages.get(index).figures()) {
+                String text = figure.text().length() > 80 ? figure.text().substring(0, 80) : figure.text();
+                areas.append(first + index).append('\t').append(figure.area()).append('\t').append(text).append('\n');
+            }
+        }
+        Files.writeString(Path.of(out.toString().replace(".md", ".figures.tsv")), areas);
+        // Заголовки для разбора: основной шрифт, уровни по закладкам и каждая строка-кандидат в заголовки —
+        // страница, размер, совпавшая закладка (глубина) или «-», текст.
+        PdfMarkdown.Body body = PdfMarkdown.Body.of(pages);
+        List<List<PdfMarkdown.Line>> lines = pages.stream().map(page -> PdfMarkdown.lines(page.glyphs(), body.size())).toList();
+        BookmarkOutline outline = BookmarkOutline.of(lines, pages.stream().map(PdfPage::bookmarks).toList(), body);
+        StringBuilder headings = new StringBuilder("body " + body + "\ndepthLevels " + outline.depthLevels()
+                + "\nsizeLevels " + outline.sizeLevels() + "\nsmallest " + outline.smallest() + "\nextras " + outline.extras() + "\n");
+        for (int index = 0; index < lines.size(); index++) {
+            for (PdfMarkdown.Line line : lines.get(index)) {
+                List<Glyph> visible = PdfMarkdown.visible(line);
+                if (PdfMarkdown.isHeadingLine(visible, body) || PdfMarkdown.isBoldLine(visible, body)) {
+                    Bookmark bookmark = outline.matched().get(line);
+                    headings.append(first + index).append('\t').append(PdfMarkdown.headingSize(visible)).append('\t')
+                            .append(PdfMarkdown.isHeadingLine(visible, body) ? "font" : "bold").append('\t')
+                            .append(bookmark == null ? "-" : bookmark.depth() + " " + bookmark.title()).append('\t')
+                            .append(PdfMarkdown.plain(line)).append('\n');
+                }
+            }
+        }
+        Files.writeString(Path.of(out.toString().replace(".md", ".headings.tsv")), headings);
         // Сырые буквы одной страницы диапазона (-Ddump=номер страницы в файле) — для разбора: текст, шрифт, размер, место.
         int dump = Integer.parseInt(System.getProperty("dump", System.getProperty("from", "1")))
                 - Integer.parseInt(System.getProperty("from", "1"));

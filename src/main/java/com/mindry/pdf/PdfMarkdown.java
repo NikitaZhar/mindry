@@ -45,14 +45,31 @@ public final class PdfMarkdown {
     /** Ссылка на картинку в собранном тексте до сохранения: {@code figure:N}, N — номер в {@link Result#figures()} с 1. */
     public static final String FIGURE_LINK = "figure:";
     /** Первая строка врезки Obsidian. */
-    private static final String NOTE_MARK = "> [!NOTE]";
+    /**
+     * Метки врезок → тип врезки Obsidian (решение владельца 01.12: тип по метке, без метки — NOTE). Метка — заглавными
+     * в начале врезки: «IMPORTANT DYNAMIC GROUP REQUIREMENT», «NEED MORE REVIEW? …», «EXAM TIP» (Pluta). Порядок
+     * важен: «EXAM TIP» раньше «TIP».
+     */
+    private static final List<Map.Entry<String, String>> NOTE_LABELS = List.of(Map.entry("EXAM TIP", "TIP"),
+            Map.entry("TIP", "TIP"), Map.entry("IMPORTANT", "IMPORTANT"), Map.entry("NEED MORE REVIEW", "NOTE"),
+            Map.entry("NOTE", "NOTE"), Map.entry("CAUTION", "CAUTION"), Map.entry("WARNING", "WARNING"));
+    private static final Pattern NOTE_LEAD = Pattern.compile("^[*■•\\s]+");
+    /** Врезка шрифтом основного семейства — мельче основного не меньше чем до этой доли (JLS 21: 9 при 11; Pluta: 8,3 при 9)… */
+    private static final float SMALL_NOTE_SHARE = 0.95f;
+    /** …но не мельче этой доли (подписи 7 пт у Pluta — подписи, их отделяет {@link #CAPTION}). */
+    private static final float MIN_NOTE_SHARE = 0.7f;
+    /** …и с отступом от левого края текста страницы хотя бы на столько основных размеров (JLS — 1,6; Pluta — 0,9). */
+    private static final float NOTE_INDENT_SHARE = 0.5f;
     /** Вид куска строки обычным шрифтом ({@link #kind}). */
     static final String TEXT_KIND = "text";
 
-    private static final Pattern MONO = Pattern.compile("(?i)mono|courier|code|menlo|consol");
+    /** Моноширинный шрифт (код); «Typewriter» — LucidaSansTypewriterStd, запросы REST у Pluta. */
+    private static final Pattern MONO = Pattern.compile("(?i)mono|courier|code|menlo|consol|typewriter");
+    /** Метка варианта ответа в начале строки («A. _», «1.») — такая строка не заголовок. */
+    private static final Pattern OPTION = Pattern.compile("^([A-Za-z]|\\d{1,3})[.)]\\s");
     private static final Pattern BOLD = Pattern.compile("(?i)bold|black|heavy|semibold");
     private static final Pattern ITALIC = Pattern.compile("(?i)italic|oblique|-it$");
-    private static final Pattern CAPTION = Pattern.compile("^(FIGURE|TABLE|Figure|Table|Listing|Example)\\s*\\d");
+    private static final Pattern CAPTION = Pattern.compile("^(FIGURE|TABLE|Figure|Table|Listing|Example)[\\s\\u00A0]*\\d");
     private static final Pattern BULLET = Pattern.compile("^[■•●▪◦]\\s*");
     private static final Pattern MARKDOWN_SPECIAL = Pattern.compile("([\\\\`*_<\\[\\]])");
     /** Конец абзаца — адрес, перенесённый на следующую строку после «/» или «-»: строка продолжает адрес без пробела. */
@@ -120,7 +137,7 @@ public final class PdfMarkdown {
         Style style = new Style(body, headingLevels(lines, body), leading(lines, body), BookmarkOutline.of(lines, bookmarks, body));
         Writer writer = new Writer(style, language);
         for (int index = 0; index < pages.size(); index++) {
-            writer.page(lines.get(index), pages.get(index).figures(), pages.get(index).height());
+            writer.page(lines.get(index), pages.get(index).figures(), pages.get(index).height(), pages.get(index).frames());
         }
         return writer.finish();
     }
@@ -193,19 +210,50 @@ public final class PdfMarkdown {
     private record Style(Body body, Map<Float, Integer> levels, float leading, BookmarkOutline outline) {
     }
 
-    /** @return строка целиком набрана шрифтом заголовка одного размера */
+    /**
+     * Строка заголовка: все не моноширинные буквы — шрифтом заголовка ({@link Body#isHeadingFont}) размера
+     * {@link #headingSize}; другого размера — только цифры (номер главы крупнее названия: Mughal «Pattern Matching for
+     * Java Objects 1»). Моноширинные слова внутри заголовка не мешают («… with the {@code instanceof} Pattern Match
+     * Operator», Mughal; «Use of {@code FactoryBeans}», Pro Spring 6 — кода больше половины букв): строка, где кода
+     * не меньше {@link #CODE_SHARE}, — строка кода ещё до заголовков ({@link Writer#line}).
+     */
     static boolean isHeadingLine(List<Glyph> visible, Body body) {
-        if (visible.isEmpty()) {
+        List<Glyph> letters = visible.stream().filter(glyph -> !isMono(glyph.font())).toList();
+        if (letters.isEmpty()) {
             return false;
         }
-        float size = rounded(visible.getFirst().size());
-        return visible.stream().allMatch(glyph -> rounded(glyph.size()) == size && body.isHeadingFont(glyph.font(), size));
+        float size = headingSize(visible);
+        return letters.stream().allMatch(glyph -> body.isHeadingFont(glyph.font(), rounded(glyph.size()))
+                && (rounded(glyph.size()) == size || Character.isDigit(glyph.text().charAt(0))));
+    }
+
+    /**
+     * Выделенная строка не мельче основного шрифта — все не моноширинные буквы жирные или курсивные (номер раздела
+     * может быть обычным) — заголовок, только если совпала с закладкой: у JLS 21 подразделы набраны размера основного
+     * текста — жирным («4.2.5 The {@code boolean} Type and boolean Values») или курсивом («5.1.6.1 Allowed Narrowing
+     * Reference Conversion»), а по одному шрифту это не заголовок ({@link Body#isHeadingFont}).
+     */
+    static boolean isBoldLine(List<Glyph> visible, Body body) {
+        List<Glyph> letters = visible.stream().filter(glyph -> !isMono(glyph.font()) && Character.isLetter(glyph.text().charAt(0)))
+                .toList();
+        return !letters.isEmpty() && letters.stream().allMatch(glyph -> (BOLD.matcher(glyph.font()).find()
+                || ITALIC.matcher(glyph.font()).find()) && rounded(glyph.size()) >= body.size());
+    }
+
+    /** @return размер большинства не моноширинных букв строки (все моноширинные — первой буквы) */
+    static float headingSize(List<Glyph> visible) {
+        Map<Float, Integer> counts = new HashMap<>();
+        visible.stream().filter(glyph -> !isMono(glyph.font()))
+                .forEach(glyph -> counts.merge(rounded(glyph.size()), 1, Integer::sum));
+        return counts.entrySet().stream().max(Map.Entry.<Float, Integer>comparingByValue().thenComparing(Map.Entry.comparingByKey()))
+                .map(Map.Entry::getKey).orElse(visible.isEmpty() ? 0 : rounded(visible.getFirst().size()));
     }
 
 
     /**
-     * Строки страницы. Мелкие не моноширинные буквы (номера сносок) не образуют своей строки, а приклеиваются к строке,
-     * в высоту которой попадают.
+     * Строки страницы. Мелкие не моноширинные буквы (номера сносок, метка подписи «FIGURE 1-2» мельче её текста) не
+     * образуют своей строки, а приклеиваются к строке, в высоту которой попадают, — кусками ({@link #smallRuns}):
+     * кусок приклеивается целиком или остаётся своей строкой целиком.
      */
     static List<Line> lines(List<Glyph> glyphs, float bodySize) {
         List<Glyph> regular = new ArrayList<>();
@@ -215,12 +263,12 @@ public final class PdfMarkdown {
         }
         List<List<Glyph>> rows = new ArrayList<>(group(regular));
         List<Glyph> alone = new ArrayList<>();
-        for (Glyph glyph : small) {
-            List<Glyph> host = hostRow(rows, glyph, bodySize);
+        for (List<Glyph> run : smallRuns(small, bodySize)) {
+            List<Glyph> host = hostRow(rows, run, bodySize);
             if (host == null) {
-                alone.add(glyph);
+                alone.addAll(run);
             } else {
-                host.add(glyph);
+                host.addAll(run);
             }
         }
         rows.addAll(group(alone));
@@ -257,14 +305,45 @@ public final class PdfMarkdown {
         return rows;
     }
 
-    private static List<Glyph> hostRow(List<List<Glyph>> rows, Glyph glyph, float bodySize) {
-        float middle = (glyph.area().top() + glyph.area().bottom()) / 2;
+    /**
+     * Мелкие буквы — кусками: буквы на одной линии подряд, без промежутка больше основного размера. Раньше буквы
+     * приклеивались по одной, в порядке {@code HashSet}, а край строки рос с каждой приклеенной: дальние от текста буквы
+     * метки подписи (Pluta: «F» в «FIGURE 1-2», «A» в «TABLE 1-5») оставались своей строкой и вставали после подписи.
+     *
+     * @return куски по порядку: сверху вниз, слева направо
+     */
+    private static List<List<Glyph>> smallRuns(Set<Glyph> small, float bodySize) {
+        List<List<Glyph>> runs = new ArrayList<>();
+        for (List<Glyph> row : group(new ArrayList<>(small))) {
+            row.sort(Comparator.comparingDouble(glyph -> glyph.area().x0()));
+            Glyph previous = null;
+            for (Glyph glyph : row) {
+                if (previous == null || glyph.area().x0() - previous.area().x1() > bodySize) {
+                    runs.add(new ArrayList<>());
+                }
+                runs.getLast().add(glyph);
+                previous = glyph;
+            }
+        }
+        return runs;
+    }
+
+    /**
+     * @return строка, в высоту которой попадает середина куска мелких букв и до которой кусок достаёт по ширине (не
+     *         дальше трёх основных размеров от её края); {@code null} — такой нет
+     */
+    private static List<Glyph> hostRow(List<List<Glyph>> rows, List<Glyph> run, float bodySize) {
+        double top = run.stream().mapToDouble(glyph -> glyph.area().top()).min().orElse(0);
+        double low = run.stream().mapToDouble(glyph -> glyph.area().bottom()).max().orElse(0);
+        double middle = (top + low) / 2;
+        double start = run.getFirst().area().x0();
+        double end = run.getLast().area().x1();
         for (List<Glyph> row : rows) {
             float bottom = row.getFirst().area().bottom();
             double left = row.stream().mapToDouble(each -> each.area().x0()).min().orElse(0);
             double right = row.stream().mapToDouble(each -> each.area().x1()).max().orElse(0);
             if (middle >= bottom - 1.2 * bodySize && middle <= bottom + 1
-                    && glyph.area().x0() >= left - 3 * bodySize && glyph.area().x0() <= right + 3 * bodySize) {
+                    && end >= left - 3 * bodySize && start <= right + 3 * bodySize) {
                 return row;
             }
         }
@@ -272,11 +351,13 @@ public final class PdfMarkdown {
     }
 
     /** Строки без колонтитулов, номеров страниц и строк-мусора по шаблонам. */
-    private static List<List<Line>> withoutJunk(List<PdfPage> pages, List<List<Line>> lines, List<Pattern> junk, Body body) {
+    private static List<List<Line>> withoutJunk(List<PdfPage> pages, List<List<Line>> read, List<Pattern> junk, Body body) {
+        List<List<Line>> lines = read.stream().map(page -> page.stream().map(line -> stripJunk(line, junk))
+                .filter(Objects::nonNull).toList()).toList();
         Map<String, Integer> repeats = new HashMap<>();
         for (int index = 0; index < pages.size(); index++) {
             float height = pages.get(index).height();
-            lines.get(index).stream().filter(line -> inMargin(line, height)).map(PdfMarkdown::runningKey).distinct()
+            lines.get(index).stream().filter(line -> inMargin(line, height) && !isCodeLine(line)).map(PdfMarkdown::runningKey).distinct()
                     .forEach(key -> repeats.merge(key, 1, Integer::sum));
         }
         Integer offset = pageOffset(pages, lines, repeats);
@@ -284,12 +365,10 @@ public final class PdfMarkdown {
         for (int index = 0; index < pages.size(); index++) {
             float height = pages.get(index).height();
             Integer expected = offset == null ? null : index + offset;
+            List<Bookmark> marks = pages.get(index).bookmarks();
             kept.add(lines.get(index).stream().filter(line -> {
                 String text = plain(line);
-                if (junk.stream().anyMatch(pattern -> pattern.matcher(text).find())) {
-                    return false;
-                }
-                return !inMargin(line, height)
+                return !inMargin(line, height) || isCodeLine(line) || isBookmarkTitle(line, marks)
                         || (repeats.getOrDefault(runningKey(line), 0) < RUNNING_PAGES && !PAGE_NUMBER.matcher(text).matches()
                         && (expected == null || body.isBodyLine(line) || !expected.equals(edgeNumber(spaced(line)))));
             }).toList());
@@ -342,6 +421,65 @@ public final class PdfMarkdown {
         return Integer.valueOf(number.group(1) != null ? number.group(1) : number.group(2));
     }
 
+    /**
+     * Мусор по шаблонам из настроек убирается из строки — только совпавший кусок (решение владельца 01.12: «a. Click
+     * here to view code image» у Mughal — буква варианта ответа остаётся, надпись уходит). Шаблоны сравниваются с
+     * буквами строки подряд (с пробелами, как они стоят в строке); строку целиком убирает шаблон, совпавший с ней
+     * целиком ({@code ^©.*}).
+     *
+     * @return строка без мусора; {@code null} — видимых букв не осталось
+     */
+    private static Line stripJunk(Line line, List<Pattern> junk) {
+        StringBuilder text = new StringBuilder();
+        List<Integer> owners = new ArrayList<>();
+        for (int index = 0; index < line.glyphs().size(); index++) {
+            String letters = line.glyphs().get(index).text();
+            text.append(letters);
+            for (int count = 0; count < letters.length(); count++) {
+                owners.add(index);
+            }
+        }
+        Set<Integer> removed = new HashSet<>();
+        for (Pattern pattern : junk) {
+            Matcher match = pattern.matcher(text);
+            while (match.find() && match.end() > match.start()) {
+                for (int position = match.start(); position < match.end(); position++) {
+                    removed.add(owners.get(position));
+                }
+            }
+        }
+        if (removed.isEmpty()) {
+            return line;
+        }
+        List<Glyph> kept = new ArrayList<>();
+        for (int index = 0; index < line.glyphs().size(); index++) {
+            if (!removed.contains(index)) {
+                kept.add(line.glyphs().get(index));
+            }
+        }
+        return kept.stream().anyMatch(glyph -> !glyph.text().isBlank()) ? new Line(kept, line.bottom()) : null;
+    }
+
+    /**
+     * Название закладки своей страницы — заголовок, а не колонтитул, даже если стоит в поле и повторяется: «Review
+     * Questions» вверху страницы в каждой главе (Boyarsky 829, Mughal).
+     */
+    private static boolean isBookmarkTitle(Line line, List<Bookmark> marks) {
+        String key = BookmarkOutline.key(plain(line));
+        // Только точное совпадение: колонтитул «Understanding Data Types 31» на странице этой закладки — колонтитул.
+        return key.length() >= MIN_HEADING_GLYPHS && marks.stream().anyMatch(mark -> BookmarkOutline.key(mark.title()).equals(key));
+    }
+
+    /**
+     * Строка кода (моноширинная, как в {@link Writer#line}) колонтитулом и номером страницы не бывает: одинаковые
+     * строки кода («Circle c = new Circle();» вверху двух страниц Mughal, «7: }» внизу у Boyarsky) — код, а не колонтитул
+     * (требование владельца 01.12: код сохраняется).
+     */
+    private static boolean isCodeLine(Line line) {
+        List<Glyph> visible = visible(line);
+        return !visible.isEmpty() && visible.stream().filter(glyph -> isMono(glyph.font())).count() >= CODE_SHARE * visible.size();
+    }
+
     private static boolean inMargin(Line line, float height) {
         return line.bottom() < MARGIN_SHARE * height || top(line) > (1 - MARGIN_SHARE) * height;
     }
@@ -356,11 +494,8 @@ public final class PdfMarkdown {
         for (List<Line> lines : pages) {
             for (Line line : lines) {
                 List<Glyph> visible = visible(line);
-                if (visible.size() >= MIN_HEADING_GLYPHS) {
-                    float size = rounded(visible.getFirst().size());
-                    if (visible.stream().allMatch(glyph -> rounded(glyph.size()) == size && body.isHeadingFont(glyph.font(), size))) {
-                        sizes.add(size);
-                    }
+                if (visible.size() >= MIN_HEADING_GLYPHS && isHeadingLine(visible, body)) {
+                    sizes.add(headingSize(visible));
                 }
             }
         }
@@ -411,6 +546,12 @@ public final class PdfMarkdown {
         /** Закладка последнего заголовка; строки одной закладки подряд — один заголовок. */
         private Bookmark lastBookmark;
         private float textRight;
+        /** Рамки врезок страницы ({@link PdfPage#frames}) — без рамок листингов кода. */
+        private List<Area> noteFrames = List.of();
+        /** Левый край строк основного шрифта страницы — от него считается отступ врезки. */
+        private float textLeft;
+        /** Размер {@link #out} сразу после последней врезки: абзац врезки сразу за ней — продолжение той же врезки. */
+        private int calloutEnd = -1;
         private float pageHeight;
         private float codeCharWidth = 1;
 
@@ -422,7 +563,12 @@ public final class PdfMarkdown {
             this.outlineSizes.putAll(style.outline().sizeLevels());
         }
 
-        void page(List<Line> lines, List<Figure> pageFigures, float height) {
+        void page(List<Line> lines, List<Figure> pageFigures, float height, List<Area> frames) {
+            // Рамка врезки, где строк кода не меньше половины, — оформление листинга, а не врезка.
+            noteFrames = frames.stream().filter(frame -> {
+                List<Line> inside = lines.stream().filter(line -> inFrame(line, frame)).toList();
+                return !inside.isEmpty() && inside.stream().filter(PdfMarkdown::isCodeLine).count() * 2 < inside.size();
+            }).toList();
             List<Object> items = new ArrayList<>(lines);
             items.addAll(pageFigures);
             items.sort(Comparator.comparingDouble(item -> item instanceof Figure figure ? figure.area().top() : top((Line) item)));
@@ -432,6 +578,8 @@ public final class PdfMarkdown {
             pageHeight = height;
             textRight = (float) lines.stream().filter(body::isBodyLine)
                     .mapToDouble(line -> line.glyphs().getLast().area().x1()).max().orElse(0);
+            textLeft = (float) lines.stream().filter(body::isBodyLine)
+                    .mapToDouble(line -> line.glyphs().getFirst().area().x0()).min().orElse(0);
             for (int index = 0; index < items.size(); index++) {
                 if (items.get(index) instanceof Figure figure) {
                     figure(figure);
@@ -486,7 +634,7 @@ public final class PdfMarkdown {
                 flushCode();
                 int level = headingLevel(line, visible, spacing, next);
                 if (level > 0) {
-                    heading(level, text(line.glyphs(), false).strip(), spacing, visible.getFirst().size(), style.outline().matched().get(line));
+                    heading(level, text(line.glyphs(), false).strip(), spacing, headingSize(visible), style.outline().matched().get(line));
                 } else {
                     textLine(line, visible, spacing);
                 }
@@ -527,11 +675,14 @@ public final class PdfMarkdown {
 
         /** Уровень заголовка по шрифту или по отдельно стоящей короткой жирной строке; 0 — не заголовок. */
         private int headingLevel(Line line, List<Glyph> visible, float spacing, Line next) {
-            float size = rounded(visible.getFirst().size());
-            boolean headingFont = isHeadingLine(visible, body);
+            float size = headingSize(visible);
             BookmarkOutline outline = style.outline();
+            if (inNoteFrame(line) && !outline.matched().containsKey(line)) {
+                return 0; // название врезки в рамке («Where Did the JRE Go?») — часть врезки, а не заголовок
+            }
+            boolean headingFont = isHeadingLine(visible, body);
             if (outline.present()) {
-                if (headingFont) {
+                if (headingFont || outline.matched().containsKey(line)) {
                     int level = outlineLevel(line, visible, size);
                     if (level > 0) {
                         return level;
@@ -540,13 +691,20 @@ public final class PdfMarkdown {
             } else if (headingFont && style.levels().containsKey(size)) {
                 return style.levels().get(size);
             }
-            boolean boldLine = visible.stream().allMatch(glyph -> BOLD.matcher(glyph.font()).find())
-                    && familyOf(visible.getFirst().font()).equals(body.family()) && size == body.size()
+            // Жирная короткая строка размера основного шрифта, стоящая отдельно, — заголовок. Другим семейством
+            // (Boyarsky 830, «Adding Parentheses» — LiberationSans-Bold) — только если за ней основной текст: название
+            // врезки 829 («Where Did the JRE Go?») стоит над текстом врезки; и не вариант ответа («A. _»).
+            boolean sameFamily = familyOf(visible.getFirst().font()).equals(body.family());
+            boolean boldLine = visible.stream().allMatch(glyph -> BOLD.matcher(glyph.font()).find()) && size == body.size()
+                    && (sameFamily || next != null && body.isBodyLine(next) && !OPTION.matcher(plain(line)).find())
                     && !CAPTION.matcher(plain(line)).find() && visible.getLast().area().x1() < textRight - SHORT_LINE_SHARE * body.size();
             float paragraphSpacing = PARAGRAPH_SPACING * Math.max(style.leading(), MIN_LINE_SPACING * body.size());
+            // Под заголовком — промежуток больше межстрочного: размер шрифта у PDFBox бывает крупнее места, которое
+            // строка занимает (Boyarsky 830: шрифт 20 при расстоянии между строками 17,3), поэтому снизу — по интервалу.
+            float belowSpacing = style.leading() > 0 ? PARAGRAPH_SPACING * style.leading() : paragraphSpacing;
             boolean standsAlone = (previousBottom == null || spacing > paragraphSpacing)
-                    && (next == null || next.bottom() - line.bottom() > paragraphSpacing);
-            int above = outline.present() ? lastOutlineLevel + outline.extras().size() : style.levels().size();
+                    && (next == null || next.bottom() - line.bottom() > belowSpacing);
+            int above = outline.present() ? lastOutlineLevel + outline.extraLevels() : style.levels().size();
             return boldLine && standsAlone ? Math.min(MAX_LEVEL, above + 1) : 0;
         }
 
@@ -566,7 +724,7 @@ public final class PdfMarkdown {
                 }
                 return level;
             }
-            int extra = outline.extras().indexOf(size);
+            int extra = outline.extraLevel(size);
             if (extra >= 0) {
                 return Math.min(MAX_LEVEL, lastOutlineLevel + 1 + extra);
             }
@@ -604,7 +762,7 @@ public final class PdfMarkdown {
             String markdown = inline(line.glyphs(), line.bottom());
             String plain = text(line.glyphs(), false).strip();
             boolean bullet = BULLET.matcher(plain).find();
-            boolean note = isNote(visible);
+            boolean note = isNote(line, visible);
             float paragraphSpacing = PARAGRAPH_SPACING * Math.max(style.leading(), MIN_LINE_SPACING * visible.getFirst().size());
             if (spacing > paragraphSpacing || CAPTION.matcher(plain).find() || bullet || startsParagraph(line) || note != quote) {
                 flushParagraph();
@@ -661,11 +819,53 @@ public final class PdfMarkdown {
         }
 
         /** Врезка: строка другим семейством шрифта размера основного текста, не код. */
-        private boolean isNote(List<Glyph> visible) {
-            Glyph first = visible.getFirst();
-            Glyph middle = visible.get(visible.size() / 2);
-            return !familyOf(first.font()).equals(body.family()) && !isMono(first.font())
-                    && rounded(first.size()) <= NOTE_SIZE_RATIO * body.size() && familyOf(first.font()).equals(familyOf(middle.font()));
+        /**
+         * Строка врезки. Шрифт строки — шрифт большинства её не моноширинных букв (код в строке врезки не мешает: Pro
+         * Spring 6 — «… `module.java` file: `provides {SPI}`…»). Врезка — другой шрифт не крупнее
+         * {@link #NOTE_SIZE_RATIO} основного (Boyarsky 829, Pro Spring 6) или шрифт основного семейства мельче
+         * основного ({@link #SMALL_NOTE_SHARE}, {@link #MIN_NOTE_SHARE}) с отступом от края текста страницы
+         * ({@link #NOTE_INDENT_SHARE}: JLS 21, Pluta). Подпись рисунка или таблицы — не врезка.
+         */
+        private boolean isNote(Line line, List<Glyph> visible) {
+            if (inNoteFrame(line)) {
+                return true;
+            }
+            Map<String, Integer> fonts = new HashMap<>();
+            visible.stream().filter(glyph -> !isMono(glyph.font())).forEach(glyph -> fonts.merge(glyph.font(), 1, Integer::sum));
+            String font = fonts.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(null);
+            int letters = fonts.values().stream().mapToInt(Integer::intValue).sum();
+            // Строка, где кода не меньше половины («A. var spring = null;» — вариант ответа Boyarsky 829), и варианты
+            // ответов («A. 2 B. 3 …») — не врезка.
+            if (font == null || letters * 2 <= visible.size() || CAPTION.matcher(plain(line)).find()
+                    || OPTION.matcher(plain(line)).find()) {
+                return false;
+            }
+            float size = headingSize(visible);
+            if (!familyOf(font).equals(body.family())) {
+                // Курсив другого семейства — схема синтаксиса Mughal («variable = expression»), а не врезка; кроме
+                // метки врезки (Pluta: «IMPORTANT …» — SegoeProBlack-Italic).
+                boolean label = NOTE_LABELS.stream().anyMatch(entry -> plain(line).startsWith(entry.getKey()));
+                return size <= NOTE_SIZE_RATIO * body.size() && (!ITALIC.matcher(font).find() || label);
+            }
+            return size <= SMALL_NOTE_SHARE * body.size() && size >= MIN_NOTE_SHARE * body.size()
+                    && textStart(line) >= textLeft + NOTE_INDENT_SHARE * body.size();
+        }
+
+        private boolean inNoteFrame(Line line) {
+            return noteFrames.stream().anyMatch(frame -> inFrame(line, frame));
+        }
+
+        private static boolean inFrame(Line line, Area frame) {
+            float middle = (top(line) + line.bottom()) / 2;
+            float left = line.glyphs().getFirst().area().x0();
+            return middle >= frame.top() && middle <= frame.bottom() && left >= frame.x0() - 1 && left <= frame.x1();
+        }
+
+        /** @return тип врезки по метке в её начале ({@link #NOTE_LABELS}); без метки — NOTE */
+        private static String noteType(String text) {
+            String start = NOTE_LEAD.matcher(text).replaceFirst("");
+            return NOTE_LABELS.stream().filter(label -> start.startsWith(label.getKey())).map(Map.Entry::getValue)
+                    .findFirst().orElse("NOTE");
         }
 
         /** Отступ первой строки или конец предыдущего абзаца короткой строкой. */
@@ -700,8 +900,17 @@ public final class PdfMarkdown {
         private void flushParagraph() {
             if (!paragraph.isEmpty()) {
                 String text = SYLLABLE_BREAK.matcher(paragraph).replaceAll("");
-                out.add(quote ? NOTE_MARK + "\n> " + text : text);
+                String type = noteType(text);
+                if (quote && out.size() == calloutEnd && !NOTE_LEAD.matcher(text).replaceFirst("").startsWith(type)) {
+                    // Следующий абзац той же врезки (между ними ничего не выведено): врезка не рвётся на куски.
+                    out.removeLast();
+                    out.add(">");
+                    out.add("> " + text);
+                } else {
+                    out.add(quote ? "> [!" + type + "]\n> " + text : text);
+                }
                 out.add("");
+                calloutEnd = quote ? out.size() : -1;
                 paragraph.setLength(0);
             }
         }

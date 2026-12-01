@@ -1,12 +1,11 @@
 package com.mindry.pdf;
 
 import static com.mindry.pdf.PdfMarkdown.HEADING_JOIN_SPACING;
-import static com.mindry.pdf.PdfMarkdown.HEADING_LEVELS;
 import static com.mindry.pdf.PdfMarkdown.MAX_LEVEL;
 import static com.mindry.pdf.PdfMarkdown.MIN_HEADING_GLYPHS;
+import static com.mindry.pdf.PdfMarkdown.headingSize;
 import static com.mindry.pdf.PdfMarkdown.isHeadingLine;
 import static com.mindry.pdf.PdfMarkdown.plain;
-import static com.mindry.pdf.PdfMarkdown.rounded;
 import static com.mindry.pdf.PdfMarkdown.visible;
 
 import java.text.Normalizer;
@@ -35,7 +34,10 @@ import com.mindry.pdf.PdfMarkdown.Line;
  * <li>Строка, которая покрывает меньше, но соседняя (предыдущая или следующая строка страницы) с совпавшей строкой
  * той же закладки, а её буквы идут в названии по порядку («CHAPTER 3» над
  * «Introducing IoC and DI in Spring»), входит в тот же заголовок; на размеры уровней она не влияет.</li>
- * <li>Уровень — место глубины закладки среди глубин совпавших закладок фрагмента: самая верхняя — {@code #}.</li>
+ * <li>Уровень — глубина закладки от глав ({@link PdfReader#fromChapters}): глава — {@code #}, раздел — {@code ##} и т. д.
+ * (решение владельца 01.12) — у одной книги одинаково при любом диапазоне страниц.</li>
+ * <li>Номер в начале или в конце не мешает: строка «Pattern Matching for Java Objects 1» — закладка «1. Pattern Matching
+ * for Java Objects» (Mughal), сравниваются и названия без цифр.</li>
  * </ul>
  *
  * @param matched     строка → её закладка (по тождеству строки)
@@ -43,12 +45,21 @@ import com.mindry.pdf.PdfMarkdown.Line;
  * @param depthLevels глубина закладки → уровень; пусто — закладок нет или ни одна не совпала, уровни по размеру
  * @param sizeLevels  размер совпавшего заголовка → уровень первого совпадения этого размера
  * @param smallest    наименьший размер совпавшего заголовка
- * @param extras      размеры заголовков мельче {@code smallest} (их нет в закладках), от крупного: столько, чтобы
- *                    вместе с уровнями закладок было не меньше {@link PdfMarkdown#HEADING_LEVELS} уровней, но хотя бы один
- *                    (закладки только у глав: глава, раздел, подраздел — как по размеру шрифта)
+ * @param extras      размеры заголовков мельче {@code smallest} (их нет в закладках), от крупного. Близкие размеры
+ *                    (не мельче {@link #SAME_LEVEL_SHARE} самого крупного в уровне) — один уровень ({@link #extraLevel}):
+ *                    подразделы Boyarsky 830 — 23 пт в главе 1 и 22 пт в главе 2. Уровней — до {@code ####}
+ *                    ({@link #DEEPEST_HEADING}, требование владельца 01.12), но хотя бы один (закладки только у глав)
  */
 record BookmarkOutline(Map<Line, Bookmark> matched, Set<Line> attached, Map<Integer, Integer> depthLevels,
                        Map<Float, Integer> sizeLevels, float smallest, List<Float> extras) {
+
+    /** Размер заголовка не мельче этой доли самого крупного размера уровня — тот же уровень. */
+    private static final float SAME_LEVEL_SHARE = 0.95f;
+    /** Самый глубокий уровень заголовка — {@code ####}. */
+    private static final int DEEPEST_HEADING = 4;
+
+    /** Номер раздела в начале названия закладки: «4.2.5. The boolean Type…» → «4.2.5». */
+    private static final java.util.regex.Pattern LEADING_NUMBER = java.util.regex.Pattern.compile("^(\\d+(\\.\\d+)*)");
 
     /** Закладка, которая короче строки, совпадает с ней, если в ней не меньше стольких букв и цифр. */
     private static final int MIN_TITLE_KEY = 4;
@@ -68,11 +79,9 @@ record BookmarkOutline(Map<Line, Bookmark> matched, Set<Line> attached, Map<Inte
         if (matched.isEmpty()) {
             return NONE;
         }
-        List<Integer> ordered = matched.values().stream().map(Bookmark::depth).distinct().sorted().toList();
         Map<Integer, Integer> depthLevels = new HashMap<>();
-        for (int index = 0; index < ordered.size(); index++) {
-            depthLevels.put(ordered.get(index), Math.min(MAX_LEVEL, index + 1));
-        }
+        matched.values().forEach(bookmark -> depthLevels.put(bookmark.depth(), Math.min(MAX_LEVEL, bookmark.depth())));
+        int deepest = depthLevels.values().stream().max(Integer::compare).orElse(0);
         Map<Float, Integer> sizeLevels = new HashMap<>();
         List<Float> unmatched = new ArrayList<>();
         for (List<Line> lines : pages) {
@@ -81,7 +90,7 @@ record BookmarkOutline(Map<Line, Bookmark> matched, Set<Line> attached, Map<Inte
                 if (!isHeadingLine(visible, body)) {
                     continue;
                 }
-                float size = rounded(visible.getFirst().size());
+                float size = headingSize(visible);
                 Bookmark bookmark = matched.get(line);
                 if (bookmark == null) {
                     if (visible.size() >= MIN_HEADING_GLYPHS) {
@@ -93,16 +102,53 @@ record BookmarkOutline(Map<Line, Bookmark> matched, Set<Line> attached, Map<Inte
             }
         }
         float smallest = sizeLevels.keySet().stream().min(Float::compare).orElse(0f);
-        List<Float> extras = unmatched.stream().filter(size -> size < smallest).distinct().sorted(Comparator.reverseOrder())
-                .limit(Math.max(1, HEADING_LEVELS - depthLevels.size())).toList();
-        return new BookmarkOutline(matched, attached, depthLevels, sizeLevels, smallest, extras);
+        // Только крупнее основного шрифта: строка размера основного (жирная другого семейства — варианты ответов и
+        // названия врезок Boyarsky 829) заголовком становится лишь по закладке или отдельно стоящей жирной строкой.
+        List<Float> extras = new ArrayList<>();
+        int levels = 0;
+        Float head = null;
+        for (Float size : unmatched.stream().filter(size -> size < smallest && size > body.size()).distinct()
+                .sorted(Comparator.reverseOrder()).toList()) {
+            if (head == null || size < SAME_LEVEL_SHARE * head) {
+                levels++;
+                head = size;
+            }
+            if (levels > Math.max(1, DEEPEST_HEADING - deepest)) {
+                break;
+            }
+            extras.add(size);
+        }
+        return new BookmarkOutline(matched, attached, depthLevels, sizeLevels, smallest, List.copyOf(extras));
+    }
+
+    /** @return уровень размера среди {@code extras} от 0 (близкие размеры — один уровень); -1 — размера там нет */
+    int extraLevel(float size) {
+        int level = -1;
+        Float head = null;
+        for (Float extra : extras) {
+            if (head == null || extra < SAME_LEVEL_SHARE * head) {
+                level++;
+                head = extra;
+            }
+            if (extra == size) {
+                return level;
+            }
+        }
+        return -1;
+    }
+
+    /** @return сколько уровней дают {@code extras} */
+    int extraLevels() {
+        return extras.isEmpty() ? 0 : extraLevel(extras.getLast()) + 1;
     }
 
     /** Сопоставление строк шрифта заголовка одной страницы с её закладками (см. описание записи). */
     private static void match(List<Line> page, List<Bookmark> bookmarks, Body body, Map<Line, Bookmark> matched,
                               Set<Line> attached) {
         List<Line> lines = page.stream().sorted(Comparator.comparingDouble(Line::bottom)).toList();
-        List<Boolean> heading = lines.stream().map(line -> isHeadingLine(visible(line), body)).toList();
+        // Кандидаты — строки шрифта заголовка и жирные строки размера основного текста (JLS 21, {@link PdfMarkdown#isBoldLine}).
+        List<Boolean> heading = lines.stream()
+                .map(line -> isHeadingLine(visible(line), body) || PdfMarkdown.isBoldLine(visible(line), body)).toList();
         for (int start = 0; start < lines.size(); start++) {
             if (!heading.get(start)) {
                 continue;
@@ -120,6 +166,11 @@ record BookmarkOutline(Map<Line, Bookmark> matched, Set<Line> attached, Map<Inte
                     && block.stream().allMatch(line -> key(candidate.title()).contains(key(plain(line)))) ? candidate : null;
             for (Line line : block) {
                 Bookmark own = whole != null ? whole : best(key(plain(line)), bookmarks);
+                // Выделенная строка размера основного текста (не шрифт заголовка) — заголовок, только если начинается
+                // с номера закладки: курсивные термины грамматики JLS («UnicodeEscape:») похожи на «3.3. Unicode Escapes».
+                if (own != null && !isHeadingLine(visible(line), body) && !sameNumber(plain(line), own.title())) {
+                    own = null;
+                }
                 if (own != null) {
                     matched.put(line, own);
                 }
@@ -143,6 +194,12 @@ record BookmarkOutline(Map<Line, Bookmark> matched, Set<Line> attached, Map<Inte
         }
     }
 
+    /** @return у закладки нет номера в начале или строка начинается с того же номера («5.1.6.1») */
+    private static boolean sameNumber(String text, String title) {
+        java.util.regex.Matcher number = LEADING_NUMBER.matcher(title);
+        return !number.find() || text.strip().startsWith(number.group(1));
+    }
+
     /** @return закладка, которую текст покрывает полнее всех, если не меньше {@link #MIN_COVER}, иначе {@code null} */
     private static Bookmark best(String key, List<Bookmark> bookmarks) {
         Bookmark best = null;
@@ -157,8 +214,13 @@ record BookmarkOutline(Map<Line, Bookmark> matched, Set<Line> attached, Map<Inte
         return best;
     }
 
-    /** @return доля названия закладки, которую покрывает текст строки (0 — не совпадает) */
+    /** @return доля названия закладки, которую покрывает текст строки, — с цифрами или без (0 — не совпадает) */
     static float cover(String key, String title) {
+        float exact = keyCover(key, title);
+        return exact > 0 ? exact : keyCover(key.replaceAll("\\d+", ""), title.replaceAll("\\d+", ""));
+    }
+
+    private static float keyCover(String key, String title) {
         if (key.isEmpty() || title.isEmpty()) {
             return 0;
         }
@@ -180,8 +242,7 @@ record BookmarkOutline(Map<Line, Bookmark> matched, Set<Line> attached, Map<Inte
     }
 
     private static float size(Line line) {
-        List<Glyph> visible = visible(line);
-        return visible.isEmpty() ? 0 : visible.getFirst().size();
+        return headingSize(visible(line));
     }
 
     boolean present() {
