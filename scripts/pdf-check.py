@@ -43,7 +43,7 @@ BOOKS = {
                   callout=dict(fonts=set())),
     # Новые книги (02.12): врезки по метке NOTE — проверка врезок по шрифту к ним не подходит, отчёт «лишние врезки»
     # читается вручную, до общей проверки (срез 5 правил разбора PDF).
-    "lauret": dict(file="Lauret The Design of Web APIs 2nd.pdf", pages=(39, 124), callout=dict(fonts=set())),
+    "lauret": dict(file="Lauret The Design of Web APIs 2nd.pdf", pages=(39, 132), callout=dict(fonts=set())),
     "dynowski": dict(file="Dynowski Learning API Styles.pdf", pages=(31, 129), callout=dict(fonts=set())),
 }
 MONO = re.compile(r"Mono|Courier|Menlo|Code|Consol|Typewriter", re.I)

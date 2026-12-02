@@ -399,6 +399,45 @@ class PdfMarkdownTest {
                 .doesNotContain("\uF0A1");
     }
 
+    @Test
+    void runningHeadsAboveTextBlockAreRemovedEvenWhenMatchingBookmark() {
+        // Lauret стр. 53: колонтитул «1.6 Designing APIs step by step 15» — тем же семейством и размером, что текст, но
+        // жирным курсивом; на этой же странице начинается раздел 1.6 (закладка). Колонтитулы — всё выше блока текста
+        // (Р9): убираются; заголовок внутри блока остаётся.
+        String[] heads = {"12 CHAPTER 1 What is API design?", "1.5 How do we design web APIs? 13", "14 CHAPTER 1 What is API design?",
+                "1.6 Designing APIs step by step 15"};
+        List<PdfPage> pages = new ArrayList<>();
+        for (int index = 0; index < heads.length; index++) {
+            List<Glyph> glyphs = new ArrayList<>(word(heads[index], SERIF + "-BoldItalic", 15, SERIF_WIDTH, LEFT, 40));
+            glyphs.addAll(word("Body text at the top of the text block of the page, main font.", SERIF, 15, SERIF_WIDTH, LEFT, 80));
+            glyphs.addAll(word("Body text of the page with enough words to be the main font of it.", SERIF, 15, SERIF_WIDTH, LEFT, 300));
+            List<Bookmark> bookmarks = List.of();
+            if (index == heads.length - 1) {
+                glyphs.addAll(word("1.6 Designing APIs step by step", SANS_BOLD, 21.2f, 12, LEFT, 200));
+                bookmarks = List.of(new Bookmark("1.6 Designing APIs step by step", 2));
+            }
+            pages.add(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks));
+        }
+
+        String markdown = PdfMarkdown.build(pages, "", List.of()).markdown();
+
+        assertThat(markdown).doesNotContain("step by step 15", "CHAPTER").contains("# 1.6 Designing APIs step by step\n");
+    }
+
+    @Test
+    void numberAtLineStartInsideParagraphIsNotHangingLabel() {
+        // Lauret стр. 44: «…The Kitchen Radar in figure / 1.5 has an interface…» — номер рисунка в начале строки, следующая
+        // строка — у левого края: это продолжение абзаца, а не метка висячего отступа.
+        List<Glyph> glyphs = new ArrayList<>();
+        glyphs.addAll(word("Transposing the flaws we may find in APIs to an everyday object helps. The Kitchen Radar in figure", SERIF, 15, SERIF_WIDTH, LEFT, 100));
+        glyphs.addAll(word("1.5 has an interface that doesn't help us determine what it is or how to operate it at", SERIF, 15, SERIF_WIDTH, LEFT, 100 + LEADING));
+        glyphs.addAll(word("all, and pressing the button appears to start it, but it stops when we release the button.", SERIF, 15, SERIF_WIDTH, LEFT, 100 + 2 * LEADING));
+
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
+
+        assertThat(markdown).contains("in figure 1.5 has an interface").doesNotContain("figure\n");
+    }
+
     /** Слово или строка: буквы одна за другой, пробел — пустое место шириной в букву. */
     private static List<Glyph> word(String text, String font, float size, float width, float x, float bottom) {
         List<Glyph> glyphs = new ArrayList<>();

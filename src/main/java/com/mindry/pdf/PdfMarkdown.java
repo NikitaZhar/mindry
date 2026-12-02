@@ -102,6 +102,15 @@ public final class PdfMarkdown {
     static final int MIN_HEADING_GLYPHS = 3;
     private static final float MARGIN_SHARE = 0.15f;
     private static final int RUNNING_PAGES = 2;
+    /** Колонтитул есть у книги, если строки вне блока текста — хотя бы на такой доле страниц фрагмента. */
+    private static final float RUNNING_SHARE = 0.5f;
+    /**
+     * Блок текста определяется по фрагменту не короче стольких страниц: на одной-двух страницах верх блока — первая строка
+     * текста, и заголовок над ней казался бы колонтитулом. Короче — колонтитулы по повтору и номеру страницы.
+     */
+    private static final int BLOCK_PAGES = 4;
+    /** Строка основного текста для границ блока — не короче стольких букв (не номер, не одно слово). */
+    private static final int BLOCK_LINE_GLYPHS = 20;
     /** Продолжение сноски — в нижней части страницы, ниже этой доли высоты. */
     private static final float FOOTNOTE_AREA = 0.6f;
     private static final int LABEL_LOOKAHEAD = 7;
@@ -404,8 +413,8 @@ public final class PdfMarkdown {
 
     /** Строки без колонтитулов, номеров страниц и строк-мусора по шаблонам. */
     private static List<List<Line>> withoutJunk(List<PdfPage> pages, List<List<Line>> read, List<Pattern> junk, Body body) {
-        List<List<Line>> lines = read.stream().map(page -> page.stream().map(line -> stripJunk(line, junk))
-                .filter(Objects::nonNull).toList()).toList();
+        List<List<Line>> lines = outsideBlock(read.stream().map(page -> page.stream().map(line -> stripJunk(line, junk))
+                .filter(Objects::nonNull).toList()).toList(), body);
         Map<String, Integer> repeats = new HashMap<>();
         for (int index = 0; index < pages.size(); index++) {
             float height = pages.get(index).height();
@@ -420,9 +429,16 @@ public final class PdfMarkdown {
             List<Bookmark> marks = pages.get(index).bookmarks();
             kept.add(lines.get(index).stream().filter(line -> {
                 String text = plain(line);
-                return !inMargin(line, height) || isCodeLine(line) || isBookmarkTitle(line, marks)
+                // Строка в поле с номером этой страницы на краю — колонтитул, даже если совпала с закладкой раздела,
+                // начатого на этой странице (Lauret стр. 53: «1.6 Designing APIs step by step 15»): у заголовка номера
+                // страницы нет.
+                // Строка основного текста — того же стиля, что основной текст (шрифт с начертанием): колонтитул Lauret
+                // набран тем же семейством и размером, но полужирным курсивом.
+                boolean bodyText = styleOf(visible(line)).equals(body.style());
+                boolean numbered = expected != null && !bodyText && expected.equals(edgeNumber(spaced(line)));
+                return !inMargin(line, height) || isCodeLine(line) || isBookmarkTitle(line, marks) && !numbered
                         || (repeats.getOrDefault(runningKey(line), 0) < RUNNING_PAGES && !PAGE_NUMBER.matcher(text).matches()
-                        && (expected == null || body.isBodyLine(line) || !expected.equals(edgeNumber(spaced(line)))));
+                        && (expected == null || bodyText || !expected.equals(edgeNumber(spaced(line)))));
             }).toList());
         }
         return kept;
@@ -462,6 +478,33 @@ public final class PdfMarkdown {
             previous = glyph;
         }
         return text.toString().replaceAll("\\s+", " ").strip();
+    }
+
+    /**
+     * Колонтитулы — элементом, по месту (Р9, решение владельца 02.12): блок текста фрагмента — от верха самой высокой до
+     * низа самой низкой строки основного текста (стиль основного текста, не короче {@link #BLOCK_LINE_GLYPHS} букв) на
+     * всех страницах. Если строки выше блока есть хотя бы на {@link #RUNNING_SHARE} страниц — у книги верхний колонтитул,
+     * и все строки выше блока убираются; так же строки ниже блока. Книга без колонтитулов (Dynowski — выше блока
+     * подписи рисунков на четверти страниц) не трогается. Название раздела, номер страницы и закладки не важны. Фрагмент
+     * короче {@link #BLOCK_PAGES} страниц не трогается.
+     *
+     * @param pages строки страниц
+     * @return строки страниц без колонтитулов
+     */
+    private static List<List<Line>> outsideBlock(List<List<Line>> pages, Body body) {
+        List<Line> text = pages.stream().flatMap(List::stream)
+                .filter(line -> visible(line).size() >= BLOCK_LINE_GLYPHS && styleOf(visible(line)).equals(body.style())).toList();
+        if (text.isEmpty() || pages.size() < BLOCK_PAGES) {
+            return pages;
+        }
+        float blockTop = (float) text.stream().mapToDouble(PdfMarkdown::top).min().orElse(0);
+        float blockBottom = (float) text.stream().mapToDouble(Line::bottom).max().orElse(0);
+        java.util.function.Predicate<Line> above = line -> line.bottom() < blockTop - 1;
+        java.util.function.Predicate<Line> below = line -> top(line) > blockBottom + 1;
+        boolean heads = pages.stream().filter(page -> page.stream().anyMatch(above)).count() >= RUNNING_SHARE * pages.size();
+        boolean feet = pages.stream().filter(page -> page.stream().anyMatch(below)).count() >= RUNNING_SHARE * pages.size();
+        return pages.stream().map(page -> page.stream()
+                .filter(line -> !(heads && above.test(line)) && !(feet && below.test(line))).toList()).toList();
     }
 
     /** @return номер в начале или в конце строки ({@link #EDGE_NUMBER}) или {@code null} */
@@ -695,7 +738,7 @@ public final class PdfMarkdown {
                 if (level > 0) {
                     heading(level, text(line.glyphs(), false).strip(), spacing, headingSize(visible), style.outline().matched().get(line));
                 } else {
-                    textLine(line, visible, spacing);
+                    textLine(line, visible, spacing, next);
                 }
             }
             previousBottom = line.bottom();
@@ -823,7 +866,7 @@ public final class PdfMarkdown {
             lastHeadingLevel = level;
         }
 
-        private void textLine(Line line, List<Glyph> visible, float spacing) {
+        private void textLine(Line line, List<Glyph> visible, float spacing, Line following) {
             String plain = text(line.glyphs(), false).strip();
             boolean bullet = isBulletLine(line);
             // Маркер пункта в текст не идёт: вместо него «- » (у символьных шрифтов знак без своего вида — «≣»).
@@ -831,7 +874,7 @@ public final class PdfMarkdown {
             String markdown = inline(shown, line.bottom());
             boolean caption = CAPTION.matcher(plain).find();
             float paragraphSpacing = PARAGRAPH_SPACING * Math.max(style.leading(), MIN_LINE_SPACING * visible.getFirst().size());
-            boolean breaks = spacing > paragraphSpacing || caption || bullet || startsParagraph(line);
+            boolean breaks = spacing > paragraphSpacing || caption || bullet || startsParagraph(line, following);
             if (breaks) {
                 flushParagraph();
             }
@@ -908,16 +951,36 @@ public final class PdfMarkdown {
             return middle >= frame.top() && middle <= frame.bottom() && left >= frame.x0() - 1 && left <= frame.x1();
         }
 
-        /** Отступ первой строки или конец предыдущего абзаца короткой строкой. */
-        private boolean startsParagraph(Line line) {
+        /**
+         * Отступ первой строки или конец предыдущего абзаца короткой строкой. Номер в начале строки («1.4», «a)») —
+         * метка висячего отступа, только если это подтверждает следующая строка: начинается под текстом после номера
+         * или сама с номера у того же края. Иначе это число внутри абзаца, перенесённое в начало строки («…in figure /
+         * 1.5 has an interface…», Lauret стр. 44), и отступа нет.
+         *
+         * @param next следующая строка страницы или {@code null}
+         */
+        private boolean startsParagraph(Line line, Line next) {
             if (previousText == null) {
                 return false;
             }
             float size = body.size();
-            boolean indented = textStart(line) > textStart(previousText) + INDENT_SHARE * size;
+            float start = isHangingLabel(line, next) ? textStart(line) : firstVisible(line).area().x0();
+            boolean indented = start > textStart(previousText) + INDENT_SHARE * size;
             boolean previousShort = previousText.glyphs().getLast().area().x1() < textRight - SHORT_LINE_SHARE * size
                     && SENTENCE_END.matcher(plain(previousText)).find();
             return indented || previousShort;
+        }
+
+        /** @return строка начинается номером висячего отступа, и следующая строка это подтверждает ({@link #startsParagraph}) */
+        private boolean isHangingLabel(Line line, Line next) {
+            float raw = firstVisible(line).area().x0();
+            float text = textStart(line);
+            if (text <= raw || next == null || firstVisible(next) == null) {
+                return false;
+            }
+            float tolerance = INDENT_SHARE * body.size();
+            float nextRaw = firstVisible(next).area().x0();
+            return Math.abs(nextRaw - text) <= tolerance || textStart(next) > nextRaw && Math.abs(nextRaw - raw) <= tolerance;
         }
 
         /** Левый край текста строки без маркера списка и без метки висячего отступа («1.4», «a)»). */

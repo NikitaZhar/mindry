@@ -21,7 +21,7 @@ run "OCP Java SE 21 and SE 17 - revised.pdf" 24 528 mughal
 run "Pro Spring 6_6Ed.pdf" 23 165 pro-spring-6
 run "jls21.pdf" 17 147 jls21
 run "Pluta Exam Ref AZ-104 Microsoft Azure Administrator.pdf" 16 73 pluta
-run "Lauret The Design of Web APIs 2nd.pdf" 39 124 lauret
+run "Lauret The Design of Web APIs 2nd.pdf" 39 132 lauret
 run "Dynowski Learning API Styles.pdf" 31 129 dynowski
 
 echo "Готово: $(ls "$OUT"/*.md | wc -l) файлов в $OUT"

@@ -15,5 +15,17 @@ services:
     volumes:
       - mindry-data:/var/lib/postgresql/data
 
+  docling:
+    # Docling Serve — разбор PDF моделью разметки страниц, для сравнения с разбором Mindry (запись §75 стенограммы).
+    # Профиль docling: обычный «docker compose up -d» его не запускает; запуск — «docker compose --profile docling up -d».
+    # Образ — несколько гигабайт (модели внутри). DOCLING_SERVE_MAX_SYNC_WAIT — сколько секунд сервис ждёт разбора
+    # одного запроса, прежде чем ответить ошибкой (фрагмент книги на CPU разбирается минуты).
+    image: quay.io/docling-project/docling-serve
+    profiles: ["docling"]
+    environment:
+      DOCLING_SERVE_MAX_SYNC_WAIT: "3600"
+    ports:
+      - "5001:5001"
+
 volumes:
   mindry-data:
