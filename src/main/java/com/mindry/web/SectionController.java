@@ -88,27 +88,21 @@ public class SectionController {
     }
 
     /**
-     * Сохраняет узел из окна «Изменить»: название, текст и заголовки внутри текста, затем флажок «Вопросы» — поставлен
-     * ({@link QuizService#addBlock}) или снят ({@link QuizService#removeBlock}). Нарушение правил флажка — строкой на
-     * странице.
+     * Сохраняет узел из окна «Изменить»: название, текст и заголовки внутри текста вместе с флажком «Вопросы» — одной
+     * транзакцией ({@link QuizService#saveNode}). Отказ (текст без заголовка узла, правила флажка) — окно открывается
+     * снова с текстом пользователя и ошибкой; не сохраняется ничего.
      *
      * @return страница раздела или она же с открытым окном и ошибкой
      */
     @PostMapping("/sections/{id}")
     public String update(@PathVariable long id, @ModelAttribute("editForm") SectionForm form,
-                         BindingResult binding, Model model, RedirectAttributes redirect) {
+                         BindingResult binding, Model model) {
         try {
-            boolean flagged = sections.section(id).quiz();
-            sections.saveSection(id, form.getMarkdown());
-            if (form.isQuiz() && !flagged) {
-                quiz.addBlock(id);
-            } else if (!form.isQuiz() && flagged) {
-                quiz.removeBlock(id);
-            }
+            quiz.saveNode(id, form.getMarkdown(), form.isQuiz());
             return "redirect:/sections/" + id;
         } catch (QuizException refused) {
-            redirect.addFlashAttribute("blockProblems", refused.problems());
-            return "redirect:/sections/" + id;
+            binding.rejectValue("quiz", "refused", String.join(" ", refused.problems()));
+            return render(model, sections.reading(id), EDIT_DIALOG);
         } catch (ImportException refused) {
             binding.rejectValue("markdown", "refused", refused.getMessage());
             return render(model, sections.reading(id), EDIT_DIALOG);

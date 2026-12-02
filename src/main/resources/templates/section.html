@@ -112,6 +112,7 @@
         <!-- Флажок «Вопросы» (§0б, п. 11–15): блок вопросов — текст узла и всё под ним; вложенных блоков нет. -->
         <label class="checkbox"><input type="checkbox" th:field="*{quiz}"
                th:disabled="${!reading.ownBlock() and !reading.canAddBlock()}"> Вопросы</label>
+        <p class="error" th:if="${#fields.hasErrors('quiz')}" th:errors="*{quiz}"></p>
         <p class="hint" th:if="${reading.ownBlock()}">Снять флажок — вопросы блока
             (<span th:text="${quiz != null ? quiz.total() : 0}">0</span>) и история ответов удалятся.</p>
         <p class="hint" th:if="${reading.canAddBlock() and reading.block().below().isEmpty()}">Блок вопросов — текст

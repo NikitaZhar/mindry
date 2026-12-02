@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mindry.library.ImportException;
 import com.mindry.library.OutlineNode;
 import com.mindry.library.Section;
 import com.mindry.library.SectionService;
@@ -48,6 +49,27 @@ public class QuizService {
         this.json = json;
         this.transactions = transactions;
         this.clock = clock;
+    }
+
+    /**
+     * Сохраняет узел из окна «Изменить» ({@link SectionService#saveSection}) и его флажок «Вопросы» — поставлен
+     * ({@link #addBlock}) или снят ({@link #removeBlock}) — одной транзакцией. Правила флажка проверяются по уже новому
+     * тексту (флажок и текст ставятся вместе); при отказе не сохраняется ничего — ни текст, ни флажок.
+     *
+     * @param quiz флажок в окне «Изменить»
+     * @throws QuizException   если флажок поставить нельзя (п. 12)
+     * @throws ImportException если текст не начинается с заголовка узла
+     */
+    public void saveNode(long id, String markdown, boolean quiz) {
+        transactions.executeWithoutResult(status -> {
+            boolean flagged = sections.section(id).quiz();
+            sections.saveSection(id, markdown);
+            if (quiz && !flagged) {
+                addBlock(id);
+            } else if (!quiz && flagged) {
+                removeBlock(id);
+            }
+        });
     }
 
     /**
@@ -178,7 +200,7 @@ public class QuizService {
         problems.addAll(QuizAudit.check(quiz));
         List<OutlineNode> subtree = sections.subtree(blockId);
         if (problems.isEmpty()) {
-            checkSections(quiz, subtree, problems);
+            checkSections(quiz, block, subtree, problems);
         }
         if (!problems.isEmpty()) {
             throw new QuizException(problems);
@@ -193,11 +215,12 @@ public class QuizService {
     }
 
     /**
-     * Раздел вопроса — узел или заголовок под узлом с флажком; у каждого из них с текстом есть хотя бы один вопрос
-     * (о нём самом или о его подразделах) — правило полноты.
+     * Раздел вопроса — сам узел с флажком (его вводный текст; технический проект §0б, п. 13) или узел и заголовок под
+     * ним; у каждого узла под ним с текстом есть хотя бы один вопрос (о нём самом или о его подразделах) — правило
+     * полноты. Вопрос к вводному тексту узла с флажком разрешён, но не обязателен (решение владельца 02.12).
      */
-    private void checkSections(QuizFile quiz, List<OutlineNode> subtree, List<String> problems) {
-        Map<String, Long> byTitle = titles(subtree);
+    private void checkSections(QuizFile quiz, Section block, List<OutlineNode> subtree, List<String> problems) {
+        Map<String, Long> byTitle = titles(block, subtree);
         Map<Long, Integer> asked = new HashMap<>();
         for (int index = 0; index < quiz.questions().size(); index++) {
             QuizFile.Item item = quiz.questions().get(index);
@@ -228,11 +251,11 @@ public class QuizService {
      * @return вопросы для прохождения, по порядку файла: те, что пора повторить; если таких нет — все вопросы блока
      */
     public List<QuizCard> session(long blockId) {
-        requireBlock(blockId);
+        Section block = requireBlock(blockId);
         LocalDate today = LocalDate.now(clock);
         List<QuizQuestion> all = questions.findByBlock(blockId);
         List<QuizQuestion> due = all.stream().filter(question -> Review.isDue(question.box(), question.nextReview(), today)).toList();
-        Map<String, Long> byTitle = titles(sections.subtree(blockId));
+        Map<String, Long> byTitle = titles(block, sections.subtree(blockId));
         return (due.isEmpty() ? all : due).stream()
                 .map(question -> new QuizCard(question.id(), question.sectionTitle(), byTitle.get(normal(question.sectionTitle())),
                         question.question(), question.options(), question.answer(), question.explanation(), question.comment()))
@@ -301,9 +324,14 @@ public class QuizService {
         return section;
     }
 
-    private static Map<String, Long> titles(List<OutlineNode> nodes) {
+    /**
+     * @return раздел блока по названию: узлы и заголовки под узлом с флажком, затем он сам. Узел под ним с тем же
+     *         названием, что у блока, остаётся разделом своих вопросов
+     */
+    private static Map<String, Long> titles(Section block, List<OutlineNode> nodes) {
         Map<String, Long> titles = new HashMap<>();
         collect(nodes, titles);
+        titles.putIfAbsent(normal(block.heading().title()), block.id());
         return titles;
     }
 

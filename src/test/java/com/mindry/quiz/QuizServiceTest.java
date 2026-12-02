@@ -89,6 +89,16 @@ class QuizServiceTest {
     }
 
     @Test
+    void questionOnBlockOwnTitleIsAccepted() {
+        when(sections.hasText(TENANTS.id())).thenReturn(false);
+
+        int count = service.load(CHAPTER, file("Understand Microsoft Entra ID", "understand microsoft entra id"));
+
+        assertThat(count).isEqualTo(1);
+        verify(questions).save(org.mockito.ArgumentMatchers.eq(CHAPTER), org.mockito.ArgumentMatchers.eq(0), any());
+    }
+
+    @Test
     void sectionWithTextButNoQuestionsIsRefused() {
         Section schema = section(4, "Microsoft Entra Schema");
         when(sections.subtree(CHAPTER)).thenReturn(List.of(new OutlineNode(TENANTS, List.of()), new OutlineNode(schema, List.of())));
@@ -125,6 +135,24 @@ class QuizServiceTest {
         when(sections.hasTextIn(CHECK.id())).thenReturn(false);
         assertThatThrownBy(() -> service.addBlock(CHECK.id()))
                 .isInstanceOf(QuizException.class).hasMessageContaining("нет текста для вопросов");
+        verify(sections, never()).setQuiz(anyLong(), org.mockito.ArgumentMatchers.anyBoolean());
+    }
+
+    @Test
+    void refusedFlagRollsBackSavedText() {
+        PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
+        QuizService saving = new QuizService(questions, sections, new ObjectMapper(), new TransactionTemplate(manager),
+                Clock.fixed(Instant.parse("2026-11-27T10:00:00Z"), ZoneOffset.UTC));
+        when(sections.section(CHECK.id())).thenReturn(CHECK);
+        when(sections.blockOf(CHECK.id())).thenReturn(java.util.Optional.empty());
+        when(sections.hasTextIn(CHECK.id())).thenReturn(false);
+
+        assertThatThrownBy(() -> saving.saveNode(CHECK.id(), "# Knowledge check", true))
+                .isInstanceOf(QuizException.class).hasMessageContaining("нет текста для вопросов");
+
+        verify(sections).saveSection(CHECK.id(), "# Knowledge check");
+        verify(manager).rollback(any());
+        verify(manager, never()).commit(any());
         verify(sections, never()).setQuiz(anyLong(), org.mockito.ArgumentMatchers.anyBoolean());
     }
 
