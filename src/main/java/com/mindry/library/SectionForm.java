@@ -5,15 +5,14 @@ public class SectionForm {
 
     private String markdown;
 
-    /** @return форма с текстом раздела */
     /** Флажок «Вопросы» узла (технический проект §0б, п. 11). */
     private boolean quiz;
 
-    public static SectionForm of(String markdown) {
-        return of(markdown, false);
-    }
-
-    /** @param quiz у узла сейчас флажок «Вопросы» */
+    /**
+     * @param markdown текст узла с заголовками внутри
+     * @param quiz     у узла сейчас флажок «Вопросы»
+     * @return форма с текстом раздела
+     */
     public static SectionForm of(String markdown, boolean quiz) {
         SectionForm form = new SectionForm();
         form.markdown = markdown;

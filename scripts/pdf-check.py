@@ -13,8 +13,7 @@
      сравниваются; строка, которая есть только в описании картинки (таблица с кодом), — не потеря.
   3. Таблицы. Подпись «TABLE N» / «Table N» (не обычным шрифтом) — строкой текста, и сразу за ней — картинка.
   4. Повёрнутые страницы. Повёрнутые буквы — в описании картинки, а не в тексте; подпись таблицы — текстом.
-  5. Врезки. Блоки врезок книги (признак — в BOOKS: шрифт или рамка) — врезкой Obsidian `> [!ТИП]`; тип — по метке
-     в начале врезки (IMPORTANT, NOTE, EXAM TIP …), без метки — NOTE.
+  5. Врезок нет (решение владельца 02.12, правила разбора PDF Р8): в Markdown ни одной врезки Obsidian `> [!ТИП]`.
 """
 import re
 import sys
@@ -26,31 +25,23 @@ import pdfplumber
 from pypdf import PdfReader
 
 LIB = Path("library-src")
-# Врезок нет (решение владельца 02.12): ни одна строка книги не должна стать врезкой `> [!…]`; врезки книги не ожидаются.
 BOOKS = {
-    "boyarsky-829": dict(file="Boyarsky Selikoff OCP Oracle Certified Professional Exam 1Z0-829.pdf", pages=(67, 225),
-                         callout=dict(fonts=set())),
-    # Boyarsky 830: врезка — между двумя двойными линейками во всю колонку (концы линеек pdfplumber видит кривыми).
+    "boyarsky-829": dict(file="Boyarsky Selikoff OCP Oracle Certified Professional Exam 1Z0-829.pdf", pages=(67, 225)),
     "boyarsky-830": dict(file="Boyarsky Selikoff OCP Oracle Certified Professional Java SE 21 Exam 1Z0-830.pdf",
-                         pages=(76, 281), callout=dict(fonts=set())),
-    # Mughal: врезок нет (решение владельца 01.12): серые полосы «Chapter Topics», «Prerequisites» — строки текста над
-    # списком, «… Exam Objectives» — таблица (картинкой), рамки примеров кода и справок API — код.
-    "mughal": dict(file="OCP Java SE 21 and SE 17 - revised.pdf", pages=(24, 528), callout=dict(fonts=set())),
-    "pro-spring-6": dict(file="Pro Spring 6_6Ed.pdf", pages=(23, 165),
-                         callout=dict(fonts=set())),
-    "jls21": dict(file="jls21.pdf", pages=(17, 147), callout=dict(fonts=set())),
-    "pluta": dict(file="Pluta Exam Ref AZ-104 Microsoft Azure Administrator.pdf", pages=(16, 73),
-                  callout=dict(fonts=set())),
-    # Новые книги (02.12): врезки по метке NOTE — проверка врезок по шрифту к ним не подходит, отчёт «лишние врезки»
-    # читается вручную, до общей проверки (срез 5 правил разбора PDF).
-    "lauret": dict(file="Lauret The Design of Web APIs 2nd.pdf", pages=(39, 132), callout=dict(fonts=set())),
-    "dynowski": dict(file="Dynowski Learning API Styles.pdf", pages=(31, 129), callout=dict(fonts=set())),
+                         pages=(76, 281)),
+    # Mughal: серые полосы «Chapter Topics», «Prerequisites» — строки текста над списком, «… Exam Objectives» — таблица
+    # (картинкой), рамки примеров кода и справок API — код.
+    "mughal": dict(file="OCP Java SE 21 and SE 17 - revised.pdf", pages=(24, 528)),
+    "pro-spring-6": dict(file="Pro Spring 6_6Ed.pdf", pages=(23, 165)),
+    "jls21": dict(file="jls21.pdf", pages=(17, 147)),
+    "pluta": dict(file="Pluta Exam Ref AZ-104 Microsoft Azure Administrator.pdf", pages=(16, 73)),
+    "lauret": dict(file="Lauret The Design of Web APIs 2nd.pdf", pages=(39, 132)),
+    "dynowski": dict(file="Dynowski Learning API Styles.pdf", pages=(31, 129)),
+    "springboot": dict(file="Building REST APIs with Spring Boot 4.0.pdf", pages=(17, 181)),
 }
 MONO = re.compile(r"Mono|Courier|Menlo|Code|Consol|Typewriter", re.I)
 CHAPTER = re.compile(r"^(chapter\s*)?\d+\s*[.:]?\s", re.I)
 CAPTION = re.compile(r"^(TABLE|Table)\s*\d+[.-]\d+")
-LABELS = [("EXAM TIP", "TIP"), ("TIP", "TIP"), ("IMPORTANT", "IMPORTANT"), ("NEED MORE REVIEW", "NOTE"),
-          ("NOTE", "NOTE"), ("CAUTION", "CAUTION"), ("WARNING", "WARNING")]
 JUNK = re.compile(r"t\.me/|^©|doi\.org/")
 MARGIN = 0.07
 EXAMPLES = 6
@@ -116,19 +107,7 @@ class Markdown:
             match = None if fence else re.match(r"^(#{1,6}) (.+)", line)
             if match:
                 self.headings.append((len(match.group(1)), match.group(2)))
-        self.callouts = []
-        current = None
-        for line in self.lines:
-            start = re.match(r"^> \[!(\w+)\]", line)
-            if start:
-                current = [start.group(1).upper(), ""]
-                self.callouts.append(current)
-            elif line.startswith(">") and current:
-                current[1] += key(line)
-            elif not line.strip() and current is not None:
-                continue
-            else:
-                current = None
+        self.callouts = [line for line in self.lines if re.match(r"^> \[!\w+\]", line)]
 
     def image_after(self, caption_key):
         """Подпись — строкой текста (не в описании картинки), за ней в ближайших строках — картинка."""
@@ -182,81 +161,9 @@ def in_margin(line, page):
     return line["bottom"] < MARGIN * page.height or line["top"] > (1 - MARGIN) * page.height
 
 
-def table_areas(page, lines):
-    """Таблица под подписью: от подписи до последней линейки ниже, не дальше подписи следующей таблицы."""
-    # Линейка — горизонтальные отрезки одной высоты вместе; кусков больше одного — линейка таблицы по колонкам.
-    pieces = defaultdict(list)
-    for edge in page.horizontal_edges:
-        pieces[round(edge["top"])].append(edge)
-    rules = sorted((top, len(edges)) for top, edges in pieces.items()
-                   if max(edge["x1"] for edge in edges) - min(edge["x0"] for edge in edges) > 0.3 * page.width)
-    captions = [line for line in lines if CAPTION.match(line["text"]) and not is_regular(line)]
-    areas = []
-    for index, caption in enumerate(captions):
-        stop = captions[index + 1]["top"] if index + 1 < len(captions) else page.height
-        below = []
-        columned = 0
-        for top, count in rules:
-            if not caption["bottom"] < top < stop:
-                continue
-            if columned >= 3 and count == 1 and below and top - below[-1] > 3:
-                break  # сплошная линейка далеко под закрытой таблицей — уже не её (как в Tables.underCaption)
-            columned += count > 1
-            below.append(top)
-        if len(below) >= 2:
-            areas.append((caption["top"], below[-1]))
-    return areas
-
-
 def is_regular(line):
     name = font(line["chars"][0]).lower()
     return not any(mark in name for mark in ("bold", "black", "semibold", "italic", "heavy"))
-
-
-def callout_blocks(page, lines, config, tables):
-    blocks = []
-    if "fonts" in config:
-        chosen = [line for line in lines if (font(line["chars"][0]), round(line["chars"][0]["size"], 1)) in config["fonts"]
-                  and not in_margin(line, page) and not any(top <= line["top"] <= bottom for top, bottom in tables)
-                  and not CAPTION.match(line["text"])]
-        for line in chosen:
-            if blocks and line["top"] - blocks[-1][-1]["bottom"] < 1.6 * line["chars"][0]["size"]:
-                blocks[-1].append(line)
-            else:
-                blocks.append([line])
-    else:
-        for top, bottom in frames(page, config["frame"]):
-            inside = [line for line in lines if top - 1 <= line["top"] and line["bottom"] <= bottom + 1]
-            captioned = any(CAPTION.match(line["text"]) and top - 40 <= line["bottom"] <= top + 25 for line in lines)
-            if inside and not captioned and not all(MONO.search(font(line["chars"][0])) for line in inside):
-                if config["frame"] == "titled-box" and not config["titles"].match(inside[0]["text"]):
-                    continue
-                blocks.append(inside)
-    return blocks
-
-
-def frames(page, kind):
-    if kind == "corners":
-        corners = sorted(round(curve["top"]) for curve in page.curves if curve["width"] < 3 and curve["height"] < 3)
-        pairs = sorted(set(corners))
-        return [(pairs[index], pairs[index + 1]) for index in range(0, len(pairs) - 1, 2)]
-    boxes = sorted((round(rect["top"]), round(rect["bottom"])) for rect in page.rects
-                   if rect["fill"] and rect["width"] > 0.6 * page.width and 20 < rect["height"] < 0.9 * page.height)
-    outer = []
-    for top, bottom in boxes:  # вложенные и повторённые прямоугольники одной рамки — одна рамка
-        if outer and top <= outer[-1][1] - 5:
-            outer[-1] = (min(outer[-1][0], top), max(outer[-1][1], bottom))
-        else:
-            outer.append((top, bottom))
-    return outer
-
-
-def expected_type(text):
-    start = text.lstrip("■• ")
-    for label, kind in LABELS:
-        if start.startswith(label):  # метка — заглавными («example, take a look…» — не метка)
-            return kind
-    return "NOTE"
 
 
 def check(name, folder):
@@ -303,7 +210,6 @@ def check(name, folder):
                 f"стр. {page} {title}: нужен {'#' * level}, есть {'#' * md.headings[found][0]}")
     extra = [f"{'#' * level} {text}" for index, (level, text) in enumerate(md.headings) if index not in used]
 
-    pdf_callouts = []
     figures = defaultdict(list)
     tsv = Path(folder) / f"{name}.figures.tsv"
     if tsv.exists():
@@ -315,7 +221,6 @@ def check(name, folder):
         for number in range(first, last + 1):
             page = pdf.pages[number - 1]
             lines = lines_of(page)
-            tables = table_areas(page, lines)
             # 2. Код.
             for line in lines:
                 chars = [char for char in line["chars"] if char["text"].strip()]
@@ -357,36 +262,9 @@ def check(name, folder):
                 caption = re.search(r"(TABLE|Table)\s*\d+[.-]\d+", text)
                 if caption and key(caption.group(0)) not in md.text_key:
                     problems["подпись повёрнутой таблицы не текстом"].append(f"стр. {number}: {caption.group(0)}")
-            # 5. Врезки.
-            inside_figure = lambda line: any(x0 - 1 <= line["x0"] and line["x1"] <= x1 + 1
-                                             and top <= (line["top"] + line["bottom"]) / 2 <= bottom
-                                             for x0, top, x1, bottom in figures[number])
-            for block in callout_blocks(page, lines, book["callout"], tables):
-                block = [line for line in block if not inside_figure(line)]  # текст таблиц-картинок — не врезка
-                if not block:
-                    continue
-                if CAPTION.match(block[0]["text"]) or re.match(r"^Example\s*\d", block[0]["text"]):
-                    block = block[1:]  # подпись примера (JLS «Example 4.8-1. Raw Types») — подпись, а не врезка
-                    if not block:
-                        continue
-                head = key(" ".join(line["text"] for line in block))[:40]
-                pdf_callouts.append(key(" ".join(line["text"] for line in block)))
-                if len(head) < 12:
-                    continue
-                counts["врезки"] += 1
-                want = expected_type(block[0]["text"])
-                found = [kind for kind, body in md.callouts if head[:25] in body]
-                if not found:
-                    problems["врезка не врезкой"].append(f"стр. {number}: {block[0]['text'][:70]}")
-                elif want not in found:
-                    problems["врезка не того типа"].append(f"стр. {number}: нужна [!{want}], есть [!{found[0]}]: {block[0]['text'][:50]}")
-    # Врезки Markdown, которых нет среди врезок книги, — обычный текст или подпись, ставшие врезкой.
-    joined = " ".join(pdf_callouts)
-    heads = [block[:25] for block in pdf_callouts if len(block) >= 12]
-    extra_callouts = [body[:60] for kind, body in md.callouts
-                      if len(body) >= 12 and body[:25] not in joined and not any(head in body for head in heads)]
-    if extra_callouts:
-        problems["лишняя врезка (не врезка в книге)"].extend(extra_callouts)
+    # 5. Врезок нет.
+    if md.callouts:
+        problems["врезка в Markdown (врезок нет)"].extend(line[:60] for line in md.callouts)
     return counts, problems, extra
 
 

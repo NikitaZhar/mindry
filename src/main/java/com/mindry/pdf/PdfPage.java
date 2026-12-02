@@ -9,8 +9,8 @@ import java.util.List;
  * @param figures   рисунки и таблицы картинками
  * @param height    высота страницы в пунктах — по ней видны поля, где стоят колонтитулы
  * @param bookmarks закладки PDF, ведущие на эту страницу ({@link Bookmark}); пусто — закладок нет
- * @param frames    рамки врезок: текст внутри — врезка, каким бы шрифтом он ни был набран (Boyarsky 830 — между двойными
- *                  линейками: «Where Did the JRE Go?» и заметки)
+ * @param frames    рамки из двойных линеек (Boyarsky 830: «Where Did the JRE Go?», заметки): строка внутри — не заголовок,
+ *                  если её нет в закладках; врезкой текст не оформляется (Р8)
  */
 public record PdfPage(List<Glyph> glyphs, List<Figure> figures, float height, List<Bookmark> bookmarks, List<Area> frames) {
 
@@ -19,7 +19,7 @@ public record PdfPage(List<Glyph> glyphs, List<Figure> figures, float height, Li
         this(glyphs, figures, height, List.of(), List.of());
     }
 
-    /** Страница без рамок врезок. */
+    /** Страница без рамок из двойных линеек. */
     public PdfPage(List<Glyph> glyphs, List<Figure> figures, float height, List<Bookmark> bookmarks) {
         this(glyphs, figures, height, bookmarks, List.of());
     }

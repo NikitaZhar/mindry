@@ -17,8 +17,8 @@ import com.mindry.text.Footnotes;
 
 /**
  * Сборка Markdown из прочитанных страниц PDF — по шрифтам и положению строк, без догадок по смыслу текста.
- * Правила проверены прототипом на трёх книгах (Boyarsky 830 гл. 2, Pro Spring 6 стр. 23–39, OCP Java SE 21/17
- * стр. 244–270; 26.11.2026). Без PDF и без базы — проверяется тестом.
+ * Правила — {@code docs/правила разбора PDF.md}; проверяются регрессией по девяти книгам ({@code scripts/pdf-regression.sh},
+ * {@code scripts/pdf-check.py}). Без PDF и без базы — проверяется тестом.
  * <ul>
  *   <li><b>Код.</b> Строка почти целиком моноширинным шрифтом — строка кода; строки подряд — блок {@code ```};
  *   отступы и пробелы — по просветам в ширинах моноширинной буквы; большое расстояние между строками — пустая
@@ -34,7 +34,9 @@ import com.mindry.text.Footnotes;
  *   выводятся; выделить заметку пользователь может сам.</li>
  *   <li><b>Сноски.</b> Мелкая цифра, поднятая над строкой, — ссылка {@code [^N]}; строка, начинающаяся мелкой цифрой, —
  *   текст сноски {@code [^N]: …}; тексты сносок ставятся перед заголовком, следующим за ссылкой, метки без повторов между главами ({@link Footnotes}).</li>
- *   <li><b>Мусор.</b> Колонтитулы — строки в верхней и нижней 15% страницы, повторённые хотя бы на двух страницах
+ *   <li><b>Мусор.</b> Сначала колонтитулы элементом ({@link #outsideBlock}): всё выше и ниже блока основного текста
+ *   фрагмента, если такие строки есть хотя бы на половине страниц (фрагмент от 4 страниц). Затем — колонтитулы,
+ *   которые остались: строки в верхней и нижней 15% страницы, повторённые хотя бы на двух страницах
  *   (цифры не сравниваются), и строки поля с номером этой страницы в начале или в конце: номер книги = номер страницы
  *   фрагмента + сдвиг, сдвиг — по повторённым колонтитулам («Chapter summary CHAPTER 1 61» встречается раз в главе),
  *   кроме строк основного шрифта («…the value is 61» внизу страницы 61 — текст); номер страницы в поле; строки по шаблонам из настроек (водяные знаки и т. п.).</li>
@@ -48,6 +50,11 @@ public final class PdfMarkdown {
     /** Вид куска строки обычным шрифтом ({@link #kind}). */
     static final String TEXT_KIND = "text";
 
+    /**
+     * Метка моноширинности перед именем шрифта строки кода, узнанной по фону ({@code PdfReader.onStripes}): шрифт таких
+     * строк не моноширинный, а {@link #isMono} по метке считает их кодом.
+     */
+    static final String CODE_FONT = "Mono:";
     /** Моноширинный шрифт (код); «Typewriter» — LucidaSansTypewriterStd, запросы REST у Pluta. */
     private static final Pattern MONO = Pattern.compile("(?i)mono|courier|code|menlo|consol|typewriter");
     /** Метка варианта ответа в начале строки («A. _», «1.») — такая строка не заголовок. */
@@ -87,9 +94,16 @@ public final class PdfMarkdown {
     /** Поднятые над строкой буквы мельче этой доли основного размера — номер сноски. */
     private static final float SUPERSCRIPT_SHARE = 0.8f;
     private static final float PARAGRAPH_SPACING = 1.25f;
-    /** Межстрочный интервал строки не меньше её размера шрифта во столько раз (для врезок другим шрифтом). */
+    /**
+     * Межстрочный интервал строки — не меньше её размера шрифта во столько раз: порог нового абзаца, когда интервал
+     * фрагмента меньше (или не измерен).
+     */
     private static final float MIN_LINE_SPACING = 1.25f;
     private static final float CODE_BLANK_SPACING = 1.6f;
+    /** Шаг строк кода по фону (каждая строка на своей полосе) больше обычного во столько раз. */
+    private static final float STRIPE_PITCH = 1.25f;
+    /** Символ пробела в коде — пробел, если просвет между буквами вокруг него не уже этого (пункты). */
+    private static final float MIN_SPACE_WIDTH = 1;
     static final float HEADING_JOIN_SPACING = 1.6f;
     private static final float DEFAULT_LEADING = 1.2f;
     private static final float INDENT_SHARE = 0.8f;
@@ -181,12 +195,13 @@ public final class PdfMarkdown {
      *         до самого текста, просвета нет) или просвет больше пробела между буквами
      */
     static boolean isBulletLine(Line line) {
-        List<Glyph> visible = visible(line);
+        // Неразрывный пробел после маркера (Building REST APIs with Spring Boot 4.0: «●» и несколько U+00A0) — тоже пробел.
+        List<Glyph> visible = line.glyphs().stream().filter(glyph -> !glyph.text().replace('\u00A0', ' ').isBlank()).toList();
         if (visible.size() < 2 || !isMarker(visible.getFirst().text())) {
             return false;
         }
         int marker = line.glyphs().indexOf(visible.getFirst());
-        boolean spaced = marker + 1 < line.glyphs().size() && line.glyphs().get(marker + 1).text().isBlank();
+        boolean spaced = marker + 1 < line.glyphs().size() && line.glyphs().get(marker + 1).text().replace('\u00A0', ' ').isBlank();
         return spaced || visible.get(1).area().x0() - visible.getFirst().area().x1() > SPACE_GAP * visible.get(1).size();
     }
 
@@ -241,7 +256,7 @@ public final class PdfMarkdown {
 
         /**
          * Шрифт заголовка: жирный другого семейства не меньше основного, жирный того же семейства крупнее основного,
-         * или любой (не моноширинный) в 1.3 раза крупнее основного. Не жирный другой шрифт размера основного — врезка.
+         * или любой (не моноширинный) в 1.3 раза крупнее основного. Не жирный другой шрифт размера основного — обычный абзац (Р8).
          */
         boolean isHeadingFont(String font, float size) {
             if (isMono(font) || size < this.size) {
@@ -345,7 +360,7 @@ public final class PdfMarkdown {
         return lines;
     }
 
-    /** Строки без учёта сносок — для поиска подписей таблиц. */
+    /** @return строки страницы без учёта сносок (поднятые цифры не отделяются) — для {@code PdfReader} */
     static List<Line> lines(List<Glyph> glyphs) {
         return lines(glyphs, 0);
     }
@@ -646,8 +661,6 @@ public final class PdfMarkdown {
          * обычные абзацы.
          */
         private List<Area> frames = List.of();
-        /** Левый край строк основного шрифта страницы. */
-        private float textLeft;
         /** Слова фрагмента — словарь склейки переносов ({@link PdfMarkdown#words}). */
         private final Set<String> words;
         private float pageHeight;
@@ -679,8 +692,6 @@ public final class PdfMarkdown {
             pageHeight = height;
             textRight = (float) lines.stream().filter(body::isBodyLine)
                     .mapToDouble(line -> line.glyphs().getLast().area().x1()).max().orElse(0);
-            textLeft = (float) lines.stream().filter(body::isBodyLine)
-                    .mapToDouble(line -> line.glyphs().getFirst().area().x0()).min().orElse(0);
             for (int index = 0; index < items.size(); index++) {
                 if (items.get(index) instanceof Figure figure) {
                     figure(figure);
@@ -795,7 +806,7 @@ public final class PdfMarkdown {
             }
             // Жирная короткая строка размера основного шрифта, стоящая отдельно, — заголовок. Другим семейством
             // (Boyarsky 830, «Adding Parentheses» — LiberationSans-Bold) — только если за ней основной текст: название
-            // врезки 829 («Where Did the JRE Go?») стоит над текстом врезки; и не вариант ответа («A. _»).
+            // сайдбара 829 («Where Did the JRE Go?») стоит над его текстом; и не вариант ответа («A. _»).
             boolean sameFamily = familyOf(visible.getFirst().font()).equals(body.family());
             boolean boldLine = visible.stream().allMatch(glyph -> BOLD.matcher(glyph.font()).find()) && size == body.size()
                     && (sameFamily || next != null && body.isBodyLine(next) && !OPTION.matcher(plain(line)).find())
@@ -844,7 +855,10 @@ public final class PdfMarkdown {
         }
 
         private void codeLine(Line line, List<Glyph> visible, float spacing) {
-            if (!code.isEmpty() && spacing > CODE_BLANK_SPACING * visible.getFirst().size()) {
+            // Пустая строка в коде — просвет больше CODE_BLANK_SPACING размеров шрифта; у строк кода по фону
+            // (PdfReader.onStripes — каждая строка на своей полосе, шаг строк больше) — в STRIPE_PITCH раз больше.
+            float pitch = visible.getFirst().font().startsWith(CODE_FONT) ? STRIPE_PITCH : 1;
+            if (!code.isEmpty() && spacing > CODE_BLANK_SPACING * pitch * visible.getFirst().size()) {
                 code.add(new CodeLine(Float.NaN, ""));
             }
             code.add(new CodeLine(visible.getFirst().area().x0(), text(line.glyphs(), true).stripTrailing()));
@@ -882,11 +896,11 @@ public final class PdfMarkdown {
             lastHeadingLevel = 0;
             String next = markdown.strip();
             if (bullet) {
-                paragraph.append("- ").append(next);
+                paragraph.append("- ").append(next.replaceFirst("^[\\s\u00A0]+", ""));
                 return;
             }
             // Жирное или курсив через несколько строк — один кусок: маркеры на стыке строк («…**» + «**…») убираются,
-            // иначе в абзаце остаётся «** **» (врезки Pluta набраны полужирным целиком).
+            // иначе в абзаце остаётся «** **» (заметки Pluta набраны полужирным целиком).
             for (String marker : List.of("**", "*")) {
                 if (endsWithMarker(paragraph, marker) && next.startsWith(marker) && !next.startsWith(marker + "*")) {
                     paragraph.setLength(paragraph.length() - marker.length());
@@ -1037,15 +1051,23 @@ public final class PdfMarkdown {
         private String text(List<Glyph> line, boolean codeLine) {
             List<Glyph> glyphs = line;
             if (codeLine) {
-                glyphs = line.stream().filter(glyph -> !glyph.text().isBlank()).toList();
-                codeCharWidth = (float) glyphs.stream().mapToDouble(glyph -> glyph.area().width()).average().orElse(1);
+                codeCharWidth = (float) line.stream().filter(glyph -> !glyph.text().isBlank())
+                        .mapToDouble(glyph -> glyph.area().width()).average().orElse(1);
             }
             StringBuilder text = new StringBuilder();
             Glyph previous = null;
+            // В коде символ пробела — всегда пробел, даже если просвет уже порога (код пропорциональным шрифтом —
+            // Building REST APIs with Spring Boot 4.0: «package com…»); остальные пробелы — по ширине просвета.
+            boolean spaced = false;
             for (Glyph glyph : glyphs) {
+                if (codeLine && glyph.text().isBlank()) {
+                    spaced = previous != null;
+                    continue;
+                }
                 if (previous != null) {
                     float gap = glyph.area().x0() - previous.area().x1();
-                    if (codeLine && gap > SPACE_GAP * glyph.size()) {
+                    // Символ пробела без просвета между буквами (Boyarsky 829: «javac -version», мягкий перенос) — не пробел.
+                    if (codeLine && (gap > SPACE_GAP * glyph.size() || spaced && gap >= MIN_SPACE_WIDTH)) {
                         text.append(" ".repeat(Math.max(1, Math.round(gap / codeCharWidth))));
                     } else if (!codeLine && gap > SPACE_GAP * glyph.size() && !previous.text().isBlank() && !glyph.text().isBlank()) {
                         text.append(' ');
@@ -1053,6 +1075,7 @@ public final class PdfMarkdown {
                 }
                 text.append(glyph.text());
                 previous = glyph;
+                spaced = false;
             }
             return text.toString();
         }

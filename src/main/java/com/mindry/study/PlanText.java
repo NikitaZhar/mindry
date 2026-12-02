@@ -25,10 +25,13 @@ public final class PlanText {
     private static final Pattern HEADING = Markdown.HEADING;
     /** Начало и конец блока кода: строки внутри него — не заголовки. */
     static final Pattern FENCE = Markdown.FENCE;
-    /** Ссылка Markdown на страницу раздела приложения: {@code ](/sections/45)}. */
-    private static final Pattern SECTION_LINK = Pattern.compile("\\]\\(/sections/(\\d+)\\)");
+    /**
+     * Ссылка Markdown на страницу раздела приложения: {@code ](/sections/45)}. Номер — не длиннее 18 цифр: длиннее не
+     * помещается в {@code long}, и такая строка — просто текст, а не ссылка.
+     */
+    private static final Pattern SECTION_LINK = Pattern.compile("\\]\\(/sections/(\\d{1,18})\\)");
     /** Ссылка целиком: {@code [название](/sections/45)}; в названии — экранированные {@code \]} ({@link #libraryLine}). */
-    private static final Pattern SECTION_LINK_WHOLE = Pattern.compile("\\[((?:\\\\.|[^\\]\\\\])*)\\]\\(/sections/(\\d+)\\)");
+    private static final Pattern SECTION_LINK_WHOLE = Pattern.compile("\\[((?:\\\\.|[^\\]\\\\])*)\\]\\(/sections/(\\d{1,18})\\)");
     /** Знаки, которые в названии раздела ломают ссылку Markdown {@code [название](адрес)}: экранируются. */
     private static final Pattern LINK_TEXT_SPECIAL = Pattern.compile("([\\\\\\[\\]])");
 

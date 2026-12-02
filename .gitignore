@@ -8,3 +8,5 @@ target/
 *.iml
 # Исходные книги — большие файлы чужого авторства, в репозиторий не кладутся
 library-src/
+# Кэш Python (scripts/pdf-check.py)
+__pycache__/

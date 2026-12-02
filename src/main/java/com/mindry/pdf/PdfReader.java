@@ -55,7 +55,7 @@ public class PdfReader {
     private static final Pattern CHAPTER_TITLE = Pattern.compile("^(?i:chapter\\s*)?\\d+\\s*[.:]?\\s");
     /** Глубина глав — та, где закладок-глав ({@link #CHAPTER_TITLE}) не меньше стольких. */
     private static final int MIN_CHAPTERS = 2;
-    /** Линейка рамки врезки — шире этой доли страницы. */
+    /** Линейка рамки из двойных линеек ({@link #frames}) — шире этой доли страницы. */
     private static final float FRAME_WIDTH_SHARE = 0.6f;
     /** Две линейки двойной линейки — не дальше этого (пункты) друг от друга по высоте… */
     private static final float DOUBLE_RULE_GAP = 1.5f;
@@ -77,6 +77,10 @@ public class PdfReader {
     private static final float MIN_FIGURE = 40;
     /** Длинная строка — не короче этой доли ширины страницы: по таким строкам ищется основной шрифт ({@link #mainStyle}). */
     private static final float LONG_LINE_SHARE = 0.5f;
+    /** Строка кода по фону — мельче основного шрифта страницы не меньше чем в такую долю. */
+    private static final float CODE_SIZE_SHARE = 0.85f;
+    /** Строка рядом с полосой может задевать её край на столько пунктов по высоте (соседний абзац сразу за полосой). */
+    private static final float STRIPE_TOUCH = 2;
     /** Строка текста сплошная: просвет между соседними буквами не больше стольких её размеров (надписи схемы — с разрывами). */
     private static final float TEXT_GAP_SHARE = 1;
     /** Строка крупнее основного шрифта страницы во столько раз — заголовок, надёжный текст, не надпись схемы. */
@@ -94,7 +98,6 @@ public class PdfReader {
     private static final float POINTS_PER_INCH = 72;
     /** Приставка подмножества шрифта в PDF: {@code ABCDEF+SourceCodePro-Regular}. */
     private static final String SUBSET_PREFIX = "^[A-Z]{6}\\+";
-    /** Подпись таблицы — строка с «Table N» / «TABLE N» жирным или курсивом. */
     /** Подпись таблицы; пробел после «TABLE» бывает неразрывным (Boyarsky 829, «TABLE 1.7»), а {@code \\s} его не берёт. */
     private static final Pattern TABLE_CAPTION = Pattern.compile("^(TABLE|Table)[\\s\\u00A0]*\\d");
     /** Прямоугольник ниже этого (пункты) — линейка, а не ячейка. */
@@ -246,7 +249,9 @@ public class PdfReader {
         Shapes shapes = new Shapes(page, box, rotation);
         shapes.processPage(page);
         GlyphCollector collected = collect(document, number, rotation);
-        List<Glyph> glyphs = collected.glyphs;
+        List<Area> filled = new ArrayList<>(shapes.rectangles);
+        filled.addAll(shapes.drawings);
+        List<Glyph> glyphs = onStripes(collected.glyphs, filled, shapes.images, width);
         List<Area> tables = tables(glyphs, shapes, width, height);
         // Повёрнутые буквы — картинками по группам; ложные «таблицы» из рамок ячеек повёрнутой таблицы — не нужны.
         List<List<TurnedTable.Letter>> turnedGroups = TurnedTable.groups(collected.turned);
@@ -335,21 +340,56 @@ public class PdfReader {
         return new PdfPage(text, figures, height, List.of(), frames);
     }
 
+    /**
+     * Строка кода по фону (Р5): строка мельче основного шрифта страницы ({@link #CODE_SIZE_SHARE}) на собственной
+     * полосе — прямоугольник или нарисованный контур не уже {@link #LONG_LINE_SHARE} страницы, охватывает ровно одну строку и не режет другие,
+     * внутри нет картинок. Так набран код в книгах, где при переводе в PDF пропал моноширинный шрифт (Building REST APIs
+     * with Spring Boot 4.0 — LiberationSerif 11,2 при тексте 15, серая полоса на каждую строку). Названия сайдбаров на
+     * полосе (Boyarsky 829) — размера основного текста, не код. Буквы строки кода помечаются моноширинными
+     * ({@link PdfMarkdown#CODE_FONT} перед именем шрифта) — дальше это обычный код.
+     *
+     * @return буквы страницы, где буквы строк кода по фону помечены моноширинными
+     */
+    private static List<Glyph> onStripes(List<Glyph> glyphs, List<Area> rectangles, List<Area> images, float width) {
+        List<PdfMarkdown.Line> lines = PdfMarkdown.lines(glyphs.stream().filter(glyph -> !glyph.text().isBlank()).toList());
+        // Основной шрифт — по буквам вне широких заливок: на странице, где кода больше, чем текста, основным иначе
+        // оказался бы шрифт кода. Вне заливок букв нет — страница сплошь код, размер не проверяется.
+        List<Area> wide = rectangles.stream().filter(stripe -> stripe.width() >= LONG_LINE_SHARE * width).toList();
+        List<Glyph> outside = glyphs.stream().filter(glyph -> wide.stream().noneMatch(area -> contains(area, glyph))).toList();
+        String main = mainStyle(outside, width);
+        float mainSize = outside.stream().anyMatch(glyph -> !glyph.text().isBlank())
+                ? Float.parseFloat(main.substring(main.lastIndexOf('|') + 1)) : Float.MAX_VALUE;
+        List<Area> stripes = rectangles.stream().filter(stripe -> stripe.width() >= LONG_LINE_SHARE * width
+                && images.stream().noneMatch(image -> stripe.touches(image, 0))
+                && lines.stream().filter(line -> encloses(stripe, lineArea(line))
+                        && PdfMarkdown.headingSize(line.glyphs()) <= CODE_SIZE_SHARE * mainSize).count() == 1
+                && lines.stream().noneMatch(line -> overlap(stripe, lineArea(line)) > STRIPE_TOUCH * lineArea(line).width()
+                        && !encloses(stripe, lineArea(line)))
+                && lines.stream().filter(line -> encloses(stripe, lineArea(line))).count() == 1).toList();
+        if (stripes.isEmpty()) {
+            return glyphs;
+        }
+        return glyphs.stream().map(glyph -> !PdfMarkdown.isMono(glyph.font()) && stripes.stream().anyMatch(stripe -> contains(stripe, glyph))
+                ? new Glyph(glyph.text(), glyph.area(), glyph.size(), PdfMarkdown.CODE_FONT + glyph.font()) : glyph).toList();
+    }
+
     /** @return картинка — рисунок сама по себе: не меньше {@link #MIN_FIGURE} в обе стороны (мельче — значок) */
     private static boolean isFigureSize(Area image) {
         return image.width() >= MIN_FIGURE && image.height() >= MIN_FIGURE;
     }
 
     /**
-     * Схемы, нарисованные линиями (Boyarsky 829: «FIGURE 3.1 The structure of an if statement» — стрелки и подписи
-     * мелким шрифтом), — картинкой, как таблица: иначе подписи схемы становятся строками текста и врезками. Схема —
-     * над подписью «FIGURE N» (не обычным шрифтом): нарисованное не дальше {@link #DIAGRAM_SEED} над подписью, всё,
-     * что касается его (с допуском {@link #DIAGRAM_GAP}), и буквы мельче основного размера страницы рядом с ним
-     * (подписи стрелок). Схема не берётся, если касается таблицы, повёрнутых букв или картинки — они уже картинки.
+     * Рисунки от подписи «Figure N» (Р6): подпись — не основным шрифтом страницы ({@link BodyStyle#isCaption}). Рисунок
+     * ищется сначала над подписью — нарисованное не дальше {@link #DIAGRAM_SEED} и всё, что его касается (с допуском
+     * {@link #DIAGRAM_GAP}), вместе с надписями мельче основного шрифта, или картинка; затем под подписью — только если
+     * над ней нет ни нарисованного, ни картинки (Boyarsky 829: «FIGURE 3.1» стоит над схемой). К найденному добавляются
+     * надписи вне его линий ({@link #withLabels}) и все строки подписи ({@link #captionBlock}). Рисунок с основным
+     * текстом больше {@link #DIAGRAM_MAX_TEXT} букв, меньше {@link #MIN_FIGURE} или касающийся уже найденного — не берётся.
      *
      * @param drawings нарисованные пути страницы ({@link Shapes#drawings}) и значки — картинки мельче {@link #MIN_FIGURE}
-     * @param taken    области, которые уже картинки
-     * @return области схем
+     * @param taken    области, которые уже картинки: таблицы, повёрнутые таблицы и картинки не меньше {@link #MIN_FIGURE}
+     * @param pictures картинки не меньше {@link #MIN_FIGURE} — рисунок над подписью или под ней
+     * @return области рисунков с подписями
      */
     private static List<Area> diagrams(List<Glyph> glyphs, List<Area> drawings, List<Area> taken, List<Area> pictures,
                                        float width, float height) {
@@ -357,16 +397,13 @@ public class PdfReader {
                 && drawing.width() < BACKGROUND_SHARE * width && taken.stream().noneMatch(area -> area.touches(drawing, 0))).toList();
         // Основной текст страницы — семейство и размер, которыми набрано больше всего букв. Надпись схемы — буква мельче
         // основного или другого семейства (Lauret: надписи SkippySharp того же размера, что и текст), не код (Р6).
-        String bodyStyle = mainStyle(glyphs, width);
-        String bodyFamily = bodyStyle.substring(0, bodyStyle.lastIndexOf('|'));
-        float bodySize = Float.parseFloat(bodyStyle.substring(bodyStyle.lastIndexOf('|') + 1));
-        java.util.function.Predicate<Glyph> bodyText = glyph -> PdfMarkdown.rounded(glyph.size()) == bodySize
-                && PdfMarkdown.familyOf(glyph.font()).equals(bodyFamily);
+        BodyStyle body = BodyStyle.of(glyphs, width);
+        java.util.function.Predicate<Glyph> bodyText = body::holds;
         List<Area> labels = glyphs.stream().filter(glyph -> !glyph.text().isBlank() && !PdfMarkdown.isMono(glyph.font())
-                && PdfMarkdown.rounded(glyph.size()) <= bodySize && !bodyText.test(glyph)).map(Glyph::area).toList();
+                && PdfMarkdown.rounded(glyph.size()) <= body.size() && !bodyText.test(glyph)).map(Glyph::area).toList();
         List<Glyph> text = glyphs.stream().filter(glyph -> bodyText.test(glyph) && !glyph.text().isBlank()).toList();
         List<Area> diagrams = new ArrayList<>();
-        for (PdfMarkdown.Line caption : PdfMarkdown.lines(glyphs).stream().filter(line -> isFigureCaption(line, bodyFamily, bodySize)).toList()) {
+        for (PdfMarkdown.Line caption : PdfMarkdown.lines(glyphs).stream().filter(line -> body.isCaption(line, FIGURE_CAPTION)).toList()) {
             // Подпись под схемой (Pluta) или над ней (Boyarsky 829: «FIGURE 3.1» — сверху): сначала выше подписи, потом ниже.
             // Ниже — только если над подписью нет картинки (у подписи под картинкой ниже идёт текст, а не её схема).
             float captionTop = PdfMarkdown.top(caption);
@@ -381,10 +418,10 @@ public class PdfReader {
             Area base = found != null ? found : pictureOver != null ? pictureOver : drawnUnder != null ? drawnUnder
                     : pictureAbove ? null : pictureUnder;
             boolean under = found == null && pictureOver == null;
-            Area grown = base == null ? null : withLabels(base, caption, under, glyphs, bodyFamily, bodySize, width, diagrams);
-            Area chosen = grown == null ? null : grown.union(captionBlock(caption, glyphs, bodyFamily, bodySize));
+            Area grown = base == null ? null : withLabels(base, caption, under, glyphs, body, width, diagrams);
+            Area chosen = grown == null ? null : grown.union(captionBlock(caption, glyphs, body));
             // В схеме — подписи стрелок и код, а не абзацы: основным шрифтом в ней не больше {@link #DIAGRAM_MAX_TEXT}
-            // букв (иначе это врезка в рамке или текст под рисунком — Boyarsky 830, Mughal).
+            // букв (иначе это текст в рамке или под рисунком — Boyarsky 830, Mughal).
             if (chosen != null && chosen.width() >= MIN_FIGURE && chosen.height() >= MIN_FIGURE
                     && text.stream().filter(glyph -> contains(grown, glyph)).count() <= DIAGRAM_MAX_TEXT
                     && diagrams.stream().noneMatch(other -> other.touches(chosen, 0))) {
@@ -403,12 +440,12 @@ public class PdfReader {
      * @param under рисунок под подписью ({@code true}) или над ней
      * @return область рисунка с надписями
      */
-    private static Area withLabels(Area base, PdfMarkdown.Line caption, boolean under, List<Glyph> glyphs, String bodyFamily,
-                                   float bodySize, float width, List<Area> found) {
+    private static Area withLabels(Area base, PdfMarkdown.Line caption, boolean under, List<Glyph> glyphs, BodyStyle body,
+                                   float width, List<Area> found) {
         List<PdfMarkdown.Line> lines = PdfMarkdown.lines(glyphs.stream().filter(glyph -> !glyph.text().isBlank()).toList());
         java.util.function.Predicate<PdfMarkdown.Line> outside = line -> under ? PdfMarkdown.top(line) >= base.bottom() - 1
                 : line.bottom() <= base.top() + 1;
-        List<PdfMarkdown.Line> stops = lines.stream().filter(outside).filter(line -> isTextLine(line, bodyFamily, bodySize, width)).toList();
+        List<PdfMarkdown.Line> stops = lines.stream().filter(outside).filter(line -> isTextLine(line, body, width)).toList();
         float textLimit = under ? (float) stops.stream().mapToDouble(PdfMarkdown::top).min().orElse(Float.MAX_VALUE)
                 : (float) stops.stream().mapToDouble(PdfMarkdown.Line::bottom).max().orElse(0);
         // Соседний рисунок с подписью — тоже граница (Lauret стр. 67: рисунки 2.3 и 2.4 один под другим, без текста между).
@@ -421,7 +458,7 @@ public class PdfReader {
         for (PdfMarkdown.Line line : lines) {
             float middle = (PdfMarkdown.top(line) + line.bottom()) / 2;
             boolean between = under ? middle > caption.bottom() && middle < limit : middle > limit && middle < captionTop;
-            if (between && !isTextLine(line, bodyFamily, bodySize, width)) {
+            if (between && !isTextLine(line, body, width)) {
                 for (Glyph glyph : line.glyphs()) {
                     grown = grown.union(glyph.area());
                 }
@@ -440,22 +477,21 @@ public class PdfReader {
      * {@link #DIAGRAM_MAX_TEXT} букв — не картинка.
      *
      * @param rules прямые горизонтальные линейки страницы ({@link Shapes#segments}) — разделители, не рисунок
-     * @param taken области, которые уже картинки (таблицы, повёрнутые таблицы)
+     * @param taken области, которые уже картинки: таблицы, повёрнутые таблицы, картинки не меньше {@link #MIN_FIGURE} и
+     *              рисунки от подписей ({@link #diagrams})
      * @return области картинок
      */
     private static List<Area> regions(List<Glyph> glyphs, List<Area> drawings, List<Area> images, List<Area> rules,
                                       List<Area> taken, float width, float height) {
-        String bodyStyle = mainStyle(glyphs, width);
-        String bodyFamily = bodyStyle.substring(0, bodyStyle.lastIndexOf('|'));
-        float bodySize = Float.parseFloat(bodyStyle.substring(bodyStyle.lastIndexOf('|') + 1));
+        BodyStyle body = BodyStyle.of(glyphs, width);
         List<PdfMarkdown.Line> lines = PdfMarkdown.lines(glyphs.stream().filter(glyph -> !glyph.text().isBlank()).toList());
         List<Area> text = new ArrayList<>();
         List<Area> labels = new ArrayList<>();
         List<Area> prose = new ArrayList<>();
         for (PdfMarkdown.Line line : lines) {
-            boolean heading = PdfMarkdown.headingSize(line.glyphs()) >= HEADING_SHARE * bodySize
+            boolean heading = PdfMarkdown.headingSize(line.glyphs()) >= HEADING_SHARE * body.size()
                     && line.glyphs().stream().filter(glyph -> Character.isLetter(glyph.text().charAt(0))).count() >= MIN_HEADING_LETTERS;
-            boolean reliable = heading || isTextLine(line, bodyFamily, bodySize, width);
+            boolean reliable = heading || isTextLine(line, body, width);
             (reliable ? text : labels).add(lineArea(line));
             boolean code = line.glyphs().stream().filter(glyph -> PdfMarkdown.isMono(glyph.font())).count() * 2 > line.glyphs().size();
             if (reliable && !code && lineArea(line).width() >= LONG_LINE_SHARE * width) {
@@ -463,7 +499,7 @@ public class PdfReader {
             }
         }
         // Подписи «Figure N» к рисунку присоединяются отдельно: рисунок, касающийся своей подписи, — не подчёркивание текста.
-        List<Area> captionAreas = lines.stream().filter(line -> isFigureCaption(line, bodyFamily, bodySize)).map(PdfReader::lineArea).toList();
+        List<Area> captionAreas = lines.stream().filter(line -> body.isCaption(line, FIGURE_CAPTION)).map(PdfReader::lineArea).toList();
         List<Area> plainText = text.stream().filter(line -> !captionAreas.contains(line)).toList();
         List<Area> seeds = new ArrayList<>();
         java.util.stream.Stream.concat(drawings.stream(), images.stream())
@@ -479,8 +515,14 @@ public class PdfReader {
         // сайдбар «Conway's law»), а не схема.
         List<Area> lineAreas = new ArrayList<>(text);
         lineAreas.addAll(labels);
-        seeds.removeIf(seed -> lineAreas.stream().anyMatch(line -> encloses(seed, line))
-                && seeds.stream().noneMatch(other -> other != seed && encloses(seed, other)));
+        // Повторяется: подложка блока, внутри которой только строки и фоны строк (серая полоса на строку кода), — тоже фон.
+        boolean dropped = true;
+        while (dropped) {
+            List<Area> before = List.copyOf(seeds);
+            seeds.removeIf(seed -> lineAreas.stream().anyMatch(line -> encloses(seed, line))
+                    && before.stream().noneMatch(other -> other != seed && encloses(seed, other)));
+            dropped = seeds.size() < before.size();
+        }
         // Подложка под текстом (серый фон кода в строке — Mughal): путь, наполовину и больше закрытый строками текста.
         seeds.removeIf(seed -> text.stream().mapToDouble(line -> overlap(seed, line)).sum() >= BACKING_SHARE * seed.width() * seed.height());
         List<Area> clusters = new ArrayList<>();
@@ -513,9 +555,8 @@ public class PdfReader {
                 clusters.set(index, cluster);
             }
         }
-        List<Glyph> body = glyphs.stream().filter(glyph -> !glyph.text().isBlank() && PdfMarkdown.rounded(glyph.size()) == bodySize
-                && PdfMarkdown.familyOf(glyph.font()).equals(bodyFamily)).toList();
-        List<PdfMarkdown.Line> captions = lines.stream().filter(line -> isFigureCaption(line, bodyFamily, bodySize)).toList();
+        List<Glyph> bodyGlyphs = glyphs.stream().filter(glyph -> !glyph.text().isBlank() && body.holds(glyph)).toList();
+        List<PdfMarkdown.Line> captions = lines.stream().filter(line -> body.isCaption(line, FIGURE_CAPTION)).toList();
         List<Area> regions = new ArrayList<>();
         for (Area cluster : clusters) {
             // Внутри области — длинная строка текста (абзац заметки, сноска, сайдбар): это текст в рамке или под линейкой,
@@ -529,7 +570,7 @@ public class PdfReader {
                     && !(line.x0() >= cluster.x0() - DIAGRAM_GAP && line.x1() <= cluster.x1() + DIAGRAM_GAP
                     && line.top() >= cluster.top() - 2 && line.bottom() <= cluster.bottom() + 2));
             if (cluster.width() < MIN_FIGURE || cluster.height() < MIN_FIGURE || holdsProse || cutsText
-                    || body.stream().filter(glyph -> contains(cluster, glyph)).count() > DIAGRAM_MAX_TEXT) {
+                    || bodyGlyphs.stream().filter(glyph -> contains(cluster, glyph)).count() > DIAGRAM_MAX_TEXT) {
                 continue;
             }
             Area region = cluster;
@@ -543,7 +584,7 @@ public class PdfReader {
                 boolean side = along && (area.x0() >= cluster.x1() - 1 && area.x0() - cluster.x1() <= DIAGRAM_SEED
                         || area.x1() <= cluster.x0() + 1 && cluster.x0() - area.x1() <= DIAGRAM_SEED);
                 if (vertical || side) {
-                    region = region.union(captionBlock(caption, glyphs, bodyFamily, bodySize));
+                    region = region.union(captionBlock(caption, glyphs, body));
                     captioned = true;
                     break;
                 }
@@ -583,12 +624,11 @@ public class PdfReader {
     }
 
     /** @return строка — текст, а не надпись схемы: основным шрифтом страницы, кодом или сплошная длинная */
-    private static boolean isTextLine(PdfMarkdown.Line line, String bodyFamily, float bodySize, float width) {
+    private static boolean isTextLine(PdfMarkdown.Line line, BodyStyle body, float width) {
         List<Glyph> letters = line.glyphs();
-        long body = letters.stream().filter(glyph -> PdfMarkdown.familyOf(glyph.font()).equals(bodyFamily)
-                && PdfMarkdown.rounded(glyph.size()) == bodySize).count();
+        long inBody = letters.stream().filter(body::holds).count();
         long mono = letters.stream().filter(glyph -> PdfMarkdown.isMono(glyph.font())).count();
-        if (body * 2 > letters.size() || mono * 2 > letters.size()) {
+        if (inBody * 2 > letters.size() || mono * 2 > letters.size()) {
             return true;
         }
         float widest = 0;
@@ -604,11 +644,11 @@ public class PdfReader {
      *         каждая не дальше {@link #CAPTION_LINE_SHARE} размеров от предыдущей; подпись основным шрифтом страницы
      *         (Boyarsky 830) — одна строка: следующая строка того же шрифта — уже текст
      */
-    private static Area captionBlock(PdfMarkdown.Line caption, List<Glyph> glyphs, String bodyFamily, float bodySize) {
+    private static Area captionBlock(PdfMarkdown.Line caption, List<Glyph> glyphs, BodyStyle body) {
         List<Glyph> visible = PdfMarkdown.visible(caption);
         String style = PdfMarkdown.styleOf(visible);
         float size = PdfMarkdown.headingSize(visible);
-        boolean bodyStyled = style.startsWith(bodyFamily) && size == bodySize;
+        boolean bodyStyled = style.startsWith(body.family()) && size == body.size();
         Area block = new Area(caption.glyphs().getFirst().area().x0(), PdfMarkdown.top(caption),
                 caption.glyphs().getLast().area().x1(), caption.bottom());
         float bottom = caption.bottom();
@@ -655,24 +695,40 @@ public class PdfReader {
     }
 
     /**
-     * @return строка — подпись рисунка: «FIGURE N» / «Figure N» не шрифтом основного текста страницы (другое семейство
-     *         или размер; имя шрифта не важно — «FranklinGothic-Demi» у Lauret не «Bold»). Строка основного текста,
-     *         начатая словами «Figure 1.1 illustrates…», — не подпись
+     * Основной текст страницы.
+     *
+     * @param family семейство основного шрифта ({@link PdfMarkdown#familyOf})
+     * @param size   размер основного шрифта ({@link PdfMarkdown#rounded})
      */
-    private static boolean isFigureCaption(PdfMarkdown.Line line, String bodyFamily, float bodySize) {
-        Glyph first = line.glyphs().stream().filter(glyph -> !glyph.text().isBlank()).findFirst().orElse(null);
-        return first != null && FIGURE_CAPTION.matcher(PdfMarkdown.plain(line)).find()
-                && (!PdfMarkdown.kind(first.font()).equals(PdfMarkdown.TEXT_KIND)
-                        || !PdfMarkdown.familyOf(first.font()).equals(bodyFamily) || PdfMarkdown.rounded(first.size()) != bodySize);
+    private record BodyStyle(String family, float size) {
+
+        /** @return основной текст страницы ({@link #mainStyle}) */
+        static BodyStyle of(List<Glyph> glyphs, float width) {
+            String style = mainStyle(glyphs, width);
+            return new BodyStyle(style.substring(0, style.lastIndexOf('|')),
+                    Float.parseFloat(style.substring(style.lastIndexOf('|') + 1)));
+        }
+
+        /** @return буква основным семейством и размером */
+        boolean holds(Glyph glyph) {
+            return PdfMarkdown.rounded(glyph.size()) == size && PdfMarkdown.familyOf(glyph.font()).equals(family);
+        }
+
+        /**
+         * @param label начало подписи: {@link #FIGURE_CAPTION} или {@link #TABLE_CAPTION}
+         * @return строка — подпись: начата меткой и набрана не основным семейством или размером страницы
+         *         («FranklinGothic-Demi» у Lauret — другое семейство, хотя не «Bold»), либо жирным или курсивом. Жирный
+         *         и курсив нужны там, где страница почти без текста (Dynowski: на странице только схема и курсивная
+         *         подпись — основной шрифт страницы и есть шрифт подписи). Строка основного текста, начатая словами
+         *         «Figure 1.1 illustrates…», — не подпись
+         */
+        boolean isCaption(PdfMarkdown.Line line, Pattern label) {
+            Glyph first = line.glyphs().stream().filter(glyph -> !glyph.text().isBlank()).findFirst().orElse(null);
+            return first != null && label.matcher(PdfMarkdown.plain(line)).find()
+                    && (!holds(first) || !PdfMarkdown.kind(first.font()).equals(PdfMarkdown.TEXT_KIND));
+        }
     }
 
-    /**
-     * Рамки врезок Boyarsky 830: врезка («Where Did the JRE Go?», заметки) — между двумя двойными линейками во всю
-     * колонку (две тонкие линейки одной длины на расстоянии в пункт), боковых сторон нет. Двойная линейка — пара
-     * отрезков шире {@link #FRAME_WIDTH_SHARE} страницы, с теми же краями ({@link #FRAME_EDGE}) и не дальше
-     * {@link #DOUBLE_RULE_GAP} по высоте. Двойные линейки по порядку сверху — верх, низ, верх, низ…; линейка без пары
-     * (врезка продолжается с другой страницы) не учитывается. Таблицы и одинарные линейки так не выглядят.
-     */
     /**
      * @return основной шрифт страницы ({@code «семейство|размер»}, без букв — {@code «|0»}): семейство и размер, которыми
      *         набрано больше всего букв в длинных строках — не короче {@link #LONG_LINE_SHARE} ширины страницы; нет длинных
@@ -690,6 +746,16 @@ public class PdfReader {
         return styles.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse("|0");
     }
 
+    /**
+     * Рамки из двойных линеек (Boyarsky 830: «Where Did the JRE Go?», заметки) — две тонкие линейки одной длины на
+     * расстоянии в пункт сверху и снизу, боковых сторон нет. Врезкой рамка не оформляется (Р8); строка в ней — не
+     * заголовок, если её нет в закладках ({@link PdfPage#frames}). Двойная линейка — пара отрезков шире
+     * {@link #FRAME_WIDTH_SHARE} страницы, с теми же краями ({@link #FRAME_EDGE}) и не дальше {@link #DOUBLE_RULE_GAP} по
+     * высоте. Двойные линейки по порядку сверху — верх, низ, верх, низ…; при нечётном числе (рамка продолжается с другой
+     * страницы) рамок нет. Таблицы и одинарные линейки так не выглядят.
+     *
+     * @return области рамок
+     */
     static List<Area> frames(List<Area> segments, float width) {
         List<Area> wide = segments.stream().filter(segment -> segment.width() > FRAME_WIDTH_SHARE * width)
                 .sorted(Comparator.comparingDouble(Area::top)).toList();
@@ -717,7 +783,8 @@ public class PdfReader {
      * подписью, в которых хватает текста и нет листинга кода.
      */
     private static List<Area> tables(List<Glyph> glyphs, Shapes shapes, float width, float height) {
-        List<PdfMarkdown.Line> captions = PdfMarkdown.lines(glyphs).stream().filter(PdfReader::isTableCaption).toList();
+        BodyStyle body = BodyStyle.of(glyphs, width);
+        List<PdfMarkdown.Line> captions = PdfMarkdown.lines(glyphs).stream().filter(line -> body.isCaption(line, TABLE_CAPTION)).toList();
         List<Area> tables = new ArrayList<>(Tables.find(shapes.rectangles, width, height).stream()
                 .map(table -> Tables.extendDown(table, shapes.segments, width, height,
                         captionBelow(captions, table.bottom())))
@@ -785,13 +852,6 @@ public class PdfReader {
     private static float captionBelow(List<PdfMarkdown.Line> captions, float bottom) {
         return (float) captions.stream().mapToDouble(PdfMarkdown::top).filter(top -> top > bottom)
                 .min().orElse(Float.MAX_VALUE);
-    }
-
-    /** @return строка — подпись таблицы: «Table N» / «TABLE N» не обычным шрифтом (жирным или курсивом) */
-    private static boolean isTableCaption(PdfMarkdown.Line line) {
-        Glyph first = line.glyphs().stream().filter(glyph -> !glyph.text().isBlank()).findFirst().orElse(null);
-        return first != null && TABLE_CAPTION.matcher(PdfMarkdown.plain(line)).find()
-                && !PdfMarkdown.kind(first.font()).equals(PdfMarkdown.TEXT_KIND);
     }
 
     private static List<Glyph> inside(List<Glyph> glyphs, Area area) {

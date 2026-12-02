@@ -32,7 +32,7 @@
              «Удалить» — вместе со всем, что под ним. Вопросы — у узла с флажком «Вопросы» (reading.ownBlock()):
              блок покрывает его текст и всё под ним (§0б, п. 11–15).
              Из учебного плана страница — для чтения: только «Вопросы»; правка — по ссылке «Открыть в библиотеке». -->
-        <div class="actions" th:if="${reading.deletable()}">
+        <div class="actions">
             <!-- «Вопросы (N)» — N пора повторить; если повторять нечего, идут все вопросы блока. -->
             <button type="button" th:if="${reading.ownBlock() and quiz.total() > 0}" data-quiz-open
                     th:text="${quiz.due() > 0} ? 'Вопросы (' + ${quiz.due()} + ')' : 'Вопросы'">Вопросы</button>
@@ -42,7 +42,7 @@
                 <button type="button" th:if="${importForm != null}" class="secondary"
                         onclick="document.getElementById('import-dialog').showModal()"
                         >Добавить</button>
-                <button type="button" th:if="${reading.editable()}"
+                <button type="button"
                         onclick="document.getElementById('edit-dialog').showModal()">Изменить</button>
                 <button type="button" class="danger" onclick="document.getElementById('delete-dialog').showModal()">Удалить</button>
             </th:block>
@@ -102,7 +102,7 @@
     </nav>
 </main>
 
-<dialog id="edit-dialog" class="wide" th:if="${reading.editable()}">
+<dialog id="edit-dialog" class="wide">
     <h2>Изменить</h2>
     <form method="post" th:action="@{/sections/{id}(id=${reading.section().id()})}" th:object="${editForm}" class="source-form">
         <p class="hint">Текст узла с заголовками внутри: первый заголовок <code>#</code> — название узла,
@@ -197,7 +197,7 @@
     <p>Страница или фрагмент с рисунками могут загружаться до минуты — не закрывайте страницу.</p>
 </dialog>
 
-<dialog id="delete-dialog" th:if="${reading.deletable()}">
+<dialog id="delete-dialog">
     <h2>Удалить?</h2>
     <p>«<span th:text="${reading.section().heading().title()}">Раздел</span>» будет удалено вместе со всем, что под ним:
         разделами, рисунками и вопросами. Восстановить нельзя.</p>

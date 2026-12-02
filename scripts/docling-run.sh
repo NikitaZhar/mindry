@@ -8,11 +8,16 @@ OUT=library-src/regression/docling
 URL=${DOCLING_URL:-http://localhost:5001}
 mkdir -p "$OUT"
 
-# Ждём, пока сервис ответит (после запуска контейнера он загружает модели).
+# Ждём, пока сервис ответит (после запуска контейнера он загружает модели), не дольше 5 минут.
+ready=false
 for attempt in $(seq 1 60); do
-    curl -sf "$URL/health" >/dev/null && break
+    if curl -sf "$URL/health" >/dev/null; then ready=true; break; fi
     echo "жду Docling Serve ($attempt)…"; sleep 5
 done
+if [ "$ready" != true ]; then
+    echo "Docling Serve не ответил по $URL за 5 минут — запущен ли он (docker compose --profile docling up -d)?" >&2
+    exit 1
+fi
 
 # книга | первая страница | последняя | имя результата. Lauret — главы 1–4 целиком; остальные — по 40 страниц от
 # начала главы 1 (диапазоны регрессии длиннее: на CPU Docling разбирает секунды на страницу).
@@ -20,13 +25,15 @@ run() {
     echo "== $4: страницы $2–$3"
     local start=$SECONDS
     local code
+    # Отказ соединения — не тихий выход по set -e: curl тогда печатает код 000, и ниже он виден как ошибка.
     code=$(curl -s -X POST "$URL/v1/convert/file" \
         -F "files=@library-src/$1;type=application/pdf" \
         -F "to_formats=md" -F "image_export_mode=embedded" -F "do_ocr=false" \
         -F "page_range=$2" -F "page_range=$3" \
-        -o "$OUT/$4.json" -w '%{http_code}')
+        -o "$OUT/$4.json" -w '%{http_code}') || true
     if [ "$code" != "200" ]; then
-        echo "   ошибка Docling Serve: HTTP $code — ответ в $OUT/$4.json"; head -c 600 "$OUT/$4.json"; echo; return 1
+        echo "   ошибка Docling Serve: HTTP $code — ответ в $OUT/$4.json" >&2
+        [ -f "$OUT/$4.json" ] && head -c 600 "$OUT/$4.json" >&2; echo >&2; return 1
     fi
     python3 -c "import json,sys; d=json.load(open(sys.argv[1])); open(sys.argv[2],'w').write(d['document']['md_content'] or '')" \
         "$OUT/$4.json" "$OUT/$4.md"

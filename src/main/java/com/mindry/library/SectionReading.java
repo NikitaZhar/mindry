@@ -18,11 +18,6 @@ import java.util.List;
 public record SectionReading(Section section, Block block, String html, List<Section> trail,
                              List<Section> contents, List<Part> parts, Pager pager) {
 
-    /** @return «Изменить» — у любого узла: его текст со всеми заголовками внутри */
-    public boolean editable() {
-        return true;
-    }
-
     /**
      * Хлебные крошки страницы, открытой из учебного плана: разделы над страницей, начиная с раздела из плана.
      *
@@ -37,11 +32,6 @@ public record SectionReading(Section section, Block block, String html, List<Sec
             }
         }
         return List.of();
-    }
-
-    /** @return «Удалить» — у любого узла, вместе со всем, что под ним */
-    public boolean deletable() {
-        return true;
     }
 
     /**

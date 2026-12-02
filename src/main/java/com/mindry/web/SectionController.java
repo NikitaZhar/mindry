@@ -149,12 +149,10 @@ public class SectionController {
             model.addAttribute("quiz", quiz.counts(reading.section().id()));
         }
         // В любой узел можно добавлять: окно «Добавить» (форма — как у источника, с родителем).
-        if (reading.deletable()) {
-            ImportForm importForm = new ImportForm();
-            importForm.setParentId(reading.section().id());
-            importForm.setMode(ImportForm.PAGE_MODE);
-            model.addAttribute("importForm", importForm);
-        }
+        ImportForm importForm = new ImportForm();
+        importForm.setParentId(reading.section().id());
+        importForm.setMode(ImportForm.PAGE_MODE);
+        model.addAttribute("importForm", importForm);
         return "section";
     }
 

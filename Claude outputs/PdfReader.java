@@ -1,0 +1,1138 @@
+package com.mindry.pdf;
+
+import java.awt.Graphics2D;
+import java.awt.geom.Point2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+import javax.imageio.ImageIO;
+
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.contentstream.PDFGraphicsStreamEngine;
+import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineNode;
+import org.apache.pdfbox.rendering.ImageType;
+import org.apache.pdfbox.rendering.PDFRenderer;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
+import org.apache.pdfbox.util.Matrix;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+/**
+ * Чтение страниц PDF библиотекой Apache PDFBox: шрифт и место каждой буквы, места рисунков, прямоугольники и
+ * горизонтальные линейки — по ним находятся таблицы ({@link Tables}); рисунки и таблицы вырезаются со страницы
+ * картинками PNG. Сборка текста — {@link PdfMarkdown}.
+ */
+@Component
+public class PdfReader {
+
+    private static final Logger log = LoggerFactory.getLogger(PdfReader.class);
+    /** Четверть оборота и полный оборот, градусы: поворот страницы ({@code /Rotate}) и направление букв. */
+    private static final int QUARTER = 90;
+    private static final int FULL_TURN = 360;
+    /** Глубже закладки не читаются: в книгах до 5, больше — испорченное (закольцованное) дерево. */
+    private static final int MAX_BOOKMARK_DEPTH = 16;
+    /** Название закладки главы: «Chapter 2 Operators», «Chapter 1: Building Blocks», «1. Pattern Matching …». */
+    private static final Pattern CHAPTER_TITLE = Pattern.compile("^(?i:chapter\\s*)?\\d+\\s*[.:]?\\s");
+    /** Глубина глав — та, где закладок-глав ({@link #CHAPTER_TITLE}) не меньше стольких. */
+    private static final int MIN_CHAPTERS = 2;
+    /** Линейка рамки врезки — шире этой доли страницы. */
+    private static final float FRAME_WIDTH_SHARE = 0.6f;
+    /** Две линейки двойной линейки — не дальше этого (пункты) друг от друга по высоте… */
+    private static final float DOUBLE_RULE_GAP = 1.5f;
+    /** …и с краями не дальше этого (пункты). */
+    private static final float FRAME_EDGE = 2;
+    /** Подпись рисунка; пробел после «FIGURE» бывает неразрывным, как у {@link #TABLE_CAPTION}. */
+    private static final Pattern FIGURE_CAPTION = Pattern.compile("^(FIGURE|Figure)[\\s\\u00A0]*\\d");
+    /** Нарисованное, низ которого не дальше этого (пункты) над подписью рисунка, — начало схемы. */
+    private static final float DIAGRAM_SEED = 40;
+    /** Части схемы и подписи её стрелок — не дальше этого (пункты) друг от друга. */
+    private static final float DIAGRAM_GAP = 12;
+    /** Букв основного шрифта в схеме не больше этого: подписи стрелок мельче основного. */
+    private static final int DIAGRAM_MAX_TEXT = 20;
+    /** Путь почти во всю высоту или ширину страницы — фон, а не часть схемы. */
+    private static final float BACKGROUND_SHARE = 0.9f;
+    /** Подпись таблицы — не дальше этого (пункты) над её рамкой. */
+    private static final float CAPTION_GAP = 40;
+    /** Рисунок меньше этого (пункты) — значок или маркер списка, не рисунок. */
+    private static final float MIN_FIGURE = 40;
+    /** Длинная строка — не короче этой доли ширины страницы: по таким строкам ищется основной шрифт ({@link #mainStyle}). */
+    private static final float LONG_LINE_SHARE = 0.5f;
+    /** Строка кода по фону — мельче основного шрифта страницы не меньше чем в такую долю. */
+    private static final float CODE_SIZE_SHARE = 0.85f;
+    /** Строка рядом с полосой может задевать её край на столько пунктов по высоте (соседний абзац сразу за полосой). */
+    private static final float STRIPE_TOUCH = 2;
+    /** Строка текста сплошная: просвет между соседними буквами не больше стольких её размеров (надписи схемы — с разрывами). */
+    private static final float TEXT_GAP_SHARE = 1;
+    /** Строка крупнее основного шрифта страницы во столько раз — заголовок, надёжный текст, не надпись схемы. */
+    private static final float HEADING_SHARE = 1.3f;
+    /** Рамка не выше стольких строк вокруг длинной строки — рамка надписи схемы, а не текст в рамке. */
+    private static final float LABEL_BOX_LINES = 3;
+    /** Заголовок — не меньше стольких букв (строка крупных точек в схеме — не заголовок). */
+    private static final int MIN_HEADING_LETTERS = 2;
+    /** Путь, закрытый строками текста хотя бы на эту долю площади, — подложка под текстом, не рисунок. */
+    private static final float BACKING_SHARE = 0.5f;
+    /** Следующая строка подписи рисунка — не дальше стольких размеров её шрифта от предыдущей. */
+    private static final float CAPTION_LINE_SHARE = 1.6f;
+    /** Поле вокруг вырезки, пункты. */
+    private static final float CROP_MARGIN = 3;
+    private static final float POINTS_PER_INCH = 72;
+    /** Приставка подмножества шрифта в PDF: {@code ABCDEF+SourceCodePro-Regular}. */
+    private static final String SUBSET_PREFIX = "^[A-Z]{6}\\+";
+    /** Подпись таблицы — строка с «Table N» / «TABLE N» жирным или курсивом. */
+    /** Подпись таблицы; пробел после «TABLE» бывает неразрывным (Boyarsky 829, «TABLE 1.7»), а {@code \\s} его не берёт. */
+    private static final Pattern TABLE_CAPTION = Pattern.compile("^(TABLE|Table)[\\s\\u00A0]*\\d");
+    /** Прямоугольник ниже этого (пункты) — линейка, а не ячейка. */
+    private static final float RULE_HEIGHT = 2;
+    /**
+     * Прямоугольник обрезки шире и выше этой доли страницы — разметка страницы (колонка текста, вся страница), а не
+     * область рисунка: у Boyarsky 830 обрезки по колонке 0,76 × 0,82 страницы; области схем Boyarsky 829 и Pluta — не
+     * выше 0,26 высоты страницы.
+     */
+    private static final float LAYOUT_CLIP_SHARE = 0.5f;
+
+    private final int maxPages;
+    private final int imageDpi;
+
+    public PdfReader(PdfProperties properties) {
+        this.maxPages = properties.maxPages();
+        this.imageDpi = properties.imageDpi();
+    }
+
+    /**
+     * @param pdf  содержимое файла
+     * @param from первая страница, с 1
+     * @param to   последняя страница включительно; {@code 0} — до конца файла
+     * @return страницы по порядку
+     * @throws PdfException если файл не читается как PDF или страницы вне файла или их больше предела
+     */
+    public List<PdfPage> read(byte[] pdf, int from, int to) {
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            int last = to == 0 ? document.getNumberOfPages() : to;
+            if (from < 1 || last > document.getNumberOfPages() || from > last) {
+                throw new PdfException("В файле страницы 1–" + document.getNumberOfPages() + "; указано " + from + "–" + last);
+            }
+            if (last - from + 1 > maxPages) {
+                throw new PdfException("За раз — не больше " + maxPages + " страниц; указано " + (last - from + 1));
+            }
+            PDFRenderer renderer = new PDFRenderer(document);
+            Map<Integer, List<Bookmark>> bookmarks = bookmarks(document);
+            List<PdfPage> pages = new ArrayList<>();
+            for (int number = from; number <= last; number++) {
+                PdfPage read = page(document, renderer, number);
+                pages.add(new PdfPage(read.glyphs(), read.figures(), read.height(), bookmarks.getOrDefault(number, List.of()),
+                        read.frames()));
+            }
+            log.info("pdf read pages={}-{}", from, last);
+            return pages;
+        } catch (IOException unreadable) {
+            throw new PdfException("Файл не читается как PDF: " + unreadable.getMessage(), unreadable);
+        }
+    }
+
+    /**
+     * Закладки PDF (оглавление-закладки издательства) по страницам, на которые они ведут; глубина — от 1. Номера
+     * страниц собираются один раз (страница → номер), а не поиском по списку страниц для каждой закладки. Испорченное
+     * дерево закладок не мешает читать страницы: ошибка обхода — фрагмент без закладок (уровни по размеру шрифта).
+     *
+     * @return номер страницы (с 1) → закладки на ней по порядку дерева
+     */
+    private static Map<Integer, List<Bookmark>> bookmarks(PDDocument document) {
+        Map<Integer, List<Bookmark>> pages = new HashMap<>();
+        PDDocumentOutline outline = document.getDocumentCatalog().getDocumentOutline();
+        if (outline == null) {
+            return pages;
+        }
+        Map<COSDictionary, Integer> numbers = new IdentityHashMap<>();
+        for (PDPage page : document.getPages()) {
+            numbers.put(page.getCOSObject(), numbers.size() + 1);
+        }
+        try {
+            collectBookmarks(document, outline, 1, numbers, Collections.newSetFromMap(new IdentityHashMap<>()), pages);
+        } catch (RuntimeException broken) {
+            log.warn("pdf outline skipped: {}", broken.toString());
+            pages.clear();
+        }
+        return fromChapters(pages);
+    }
+
+    /**
+     * Глубина закладок — от глав (решение владельца 01.12: первый уровень — глава): глава — 1, раздел — 2 и т. д., что
+     * выше глав (часть книги, Mughal «Part I») — тоже 1. Глубина глав — самая верхняя, где хотя бы {@link #MIN_CHAPTERS}
+     * закладок названы как глава; таких нет — глубины как в PDF. Глава на другой глубине (Lauret: глава 1 — вне частей)
+     * — тоже 1, её разделы — от неё. Так уровни заголовков одной книги одинаковы при любом
+     * диапазоне страниц: фрагмент из середины главы начинается с {@code ##}, а не с {@code #}.
+     *
+     * @param pages номер страницы → закладки с глубиной от верхнего уровня PDF
+     * @return то же с глубиной от глав
+     */
+    static Map<Integer, List<Bookmark>> fromChapters(Map<Integer, List<Bookmark>> pages) {
+        Map<Integer, Integer> chapters = new HashMap<>();
+        pages.values().forEach(marks -> marks.stream().filter(mark -> CHAPTER_TITLE.matcher(mark.title()).find())
+                .forEach(mark -> chapters.merge(mark.depth(), 1, Integer::sum)));
+        int chapter = chapters.entrySet().stream().filter(entry -> entry.getValue() >= MIN_CHAPTERS)
+                .mapToInt(Map.Entry::getKey).min().orElse(1);
+        // Глубина — от ближайшей главы выше: глава бывает выше общей глубины глав (Lauret: глава 1 — на верхнем уровне,
+        // остальные — внутри «Part»). Закладка не глубже текущей главы и сама не глава (часть, приложение) — снова от
+        // общей глубины глав. Закладка с номером глубже глав — раздел (Mughal: «1 Pattern Matching…» внутри главы).
+        Map<Integer, List<Bookmark>> shifted = new HashMap<>();
+        int current = chapter;
+        for (Integer page : pages.keySet().stream().sorted().toList()) {
+            List<Bookmark> marks = new ArrayList<>();
+            for (Bookmark mark : pages.get(page)) {
+                if (CHAPTER_TITLE.matcher(mark.title()).find() && mark.depth() <= chapter) {
+                    current = mark.depth();
+                } else if (mark.depth() <= current) {
+                    current = chapter;
+                }
+                marks.add(new Bookmark(mark.title(), Math.max(1, mark.depth() - current + 1)));
+            }
+            shifted.put(page, marks);
+        }
+        return shifted;
+    }
+
+    /**
+     * Обход дерева закладок. Закладка без страницы (ведёт на действие, а не на место, на удалённую страницу или
+     * испорчена — ошибка при поиске её страницы) пропускается одна. Закладка, уже пройденная (закольцованное дерево), и всё глубже
+     * {@link #MAX_BOOKMARK_DEPTH} не обходятся.
+     */
+    private static void collectBookmarks(PDDocument document, PDOutlineNode node, int depth, Map<COSDictionary, Integer> numbers,
+                                         Set<COSDictionary> seen, Map<Integer, List<Bookmark>> pages) {
+        if (depth > MAX_BOOKMARK_DEPTH) {
+            return;
+        }
+        for (PDOutlineItem item : node.children()) {
+            if (!seen.add(item.getCOSObject())) {
+                return;
+            }
+            Integer number;
+            try {
+                PDPage target = item.findDestinationPage(document);
+                number = target == null ? null : numbers.get(target.getCOSObject());
+            } catch (IOException | RuntimeException broken) {
+                number = null;
+            }
+            if (number != null && item.getTitle() != null) {
+                pages.computeIfAbsent(number, page -> new ArrayList<>()).add(new Bookmark(item.getTitle().strip(), depth));
+            }
+            collectBookmarks(document, item, depth + 1, numbers, seen, pages);
+        }
+    }
+
+    private PdfPage page(PDDocument document, PDFRenderer renderer, int number) throws IOException {
+        PDPage page = document.getPage(number - 1);
+        PDRectangle box = page.getCropBox();
+        // Страница с /Rotate показывается повёрнутой: всё считается так, как страница видна (и как её рисует PDFRenderer).
+        int rotation = Math.floorMod(Math.round(page.getRotation() / (float) QUARTER) * QUARTER, FULL_TURN);
+        boolean sideways = rotation % (2 * QUARTER) != 0;
+        float width = sideways ? box.getHeight() : box.getWidth();
+        float height = sideways ? box.getWidth() : box.getHeight();
+        Shapes shapes = new Shapes(page, box, rotation);
+        shapes.processPage(page);
+        GlyphCollector collected = collect(document, number, rotation);
+        List<Area> filled = new ArrayList<>(shapes.rectangles);
+        filled.addAll(shapes.drawings);
+        List<Glyph> glyphs = onStripes(collected.glyphs, filled, shapes.images, width);
+        List<Area> tables = tables(glyphs, shapes, width, height);
+        // Повёрнутые буквы — картинками по группам; ложные «таблицы» из рамок ячеек повёрнутой таблицы — не нужны.
+        List<List<TurnedTable.Letter>> turnedGroups = TurnedTable.groups(collected.turned);
+        List<Area> turned = turnedGroups.stream().map(TurnedTable::area).toList();
+        tables.removeIf(table -> turned.stream().anyMatch(group -> table.touches(group, 0)));
+        List<Area> taken = new ArrayList<>(tables);
+        taken.addAll(turned);
+        // Картинка не меньше MIN_FIGURE — сама рисунок; мельче — значок внутри схемы (Pluta, FIGURE 1-15: значки
+        // групп и подписок, соединённые линиями, подписи — контурами букв): часть схемы, как нарисованный путь.
+        List<Area> icons = shapes.images.stream().filter(image -> !isFigureSize(image)).toList();
+        shapes.images.stream().filter(PdfReader::isFigureSize).forEach(taken::add);
+        List<Area> drawn = new ArrayList<>(shapes.drawings);
+        drawn.addAll(icons);
+        List<Area> pictures = shapes.images.stream().filter(PdfReader::isFigureSize).toList();
+        int tableCount = tables.size();
+        // Сначала рисунки от подписи «Figure N» (сверху и снизу), затем остальные области нарисованного (подпись сбоку,
+        // схема без подписи), не задевающие уже найденные.
+        List<Area> captioned = diagrams(glyphs, drawn, taken, pictures, width, height);
+        tables.addAll(captioned);
+        List<Area> found = new ArrayList<>(taken);
+        found.addAll(captioned);
+        for (Area region : regions(glyphs, shapes.drawings, shapes.images, shapes.segments, found, width, height)) {
+            // Кусок того же рисунка рядом с найденным от подписи (Boyarsky 829, рисунок 3.8) — в тот же рисунок.
+            int near = -1;
+            for (int index = tableCount; index < tables.size(); index++) {
+                if (tables.get(index).touches(region, DIAGRAM_GAP)) {
+                    near = index;
+                }
+            }
+            if (near >= 0) {
+                tables.set(near, tables.get(near).union(region));
+            } else {
+                tables.add(region);
+            }
+        }
+        // Повёрнутые буквы на рисунке (Lauret, рисунок 1.6 — вкладка «English» на краю картинки) — часть рисунка, а не
+        // отдельная повёрнутая таблица.
+        boolean[] onFigure = new boolean[turned.size()];
+        for (int group = 0; group < turned.size(); group++) {
+            for (int index = tableCount; index < tables.size(); index++) {
+                if (tables.get(index).touches(turned.get(group), 0)) {
+                    tables.set(index, tables.get(index).union(turned.get(group)));
+                    onFigure[group] = true;
+                    break;
+                }
+            }
+        }
+        List<Glyph> text = new ArrayList<>();
+        List<List<Glyph>> inTables = new ArrayList<>();
+        tables.forEach(table -> inTables.add(new ArrayList<>()));
+        for (Glyph glyph : glyphs) {
+            int table = tableOf(glyph, tables);
+            if (table < 0) {
+                text.add(glyph);
+            } else {
+                inTables.get(table).add(glyph);
+            }
+        }
+        List<Figure> figures = new ArrayList<>();
+        BufferedImage rendered = null;
+        for (int index = 0; index < tables.size(); index++) {
+            rendered = rendered == null ? renderer.renderImageWithDPI(number - 1, imageDpi, ImageType.RGB) : rendered;
+            // Рисунок с подписью (Р6, решение владельца 02.12) — картинкой без описания: надписи схемы не разбираются.
+            String description = index < tableCount ? plain(inTables.get(index)) : "";
+            figures.add(new Figure(tables.get(index), crop(rendered, tables.get(index)), description));
+        }
+        for (int index = 0; index < turned.size(); index++) {
+            if (onFigure[index]) {
+                continue;
+            }
+            rendered = rendered == null ? renderer.renderImageWithDPI(number - 1, imageDpi, ImageType.RGB) : rendered;
+            List<TurnedTable.Letter> group = turnedGroups.get(index);
+            BufferedImage readable = rotate(cut(rendered, turned.get(index)), TurnedTable.clockwiseTurns(group));
+            figures.add(new Figure(turned.get(index), png(readable), plain(group.stream().map(TurnedTable.Letter::glyph).toList())));
+        }
+        for (Area image : shapes.images) {
+            if (isFigureSize(image) && tables.stream().noneMatch(t -> t.touches(image, 0))
+                    && turned.stream().noneMatch(group -> group.touches(image, 0))) {
+                rendered = rendered == null ? renderer.renderImageWithDPI(number - 1, imageDpi, ImageType.RGB) : rendered;
+                figures.add(new Figure(image, crop(rendered, image), ""));
+            }
+        }
+        taken.addAll(tables);
+        List<Area> frames = frames(shapes.segments, width).stream()
+                .filter(frame -> taken.stream().noneMatch(area -> area.touches(frame, 0))).toList();
+        return new PdfPage(text, figures, height, List.of(), frames);
+    }
+
+    /**
+     * Строка кода по фону (Р5): строка мельче основного шрифта страницы ({@link #CODE_SIZE_SHARE}) на собственной
+     * полосе — прямоугольник или нарисованный контур не уже {@link #LONG_LINE_SHARE} страницы, охватывает ровно одну строку и не режет другие,
+     * внутри нет картинок. Так набран код в книгах, где при переводе в PDF пропал моноширинный шрифт (Building REST APIs
+     * with Spring Boot 4.0 — LiberationSerif 11,2 при тексте 15, серая полоса на каждую строку). Названия сайдбаров на
+     * полосе (Boyarsky 829) — размера основного текста, не код. Буквы строки кода помечаются моноширинными
+     * ({@link PdfMarkdown#CODE_FONT} перед именем шрифта) — дальше это обычный код.
+     *
+     * @return буквы страницы, где буквы строк кода по фону помечены моноширинными
+     */
+    private static List<Glyph> onStripes(List<Glyph> glyphs, List<Area> rectangles, List<Area> images, float width) {
+        List<PdfMarkdown.Line> lines = PdfMarkdown.lines(glyphs.stream().filter(glyph -> !glyph.text().isBlank()).toList());
+        // Основной шрифт — по буквам вне широких заливок: на странице, где кода больше, чем текста, основным иначе
+        // оказался бы шрифт кода. Вне заливок букв нет — страница сплошь код, размер не проверяется.
+        List<Area> wide = rectangles.stream().filter(stripe -> stripe.width() >= LONG_LINE_SHARE * width).toList();
+        List<Glyph> outside = glyphs.stream().filter(glyph -> wide.stream().noneMatch(area -> contains(area, glyph))).toList();
+        String main = mainStyle(outside, width);
+        float mainSize = outside.stream().anyMatch(glyph -> !glyph.text().isBlank())
+                ? Float.parseFloat(main.substring(main.lastIndexOf('|') + 1)) : Float.MAX_VALUE;
+        List<Area> stripes = rectangles.stream().filter(stripe -> stripe.width() >= LONG_LINE_SHARE * width
+                && images.stream().noneMatch(image -> stripe.touches(image, 0))
+                && lines.stream().filter(line -> encloses(stripe, lineArea(line))
+                        && PdfMarkdown.headingSize(line.glyphs()) <= CODE_SIZE_SHARE * mainSize).count() == 1
+                && lines.stream().noneMatch(line -> overlap(stripe, lineArea(line)) > STRIPE_TOUCH * lineArea(line).width()
+                        && !encloses(stripe, lineArea(line)))
+                && lines.stream().filter(line -> encloses(stripe, lineArea(line))).count() == 1).toList();
+        if (stripes.isEmpty()) {
+            return glyphs;
+        }
+        return glyphs.stream().map(glyph -> !PdfMarkdown.isMono(glyph.font()) && stripes.stream().anyMatch(stripe -> contains(stripe, glyph))
+                ? new Glyph(glyph.text(), glyph.area(), glyph.size(), PdfMarkdown.CODE_FONT + glyph.font()) : glyph).toList();
+    }
+
+    /** @return картинка — рисунок сама по себе: не меньше {@link #MIN_FIGURE} в обе стороны (мельче — значок) */
+    private static boolean isFigureSize(Area image) {
+        return image.width() >= MIN_FIGURE && image.height() >= MIN_FIGURE;
+    }
+
+    /**
+     * Схемы, нарисованные линиями (Boyarsky 829: «FIGURE 3.1 The structure of an if statement» — стрелки и подписи
+     * мелким шрифтом), — картинкой, как таблица: иначе подписи схемы становятся строками текста и врезками. Схема —
+     * над подписью «FIGURE N» (не обычным шрифтом): нарисованное не дальше {@link #DIAGRAM_SEED} над подписью, всё,
+     * что касается его (с допуском {@link #DIAGRAM_GAP}), и буквы мельче основного размера страницы рядом с ним
+     * (подписи стрелок). Схема не берётся, если касается таблицы, повёрнутых букв или картинки — они уже картинки.
+     *
+     * @param drawings нарисованные пути страницы ({@link Shapes#drawings}) и значки — картинки мельче {@link #MIN_FIGURE}
+     * @param taken    области, которые уже картинки
+     * @return области схем
+     */
+    private static List<Area> diagrams(List<Glyph> glyphs, List<Area> drawings, List<Area> taken, List<Area> pictures,
+                                       float width, float height) {
+        List<Area> shapes = drawings.stream().filter(drawing -> drawing.height() < BACKGROUND_SHARE * height
+                && drawing.width() < BACKGROUND_SHARE * width && taken.stream().noneMatch(area -> area.touches(drawing, 0))).toList();
+        // Основной текст страницы — семейство и размер, которыми набрано больше всего букв. Надпись схемы — буква мельче
+        // основного или другого семейства (Lauret: надписи SkippySharp того же размера, что и текст), не код (Р6).
+        String bodyStyle = mainStyle(glyphs, width);
+        String bodyFamily = bodyStyle.substring(0, bodyStyle.lastIndexOf('|'));
+        float bodySize = Float.parseFloat(bodyStyle.substring(bodyStyle.lastIndexOf('|') + 1));
+        java.util.function.Predicate<Glyph> bodyText = glyph -> PdfMarkdown.rounded(glyph.size()) == bodySize
+                && PdfMarkdown.familyOf(glyph.font()).equals(bodyFamily);
+        List<Area> labels = glyphs.stream().filter(glyph -> !glyph.text().isBlank() && !PdfMarkdown.isMono(glyph.font())
+                && PdfMarkdown.rounded(glyph.size()) <= bodySize && !bodyText.test(glyph)).map(Glyph::area).toList();
+        List<Glyph> text = glyphs.stream().filter(glyph -> bodyText.test(glyph) && !glyph.text().isBlank()).toList();
+        List<Area> diagrams = new ArrayList<>();
+        for (PdfMarkdown.Line caption : PdfMarkdown.lines(glyphs).stream().filter(line -> isFigureCaption(line, bodyFamily, bodySize)).toList()) {
+            // Подпись под схемой (Pluta) или над ней (Boyarsky 829: «FIGURE 3.1» — сверху): сначала выше подписи, потом ниже.
+            // Ниже — только если над подписью нет картинки (у подписи под картинкой ниже идёт текст, а не её схема).
+            float captionTop = PdfMarkdown.top(caption);
+            boolean pictureAbove = taken.stream().anyMatch(area -> area.bottom() <= captionTop + 1
+                    && captionTop - area.bottom() <= DIAGRAM_SEED && overlapsAcross(caption, area));
+            Area found = diagram(caption, shapes, labels, false);
+            Area pictureOver = pictures.stream().filter(area -> area.bottom() <= captionTop + 1 && captionTop - area.bottom() <= DIAGRAM_SEED
+                    && overlapsAcross(caption, area)).findFirst().orElse(null);
+            Area drawnUnder = found != null || pictureOver != null || pictureAbove ? null : diagram(caption, shapes, labels, true);
+            Area pictureUnder = pictures.stream().filter(area -> area.top() >= caption.bottom() - 1 && area.top() - caption.bottom() <= DIAGRAM_SEED
+                    && overlapsAcross(caption, area)).findFirst().orElse(null);
+            Area base = found != null ? found : pictureOver != null ? pictureOver : drawnUnder != null ? drawnUnder
+                    : pictureAbove ? null : pictureUnder;
+            boolean under = found == null && pictureOver == null;
+            Area grown = base == null ? null : withLabels(base, caption, under, glyphs, bodyFamily, bodySize, width, diagrams);
+            Area chosen = grown == null ? null : grown.union(captionBlock(caption, glyphs, bodyFamily, bodySize));
+            // В схеме — подписи стрелок и код, а не абзацы: основным шрифтом в ней не больше {@link #DIAGRAM_MAX_TEXT}
+            // букв (иначе это врезка в рамке или текст под рисунком — Boyarsky 830, Mughal).
+            if (chosen != null && chosen.width() >= MIN_FIGURE && chosen.height() >= MIN_FIGURE
+                    && text.stream().filter(glyph -> contains(grown, glyph)).count() <= DIAGRAM_MAX_TEXT
+                    && diagrams.stream().noneMatch(other -> other.touches(chosen, 0))) {
+                diagrams.add(chosen);
+            }
+        }
+        return diagrams;
+    }
+
+    /**
+     * Надписи рисунка вне его линий (Р6): все строки между рисунком и ближайшей строкой текста по ту сторону рисунка,
+     * что дальше от подписи, или соседним рисунком ({@code found}). Строка текста ({@link #isTextLine}) — основным
+     * шрифтом страницы, кодом или сплошная длинная;
+     * надписи схемы, даже собранные в строку на всю ширину, идут с разрывами (Lauret, рисунок 1.3).
+     *
+     * @param under рисунок под подписью ({@code true}) или над ней
+     * @return область рисунка с надписями
+     */
+    private static Area withLabels(Area base, PdfMarkdown.Line caption, boolean under, List<Glyph> glyphs, String bodyFamily,
+                                   float bodySize, float width, List<Area> found) {
+        List<PdfMarkdown.Line> lines = PdfMarkdown.lines(glyphs.stream().filter(glyph -> !glyph.text().isBlank()).toList());
+        java.util.function.Predicate<PdfMarkdown.Line> outside = line -> under ? PdfMarkdown.top(line) >= base.bottom() - 1
+                : line.bottom() <= base.top() + 1;
+        List<PdfMarkdown.Line> stops = lines.stream().filter(outside).filter(line -> isTextLine(line, bodyFamily, bodySize, width)).toList();
+        float textLimit = under ? (float) stops.stream().mapToDouble(PdfMarkdown::top).min().orElse(Float.MAX_VALUE)
+                : (float) stops.stream().mapToDouble(PdfMarkdown.Line::bottom).max().orElse(0);
+        // Соседний рисунок с подписью — тоже граница (Lauret стр. 67: рисунки 2.3 и 2.4 один под другим, без текста между).
+        float limit = under ? (float) Math.min(textLimit, found.stream().filter(area -> area.top() >= base.bottom() - 1)
+                .mapToDouble(Area::top).min().orElse(Float.MAX_VALUE))
+                : (float) Math.max(textLimit, found.stream().filter(area -> area.bottom() <= base.top() + 1)
+                .mapToDouble(Area::bottom).max().orElse(0));
+        float captionTop = PdfMarkdown.top(caption);
+        Area grown = base;
+        for (PdfMarkdown.Line line : lines) {
+            float middle = (PdfMarkdown.top(line) + line.bottom()) / 2;
+            boolean between = under ? middle > caption.bottom() && middle < limit : middle > limit && middle < captionTop;
+            if (between && !isTextLine(line, bodyFamily, bodySize, width)) {
+                for (Glyph glyph : line.glyphs()) {
+                    grown = grown.union(glyph.area());
+                }
+            }
+        }
+        return grown;
+    }
+
+    /**
+     * Всё, что не надёжный текст, — картинкой (Р6, решение владельца 02.12): нарисованное (пути, кроме фонов, и
+     * картинки) и строки-надписи рядом с ним, не дальше {@link #DIAGRAM_GAP}, — одна область; текст внутри области уходит
+     * в картинку. Надёжный текст ({@link #isTextLine}) — основной шрифт страницы, код и сплошные длинные строки (просветы
+     * не шире размера шрифта: в строке таблицы-схемы между колонками шире); он к области не присоединяется. Рамка или фон только вокруг надёжного текста — не
+     * картинка. Подпись «Figure N» рядом с областью (сверху, снизу или сбоку, не дальше {@link #DIAGRAM_SEED}) — в ту же
+     * картинку со всеми строками подписи. Область меньше {@link #MIN_FIGURE} или с основным текстом больше
+     * {@link #DIAGRAM_MAX_TEXT} букв — не картинка.
+     *
+     * @param rules прямые горизонтальные линейки страницы ({@link Shapes#segments}) — разделители, не рисунок
+     * @param taken области, которые уже картинки (таблицы, повёрнутые таблицы)
+     * @return области картинок
+     */
+    private static List<Area> regions(List<Glyph> glyphs, List<Area> drawings, List<Area> images, List<Area> rules,
+                                      List<Area> taken, float width, float height) {
+        String bodyStyle = mainStyle(glyphs, width);
+        String bodyFamily = bodyStyle.substring(0, bodyStyle.lastIndexOf('|'));
+        float bodySize = Float.parseFloat(bodyStyle.substring(bodyStyle.lastIndexOf('|') + 1));
+        List<PdfMarkdown.Line> lines = PdfMarkdown.lines(glyphs.stream().filter(glyph -> !glyph.text().isBlank()).toList());
+        List<Area> text = new ArrayList<>();
+        List<Area> labels = new ArrayList<>();
+        List<Area> prose = new ArrayList<>();
+        for (PdfMarkdown.Line line : lines) {
+            boolean heading = PdfMarkdown.headingSize(line.glyphs()) >= HEADING_SHARE * bodySize
+                    && line.glyphs().stream().filter(glyph -> Character.isLetter(glyph.text().charAt(0))).count() >= MIN_HEADING_LETTERS;
+            boolean reliable = heading || isTextLine(line, bodyFamily, bodySize, width);
+            (reliable ? text : labels).add(lineArea(line));
+            boolean code = line.glyphs().stream().filter(glyph -> PdfMarkdown.isMono(glyph.font())).count() * 2 > line.glyphs().size();
+            if (reliable && !code && lineArea(line).width() >= LONG_LINE_SHARE * width) {
+                prose.add(lineArea(line));
+            }
+        }
+        // Подписи «Figure N» к рисунку присоединяются отдельно: рисунок, касающийся своей подписи, — не подчёркивание текста.
+        List<Area> captionAreas = lines.stream().filter(line -> isFigureCaption(line, bodyFamily, bodySize)).map(PdfReader::lineArea).toList();
+        List<Area> plainText = text.stream().filter(line -> !captionAreas.contains(line)).toList();
+        List<Area> seeds = new ArrayList<>();
+        java.util.stream.Stream.concat(drawings.stream(), images.stream())
+                // Прямая горизонтальная линейка (разделитель над сносками, под заголовком) — не часть рисунка.
+                .filter(part -> !(part.height() < RULE_HEIGHT && rules.stream().anyMatch(rule -> Math.abs(rule.x0() - part.x0()) <= 1
+                        && Math.abs(rule.x1() - part.x1()) <= 1 && Math.abs(rule.top() - part.top()) <= 1)))
+                .filter(part -> part.width() < BACKGROUND_SHARE * width
+                        && part.height() < BACKGROUND_SHARE * height && taken.stream().noneMatch(area -> area.touches(part, 0)))
+                .filter(part -> images.contains(part) || labels.stream().anyMatch(label -> part.touches(label, 0))
+                        || plainText.stream().noneMatch(line -> part.touches(line, 0)))
+                .forEach(seeds::add);
+        // Заливка или рамка, внутри которой только строки, без других рисунков, — фон текста («This chapter covers»,
+        // сайдбар «Conway's law»), а не схема.
+        List<Area> lineAreas = new ArrayList<>(text);
+        lineAreas.addAll(labels);
+        // Повторяется: подложка блока, внутри которой только строки и фоны строк (серая полоса на строку кода), — тоже фон.
+        boolean dropped = true;
+        while (dropped) {
+            List<Area> before = List.copyOf(seeds);
+            seeds.removeIf(seed -> lineAreas.stream().anyMatch(line -> encloses(seed, line))
+                    && before.stream().noneMatch(other -> other != seed && encloses(seed, other)));
+            dropped = seeds.size() < before.size();
+        }
+        // Подложка под текстом (серый фон кода в строке — Mughal): путь, наполовину и больше закрытый строками текста.
+        seeds.removeIf(seed -> text.stream().mapToDouble(line -> overlap(seed, line)).sum() >= BACKING_SHARE * seed.width() * seed.height());
+        List<Area> clusters = new ArrayList<>();
+        for (Area seed : seeds) {
+            Area cluster = seed;
+            for (int index = clusters.size() - 1; index >= 0; index--) {
+                if (clusters.get(index).touches(cluster, DIAGRAM_GAP)) {
+                    cluster = cluster.union(clusters.remove(index));
+                }
+            }
+            clusters.add(cluster);
+        }
+        boolean grew = true;
+        while (grew) {
+            grew = false;
+            for (int index = 0; index < clusters.size(); index++) {
+                Area cluster = clusters.get(index);
+                for (Area part : labels) {
+                    if (part.touches(cluster, DIAGRAM_GAP) && !cluster.union(part).equals(cluster)) {
+                        cluster = cluster.union(part);
+                        grew = true;
+                    }
+                }
+                for (int other = clusters.size() - 1; other > index; other--) {
+                    if (clusters.get(other).touches(cluster, DIAGRAM_GAP)) {
+                        cluster = cluster.union(clusters.remove(other));
+                        grew = true;
+                    }
+                }
+                clusters.set(index, cluster);
+            }
+        }
+        List<Glyph> body = glyphs.stream().filter(glyph -> !glyph.text().isBlank() && PdfMarkdown.rounded(glyph.size()) == bodySize
+                && PdfMarkdown.familyOf(glyph.font()).equals(bodyFamily)).toList();
+        List<PdfMarkdown.Line> captions = lines.stream().filter(line -> isFigureCaption(line, bodyFamily, bodySize)).toList();
+        List<Area> regions = new ArrayList<>();
+        for (Area cluster : clusters) {
+            // Внутри области — длинная строка текста (абзац заметки, сноска, сайдбар): это текст в рамке или под линейкой,
+            // а не схема (Boyarsky 829 — заметка со значком и сайдбар в рамке; Pro Spring 6 — сноски под линейкой).
+            boolean holdsProse = prose.stream().anyMatch(line -> cluster.contains((line.x0() + line.x1()) / 2, (line.top() + line.bottom()) / 2)
+                    && seeds.stream().noneMatch(box -> encloses(box, line) && box.height() <= LABEL_BOX_LINES * line.height()
+                            || box.touches(line, 0) && !encloses(box, line) && !encloses(line, box) && crosses(box, line)));
+            // Рисунок не режет строку текста: строка, которую область задевает, но не охватывает целиком, сбоку (Boyarsky
+            // 829 стр. 81 — узкий рисунок слева от кода) или сверху и снизу (шапка сайдбара над первой строкой его текста).
+            boolean cutsText = text.stream().anyMatch(line -> overlap(line, cluster) > 0
+                    && !(line.x0() >= cluster.x0() - DIAGRAM_GAP && line.x1() <= cluster.x1() + DIAGRAM_GAP
+                    && line.top() >= cluster.top() - 2 && line.bottom() <= cluster.bottom() + 2));
+            if (cluster.width() < MIN_FIGURE || cluster.height() < MIN_FIGURE || holdsProse || cutsText
+                    || body.stream().filter(glyph -> contains(cluster, glyph)).count() > DIAGRAM_MAX_TEXT) {
+                continue;
+            }
+            Area region = cluster;
+            boolean captioned = false;
+            for (PdfMarkdown.Line caption : captions) {
+                Area area = lineArea(caption);
+                boolean across = area.x0() < cluster.x1() && area.x1() > cluster.x0();
+                boolean along = area.top() < cluster.bottom() && area.bottom() > cluster.top();
+                boolean vertical = across && (area.top() >= cluster.bottom() - 1 && area.top() - cluster.bottom() <= DIAGRAM_SEED
+                        || area.bottom() <= cluster.top() + 1 && cluster.top() - area.bottom() <= DIAGRAM_SEED);
+                boolean side = along && (area.x0() >= cluster.x1() - 1 && area.x0() - cluster.x1() <= DIAGRAM_SEED
+                        || area.x1() <= cluster.x0() + 1 && cluster.x0() - area.x1() <= DIAGRAM_SEED);
+                if (vertical || side) {
+                    region = region.union(captionBlock(caption, glyphs, bodyFamily, bodySize));
+                    captioned = true;
+                    break;
+                }
+            }
+            // Без подписи рисунок — только если само нарисованное, без надписей, не меньше MIN_FIGURE: значок с текстом
+            // рядом («Real World Scenario», маркер выноски) — не рисунок.
+            Area drawnPart = seeds.stream().filter(seed -> encloses(cluster, seed)).reduce(Area::union).orElse(null);
+            if (captioned || drawnPart != null && drawnPart.width() >= MIN_FIGURE && drawnPart.height() >= MIN_FIGURE) {
+                regions.add(region);
+            }
+        }
+        return regions;
+    }
+
+    /** @return путь проходит сквозь строку сверху вниз (граница ячейки таблицы-схемы), а не лежит рядом с ней */
+    private static boolean crosses(Area path, Area line) {
+        return path.top() <= line.top() + 1 && path.bottom() >= line.bottom() - 1 && path.x0() > line.x0() && path.x1() < line.x1();
+    }
+
+    /** @return площадь пересечения двух областей */
+    private static double overlap(Area first, Area second) {
+        double across = Math.min(first.x1(), second.x1()) - Math.max(first.x0(), second.x0());
+        double down = Math.min(first.bottom(), second.bottom()) - Math.max(first.top(), second.top());
+        return across > 0 && down > 0 ? across * down : 0;
+    }
+
+    /** @return {@code inner} целиком внутри {@code outer} (с допуском в пункт) */
+    private static boolean encloses(Area outer, Area inner) {
+        return inner.x0() >= outer.x0() - 1 && inner.x1() <= outer.x1() + 1 && inner.top() >= outer.top() - 1
+                && inner.bottom() <= outer.bottom() + 1;
+    }
+
+    private static Area lineArea(PdfMarkdown.Line line) {
+        return new Area((float) line.glyphs().stream().mapToDouble(glyph -> glyph.area().x0()).min().orElse(0),
+                PdfMarkdown.top(line), (float) line.glyphs().stream().mapToDouble(glyph -> glyph.area().x1()).max().orElse(0),
+                line.bottom());
+    }
+
+    /** @return строка — текст, а не надпись схемы: основным шрифтом страницы, кодом или сплошная длинная */
+    private static boolean isTextLine(PdfMarkdown.Line line, String bodyFamily, float bodySize, float width) {
+        List<Glyph> letters = line.glyphs();
+        long body = letters.stream().filter(glyph -> PdfMarkdown.familyOf(glyph.font()).equals(bodyFamily)
+                && PdfMarkdown.rounded(glyph.size()) == bodySize).count();
+        long mono = letters.stream().filter(glyph -> PdfMarkdown.isMono(glyph.font())).count();
+        if (body * 2 > letters.size() || mono * 2 > letters.size()) {
+            return true;
+        }
+        float widest = 0;
+        for (int index = 1; index < letters.size(); index++) {
+            widest = Math.max(widest, letters.get(index).area().x0() - letters.get(index - 1).area().x1());
+        }
+        return letters.getLast().area().x1() - letters.getFirst().area().x0() >= LONG_LINE_SHARE * width
+                && widest <= TEXT_GAP_SHARE * letters.getFirst().size();
+    }
+
+    /**
+     * @return подпись рисунка целиком: строка «Figure N» и следующие за ней строки того же стиля ({@link PdfMarkdown#styleOf}),
+     *         каждая не дальше {@link #CAPTION_LINE_SHARE} размеров от предыдущей; подпись основным шрифтом страницы
+     *         (Boyarsky 830) — одна строка: следующая строка того же шрифта — уже текст
+     */
+    private static Area captionBlock(PdfMarkdown.Line caption, List<Glyph> glyphs, String bodyFamily, float bodySize) {
+        List<Glyph> visible = PdfMarkdown.visible(caption);
+        String style = PdfMarkdown.styleOf(visible);
+        float size = PdfMarkdown.headingSize(visible);
+        boolean bodyStyled = style.startsWith(bodyFamily) && size == bodySize;
+        Area block = new Area(caption.glyphs().getFirst().area().x0(), PdfMarkdown.top(caption),
+                caption.glyphs().getLast().area().x1(), caption.bottom());
+        float bottom = caption.bottom();
+        for (PdfMarkdown.Line line : PdfMarkdown.lines(glyphs.stream().filter(glyph -> !glyph.text().isBlank()).toList())) {
+            Glyph lead = line.glyphs().getFirst();
+            if (!bodyStyled && line.bottom() > bottom + 1 && line.bottom() - bottom <= CAPTION_LINE_SHARE * size
+                    && PdfMarkdown.styleOf(line.glyphs()).equals(style)) {
+                block = block.union(new Area(lead.area().x0(), PdfMarkdown.top(line), line.glyphs().getLast().area().x1(), line.bottom()));
+                bottom = line.bottom();
+            }
+        }
+        return block;
+    }
+
+    /**
+     * @param below схема под подписью ({@code true}) или над ней
+     * @return нарисованное не дальше {@link #DIAGRAM_SEED} от подписи с этой стороны и всё, что его касается, с этой же
+     *         стороны; {@code null} — ничего не нарисовано
+     */
+    private static Area diagram(PdfMarkdown.Line caption, List<Area> shapes, List<Area> labels, boolean below) {
+        float captionTop = PdfMarkdown.top(caption);
+        java.util.function.Predicate<Area> side = below ? part -> part.top() >= caption.bottom() - 1
+                : part -> part.bottom() <= captionTop + 1;
+        Area diagram = null;
+        for (Area shape : shapes) {
+            boolean near = below ? shape.top() - caption.bottom() <= DIAGRAM_SEED : captionTop - shape.bottom() <= DIAGRAM_SEED;
+            if (side.test(shape) && near && overlapsAcross(caption, shape)) {
+                diagram = diagram == null ? shape : diagram.union(shape);
+            }
+        }
+        boolean grew = diagram != null;
+        while (grew) {
+            grew = false;
+            for (List<Area> parts : List.of(shapes, labels)) {
+                for (Area part : parts) {
+                    if (side.test(part) && part.touches(diagram, DIAGRAM_GAP) && !diagram.union(part).equals(diagram)) {
+                        diagram = diagram.union(part);
+                        grew = true;
+                    }
+                }
+            }
+        }
+        return diagram;
+    }
+
+    /**
+     * @return строка — подпись рисунка: «FIGURE N» / «Figure N» не шрифтом основного текста страницы (другое семейство
+     *         или размер; имя шрифта не важно — «FranklinGothic-Demi» у Lauret не «Bold»). Строка основного текста,
+     *         начатая словами «Figure 1.1 illustrates…», — не подпись
+     */
+    private static boolean isFigureCaption(PdfMarkdown.Line line, String bodyFamily, float bodySize) {
+        Glyph first = line.glyphs().stream().filter(glyph -> !glyph.text().isBlank()).findFirst().orElse(null);
+        return first != null && FIGURE_CAPTION.matcher(PdfMarkdown.plain(line)).find()
+                && (!PdfMarkdown.kind(first.font()).equals(PdfMarkdown.TEXT_KIND)
+                        || !PdfMarkdown.familyOf(first.font()).equals(bodyFamily) || PdfMarkdown.rounded(first.size()) != bodySize);
+    }
+
+    /**
+     * Рамки врезок Boyarsky 830: врезка («Where Did the JRE Go?», заметки) — между двумя двойными линейками во всю
+     * колонку (две тонкие линейки одной длины на расстоянии в пункт), боковых сторон нет. Двойная линейка — пара
+     * отрезков шире {@link #FRAME_WIDTH_SHARE} страницы, с теми же краями ({@link #FRAME_EDGE}) и не дальше
+     * {@link #DOUBLE_RULE_GAP} по высоте. Двойные линейки по порядку сверху — верх, низ, верх, низ…; линейка без пары
+     * (врезка продолжается с другой страницы) не учитывается. Таблицы и одинарные линейки так не выглядят.
+     */
+    /**
+     * @return основной шрифт страницы ({@code «семейство|размер»}, без букв — {@code «|0»}): семейство и размер, которыми
+     *         набрано больше всего букв в длинных строках — не короче {@link #LONG_LINE_SHARE} ширины страницы; нет длинных
+     *         строк — во всех. Надписи схемы короткие: на странице с большой схемой (Lauret, рисунок 1.1) их букв бывает
+     *         больше, чем букв текста
+     */
+    private static String mainStyle(List<Glyph> glyphs, float width) {
+        List<Glyph> letters = glyphs.stream().filter(glyph -> !glyph.text().isBlank()).toList();
+        List<Glyph> inLong = PdfMarkdown.lines(letters).stream()
+                .filter(line -> line.glyphs().getLast().area().x1() - line.glyphs().getFirst().area().x0() >= LONG_LINE_SHARE * width)
+                .flatMap(line -> line.glyphs().stream()).toList();
+        Map<String, Integer> styles = new HashMap<>();
+        (inLong.isEmpty() ? letters : inLong)
+                .forEach(glyph -> styles.merge(PdfMarkdown.familyOf(glyph.font()) + "|" + PdfMarkdown.rounded(glyph.size()), 1, Integer::sum));
+        return styles.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse("|0");
+    }
+
+    static List<Area> frames(List<Area> segments, float width) {
+        List<Area> wide = segments.stream().filter(segment -> segment.width() > FRAME_WIDTH_SHARE * width)
+                .sorted(Comparator.comparingDouble(Area::top)).toList();
+        List<Area> doubles = new ArrayList<>();
+        for (int index = 0; index + 1 < wide.size(); index++) {
+            Area upper = wide.get(index);
+            Area lower = wide.get(index + 1);
+            if (lower.top() - upper.top() <= DOUBLE_RULE_GAP && Math.abs(lower.x0() - upper.x0()) <= FRAME_EDGE
+                    && Math.abs(lower.x1() - upper.x1()) <= FRAME_EDGE) {
+                doubles.add(upper.union(lower));
+                index++;
+            }
+        }
+        List<Area> frames = new ArrayList<>();
+        if (doubles.size() % 2 == 0) {
+            for (int index = 0; index + 1 < doubles.size(); index += 2) {
+                frames.add(doubles.get(index).union(doubles.get(index + 1)));
+            }
+        }
+        return frames;
+    }
+
+    /**
+     * Таблицы по рамкам ячеек (продолженные вниз по линейкам строк — {@link Tables#extendDown}) и по линейкам под
+     * подписью, в которых хватает текста и нет листинга кода.
+     */
+    private static List<Area> tables(List<Glyph> glyphs, Shapes shapes, float width, float height) {
+        List<PdfMarkdown.Line> captions = PdfMarkdown.lines(glyphs).stream().filter(PdfReader::isTableCaption).toList();
+        List<Area> tables = new ArrayList<>(Tables.find(shapes.rectangles, width, height).stream()
+                .map(table -> Tables.extendDown(table, shapes.segments, width, height,
+                        captionBelow(captions, table.bottom())))
+                .map(table -> belowCaption(table, captions))
+                .filter(table -> Tables.isTable(inside(glyphs, table), captioned(captions, table))).toList());
+        // Шапка из 2–3 ячеек — таблица, только если под ней строки линейками (продолжение таблицы без подписи).
+        for (Area header : Tables.headers(shapes.rectangles, width, height)) {
+            Area table = belowCaption(Tables.extendDown(header, shapes.segments, width, height,
+                    captionBelow(captions, header.bottom())), captions);
+            if (!table.equals(header) && tables.stream().noneMatch(other -> other.touches(table, 0))
+                    && Tables.isTable(inside(glyphs, table), captioned(captions, table))) {
+                tables.add(table);
+            }
+        }
+        for (Area few : Tables.few(shapes.rectangles, width, height)) {
+            Area table = belowCaption(few, captions);
+            if (captioned(captions, table) && tables.stream().noneMatch(other -> other.touches(table, 0))
+                    && Tables.isTable(inside(glyphs, table), true)) {
+                tables.add(table);
+            }
+        }
+        for (PdfMarkdown.Line line : captions) {
+            Area table = Tables.underCaption(line.bottom(), shapes.segments, width, height,
+                    captionBelow(captions, line.bottom()));
+            if (table != null && tables.stream().noneMatch(other -> other.touches(table, 0))
+                    && Tables.isTable(inside(glyphs, table), true)) {
+                tables.add(table);
+            }
+        }
+        return tables;
+    }
+
+    /**
+     * Подпись таблицы — текст над картинкой, а не её часть (требование владельца 01.12): если строка подписи попала в
+     * верхнюю половину области (рамка таблицы начинается над подписью — Boyarsky 830, таблицы главы 2), верх области —
+     * линия подписи.
+     */
+    private static Area belowCaption(Area table, List<PdfMarkdown.Line> captions) {
+        Area result = table;
+        for (PdfMarkdown.Line caption : captions) {
+            float middle = (PdfMarkdown.top(caption) + caption.bottom()) / 2;
+            if (overlapsAcross(caption, result) && middle > result.top() && middle < result.top() + result.height() / 2) {
+                result = new Area(result.x0(), caption.bottom(), result.x1(), result.bottom());
+            }
+        }
+        return result;
+    }
+
+    /** @return над областью (не дальше {@link #CAPTION_GAP}) или в её верху — подпись таблицы */
+    private static boolean captioned(List<PdfMarkdown.Line> captions, Area table) {
+        return captions.stream().anyMatch(caption -> overlapsAcross(caption, table)
+                && caption.bottom() <= table.top() + 1 && caption.bottom() >= table.top() - CAPTION_GAP);
+    }
+
+    private static boolean overlapsAcross(PdfMarkdown.Line caption, Area area) {
+        double left = caption.glyphs().stream().mapToDouble(glyph -> glyph.area().x0()).min().orElse(0);
+        double right = caption.glyphs().stream().mapToDouble(glyph -> glyph.area().x1()).max().orElse(0);
+        return left < area.x1() && right > area.x0();
+    }
+
+    /**
+     * @param bottom низ области (таблицы или строки подписи)
+     * @return верх ближайшей подписи таблицы ниже; {@link Float#MAX_VALUE} — ниже подписей нет
+     */
+    private static float captionBelow(List<PdfMarkdown.Line> captions, float bottom) {
+        return (float) captions.stream().mapToDouble(PdfMarkdown::top).filter(top -> top > bottom)
+                .min().orElse(Float.MAX_VALUE);
+    }
+
+    /** @return строка — подпись таблицы: «Table N» / «TABLE N» не обычным шрифтом (жирным или курсивом) */
+    private static boolean isTableCaption(PdfMarkdown.Line line) {
+        Glyph first = line.glyphs().stream().filter(glyph -> !glyph.text().isBlank()).findFirst().orElse(null);
+        return first != null && TABLE_CAPTION.matcher(PdfMarkdown.plain(line)).find()
+                && !PdfMarkdown.kind(first.font()).equals(PdfMarkdown.TEXT_KIND);
+    }
+
+    private static List<Glyph> inside(List<Glyph> glyphs, Area area) {
+        return glyphs.stream().filter(glyph -> contains(area, glyph)).toList();
+    }
+
+    private static boolean contains(Area area, Glyph glyph) {
+        Area letter = glyph.area();
+        return area.contains((letter.x0() + letter.x1()) / 2, (letter.top() + letter.bottom()) / 2);
+    }
+
+    /** @return буквы страницы: обычные и повёрнутые ({@link TurnedTable}) — отдельно */
+    private static GlyphCollector collect(PDDocument document, int number, int rotation) throws IOException {
+        GlyphCollector collector = new GlyphCollector(rotation);
+        collector.setStartPage(number);
+        collector.setEndPage(number);
+        collector.getText(document);
+        return collector;
+    }
+
+    private static int tableOf(Glyph glyph, List<Area> tables) {
+        for (int index = 0; index < tables.size(); index++) {
+            if (contains(tables.get(index), glyph)) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    /** Текст таблицы одной строкой — для поиска. */
+    private static String plain(List<Glyph> glyphs) {
+        StringBuilder text = new StringBuilder();
+        Glyph previous = null;
+        for (Glyph glyph : glyphs) {
+            if (previous != null && (glyph.area().x0() - previous.area().x1() > 1 || glyph.area().bottom() != previous.area().bottom())) {
+                text.append(' ');
+            }
+            text.append(glyph.text());
+            previous = glyph;
+        }
+        return text.toString().replaceAll("\\s+", " ").strip();
+    }
+
+    private byte[] crop(BufferedImage page, Area area) throws IOException {
+        return png(cut(page, area));
+    }
+
+    /**
+     * @return часть картинки страницы под областью, с полем {@link #CROP_MARGIN}; область за краем страницы (буквы
+     *         за обрезным полем) прижимается к краю, а не роняет вырезку
+     */
+    private BufferedImage cut(BufferedImage page, Area area) {
+        float scale = imageDpi / POINTS_PER_INCH;
+        int x = Math.clamp(Math.round((area.x0() - CROP_MARGIN) * scale), 0, page.getWidth() - 1);
+        int y = Math.clamp(Math.round((area.top() - CROP_MARGIN) * scale), 0, page.getHeight() - 1);
+        int width = Math.min(page.getWidth() - x, Math.round((area.width() + 2 * CROP_MARGIN) * scale));
+        int height = Math.min(page.getHeight() - y, Math.round((area.height() + 2 * CROP_MARGIN) * scale));
+        return page.getSubimage(x, y, Math.max(1, width), Math.max(1, height));
+    }
+
+    private static byte[] png(BufferedImage image) throws IOException {
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", png);
+        return png.toByteArray();
+    }
+
+    /**
+     * @param turns четверти оборота по часовой стрелке ({@link TurnedTable#clockwiseTurns})
+     * @return картинка, повёрнутая вокруг центра; при нечётном числе четвертей ширина и высота меняются местами.
+     *         {@code Graphics2D.rotate} с положительным углом поворачивает по часовой стрелке: ось y картинки — вниз
+     */
+    private static BufferedImage rotate(BufferedImage image, int turns) {
+        if (turns == 0) {
+            return image;
+        }
+        boolean sideways = turns % 2 == 1;
+        int width = image.getWidth();
+        int height = image.getHeight();
+        BufferedImage turned = new BufferedImage(sideways ? height : width, sideways ? width : height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D canvas = turned.createGraphics();
+        canvas.translate(turned.getWidth() / 2.0, turned.getHeight() / 2.0);
+        canvas.rotate(turns * Math.PI / 2);
+        canvas.translate(-width / 2.0, -height / 2.0);
+        canvas.drawImage(image, 0, 0, null);
+        canvas.dispose();
+        return turned;
+    }
+
+    /**
+     * Буквы страницы с местом и шрифтом: PDFTextStripper отдаёт каждую букву в {@code processTextPosition}.
+     * Направление буквы — как она видна: {@code getDir()} (по матрице текста) минус поворот страницы ({@code /Rotate},
+     * по часовой стрелке). Прямые буквы идут в текст: у них {@code getDir()} равно повороту страницы, и их место по
+     * направлению текста ({@code getXDirAdj}, {@code getYDirAdj}) — место на видимой странице. Повёрнутые на видимой
+     * странице — отдельно, с началом буквы на видимой странице ({@code getX}, {@code getY} — с учётом поворота
+     * страницы, отсчёт от левого верхнего угла): из них складывается повёрнутая таблица ({@link TurnedTable}).
+     */
+    private static final class GlyphCollector extends PDFTextStripper {
+
+        private final int rotation;
+        private final List<Glyph> glyphs = new ArrayList<>();
+        private final List<TurnedTable.Letter> turned = new ArrayList<>();
+
+        GlyphCollector(int rotation) {
+            this.rotation = rotation;
+        }
+
+        @Override
+        protected void processTextPosition(TextPosition position) {
+            if (position.getUnicode() == null || position.getUnicode().isEmpty()) {
+                return;
+            }
+            // Верх буквы — линия строки минус размер шрифта: высота самой буквы (getHeightDir) меньше и разная у букв.
+            float top = position.getYDirAdj() - position.getFontSizeInPt();
+            Area area = new Area(position.getXDirAdj(), top, position.getXDirAdj() + position.getWidthDirAdj(),
+                    position.getYDirAdj());
+            String font = position.getFont() == null || position.getFont().getName() == null
+                    ? "" : position.getFont().getName().replaceFirst(SUBSET_PREFIX, "");
+            Glyph glyph = new Glyph(position.getUnicode(), area, position.getFontSizeInPt(), font);
+            int dir = Math.floorMod(Math.round(position.getDir()) - rotation, FULL_TURN);
+            if (dir == TurnedTable.UPRIGHT) {
+                glyphs.add(glyph);
+            } else {
+                turned.add(new TurnedTable.Letter(glyph, position.getX(), position.getY(), dir));
+            }
+        }
+    }
+
+    /**
+     * Рисунки, прямоугольники и горизонтальные линейки страницы. PDFGraphicsStreamEngine сообщает о каждой фигуре
+     * в координатах страницы (отсчёт от левого нижнего угла); здесь они переводятся в координаты видимой страницы
+     * (с учётом {@code /Rotate}, отсчёт от левого верхнего угла, {@link #visible}).
+     * Линейка — горизонтальный отрезок пути, который рисуется линией ({@code strokePath}), или прямоугольник ниже
+     * {@link #RULE_HEIGHT}. Остальные операции рисования не нужны.
+     * Прямоугольник пути учитывается, когда путь рисуется (заливка или линия) или задаёт обрезку ({@code re W n}:
+     * граница, за которой ничего не рисуется) области рисунка: схемы Boyarsky 829 и Pluta собраны в группу ячеек
+     * обрезками вокруг них. Обрезка во всю колонку текста или страницу ({@link #LAYOUT_CLIP_SHARE}) — разметка
+     * страницы, не учитывается: у Boyarsky 830 по 4–16 таких обрезок на страницу, вместе они давали «таблицу» во всю
+     * страницу. Путь, который не рисуется и не обрезает, отбрасывается в {@link #endPath}.
+     */
+    private static final class Shapes extends PDFGraphicsStreamEngine {
+
+        private final PDRectangle box;
+        private final int rotation;
+        private final List<Area> rectangles = new ArrayList<>();
+        private final List<Area> images = new ArrayList<>();
+        private final List<Area> segments = new ArrayList<>();
+        /** Нарисованные пути (заливка или линия) — их рамки: из них собираются схемы ({@link PdfReader#diagrams}). */
+        private final List<Area> drawings = new ArrayList<>();
+        /** Рамка текущего пути; {@code null} — путь пуст. */
+        private Area pathBox;
+        /** Горизонтальные отрезки текущего пути — станут линейками, если путь рисуется линией. */
+        private final List<Area> pending = new ArrayList<>();
+        /** Прямоугольники текущего пути — станут ячейками или линейками, если путь рисуется или обрезает рисунок. */
+        private final List<Area> pendingRectangles = new ArrayList<>();
+        private final Point2D.Float current = new Point2D.Float();
+
+        Shapes(PDPage page, PDRectangle box, int rotation) {
+            super(page);
+            this.box = box;
+            this.rotation = rotation;
+        }
+
+        @Override
+        public void appendRectangle(Point2D p0, Point2D p1, Point2D p2, Point2D p3) {
+            Area rectangle = area(List.of(visible(p0.getX(), p0.getY()), visible(p1.getX(), p1.getY()),
+                    visible(p2.getX(), p2.getY()), visible(p3.getX(), p3.getY())));
+            pendingRectangles.add(rectangle);
+            extend(rectangle);
+        }
+
+        private void extend(Area part) {
+            pathBox = pathBox == null ? part : pathBox.union(part);
+        }
+
+        /** Путь нарисован — его рамка в {@link #drawings}. */
+        private void painted() {
+            if (pathBox != null) {
+                drawings.add(pathBox);
+            }
+            pathBox = null;
+        }
+
+        /** Прямоугольники нарисованного или обрезающего пути: низкие — линейки, остальные — ячейки. */
+        private void paintRectangles() {
+            for (Area rectangle : pendingRectangles) {
+                if (rectangle.height() < RULE_HEIGHT) {
+                    segments.add(rectangle);
+                } else {
+                    rectangles.add(rectangle);
+                }
+            }
+            pendingRectangles.clear();
+        }
+
+        @Override
+        public void drawImage(PDImage image) {
+            Matrix ctm = getGraphicsState().getCurrentTransformationMatrix();
+            double x = ctm.getTranslateX();
+            double y = ctm.getTranslateY();
+            images.add(area(List.of(visible(x, y), visible(x + ctm.getScalingFactorX(), y + ctm.getScalingFactorY()))));
+        }
+
+        /**
+         * @return точка страницы (отсчёт от левого нижнего угла, без поворота) на видимой странице: отсчёт от левого
+         *         верхнего угла, страница повёрнута по часовой стрелке на {@code /Rotate}
+         */
+        private Point2D.Float visible(double x, double y) {
+            float right = (float) (x - box.getLowerLeftX());
+            float up = (float) (y - box.getLowerLeftY());
+            return switch (rotation) {
+                case QUARTER -> new Point2D.Float(up, right);
+                case 2 * QUARTER -> new Point2D.Float(box.getWidth() - right, up);
+                case 3 * QUARTER -> new Point2D.Float(box.getHeight() - up, box.getWidth() - right);
+                default -> new Point2D.Float(right, box.getHeight() - up);
+            };
+        }
+
+        private static Area area(List<Point2D.Float> points) {
+            return new Area((float) points.stream().mapToDouble(point -> point.x).min().orElse(0),
+                    (float) points.stream().mapToDouble(point -> point.y).min().orElse(0),
+                    (float) points.stream().mapToDouble(point -> point.x).max().orElse(0),
+                    (float) points.stream().mapToDouble(point -> point.y).max().orElse(0));
+        }
+
+        @Override
+        public void clip(int windingRule) {
+            float width = rotation % (2 * QUARTER) == 0 ? box.getWidth() : box.getHeight();
+            float height = rotation % (2 * QUARTER) == 0 ? box.getHeight() : box.getWidth();
+            pendingRectangles.removeIf(rectangle -> rectangle.width() > LAYOUT_CLIP_SHARE * width
+                    && rectangle.height() > LAYOUT_CLIP_SHARE * height);
+            paintRectangles();
+        }
+
+        @Override
+        public void moveTo(float x, float y) {
+            current.setLocation(x, y);
+            extend(area(List.of(visible(x, y))));
+        }
+
+        @Override
+        public void lineTo(float x, float y) {
+            // Точки пути PDFBox передаёт уже в координатах страницы (с учётом CTM), как и в appendRectangle; линейка
+            // горизонтальна на видимой странице.
+            Point2D.Float from = visible(current.x, current.y);
+            Point2D.Float to = visible(x, y);
+            if (Math.abs(from.y - to.y) < 1 && Math.abs(from.x - to.x) > 1) {
+                pending.add(area(List.of(from, new Point2D.Float(to.x, from.y))));
+            }
+            extend(area(List.of(from, to)));
+            current.setLocation(x, y);
+        }
+
+        @Override
+        public void curveTo(float x1, float y1, float x2, float y2, float x3, float y3) {
+            extend(area(List.of(visible(current.x, current.y), visible(x1, y1), visible(x2, y2), visible(x3, y3))));
+            current.setLocation(x3, y3);
+        }
+
+        @Override
+        public Point2D getCurrentPoint() {
+            return current;
+        }
+
+        @Override
+        public void closePath() {
+        }
+
+        @Override
+        public void endPath() {
+            pending.clear();
+            pendingRectangles.clear();
+            pathBox = null;
+        }
+
+        @Override
+        public void strokePath() {
+            segments.addAll(pending);
+            pending.clear();
+            paintRectangles();
+            painted();
+        }
+
+        @Override
+        public void fillPath(int windingRule) {
+            pending.clear();
+            paintRectangles();
+            painted();
+        }
+
+        @Override
+        public void fillAndStrokePath(int windingRule) {
+            strokePath();
+        }
+
+        @Override
+        public void shadingFill(COSName shadingName) {
+        }
+    }
+}
