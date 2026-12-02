@@ -64,5 +64,6 @@ mvn spring-boot:run      # приложение на http://localhost:8080 (др
 - [`docs/knowledge-path v4.4.md`](docs/knowledge-path%20v4.4.md) — описание и постановка задачи
 - [`docs/концепция — курс по запросу.md`](docs/концепция%20—%20курс%20по%20запросу.md) — концепция 3.0
 - [`docs/mindry технический проект.md`](docs/mindry%20технический%20проект.md) — технический проект
+- [`docs/правила разбора PDF.md`](docs/правила%20разбора%20PDF.md) — единые правила разбора книг PDF (проект, на согласовании)
 - [`docs/working-contract.md`](docs/working-contract.md) — рабочий контракт
 - [`docs/quiz-rules.md`](docs/quiz-rules.md) — правила вопросов главы и формат файла вопросов

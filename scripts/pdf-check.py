@@ -26,21 +26,25 @@ import pdfplumber
 from pypdf import PdfReader
 
 LIB = Path("library-src")
+# Врезок нет (решение владельца 02.12): ни одна строка книги не должна стать врезкой `> [!…]`; врезки книги не ожидаются.
 BOOKS = {
     "boyarsky-829": dict(file="Boyarsky Selikoff OCP Oracle Certified Professional Exam 1Z0-829.pdf", pages=(67, 225),
-                         callout=dict(fonts={("UniversLTStd", 8.5), ("UniversLTStd-Bold", 8.5), ("UniversLTStd-Black", 9.5)})),
+                         callout=dict(fonts=set())),
     # Boyarsky 830: врезка — между двумя двойными линейками во всю колонку (концы линеек pdfplumber видит кривыми).
     "boyarsky-830": dict(file="Boyarsky Selikoff OCP Oracle Certified Professional Java SE 21 Exam 1Z0-830.pdf",
-                         pages=(76, 281), callout=dict(frame="corners")),
+                         pages=(76, 281), callout=dict(fonts=set())),
     # Mughal: врезок нет (решение владельца 01.12): серые полосы «Chapter Topics», «Prerequisites» — строки текста над
     # списком, «… Exam Objectives» — таблица (картинкой), рамки примеров кода и справок API — код.
     "mughal": dict(file="OCP Java SE 21 and SE 17 - revised.pdf", pages=(24, 528), callout=dict(fonts=set())),
     "pro-spring-6": dict(file="Pro Spring 6_6Ed.pdf", pages=(23, 165),
-                         callout=dict(fonts={("HelveticaNeueLTStd-Cn", 10.0)})),
-    "jls21": dict(file="jls21.pdf", pages=(17, 147), callout=dict(fonts={("Times-Roman", 9.0), ("Times-Bold", 9.0)})),
+                         callout=dict(fonts=set())),
+    "jls21": dict(file="jls21.pdf", pages=(17, 147), callout=dict(fonts=set())),
     "pluta": dict(file="Pluta Exam Ref AZ-104 Microsoft Azure Administrator.pdf", pages=(16, 73),
-                  callout=dict(fonts={("SegoeProBlack-Italic", 8.0), ("SegoePro-Semibold", 8.3),
-                                      ("SegoePro-SemiboldItalic", 8.3)})),
+                  callout=dict(fonts=set())),
+    # Новые книги (02.12): врезки по метке NOTE — проверка врезок по шрифту к ним не подходит, отчёт «лишние врезки»
+    # читается вручную, до общей проверки (срез 5 правил разбора PDF).
+    "lauret": dict(file="Lauret The Design of Web APIs 2nd.pdf", pages=(39, 124), callout=dict(fonts=set())),
+    "dynowski": dict(file="Dynowski Learning API Styles.pdf", pages=(31, 129), callout=dict(fonts=set())),
 }
 MONO = re.compile(r"Mono|Courier|Menlo|Code|Consol|Typewriter", re.I)
 CHAPTER = re.compile(r"^(chapter\s*)?\d+\s*[.:]?\s", re.I)
@@ -158,7 +162,16 @@ def outline(reader):
         if CHAPTER.match(title):
             depths[depth] += 1
     chapter = min((depth for depth, count in depths.items() if count >= 2), default=0)
-    return [(page, max(1, depth - chapter + 1), title) for page, depth, title in marks]
+    # Уровень — от ближайшей главы выше (как PdfReader.fromChapters): глава бывает выше общей глубины глав (Lauret,
+    # глава 1 — вне частей); закладка не глубже текущей главы и не глава — снова от общей глубины.
+    levels, current = [], chapter
+    for page, depth, title in marks:
+        if CHAPTER.match(title) and depth <= chapter:
+            current = depth
+        elif depth <= current:
+            current = chapter
+        levels.append((page, max(1, depth - current + 1), title))
+    return levels
 
 
 def lines_of(page):

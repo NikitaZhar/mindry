@@ -5,7 +5,9 @@ import static com.mindry.pdf.PdfMarkdown.MAX_LEVEL;
 import static com.mindry.pdf.PdfMarkdown.MIN_HEADING_GLYPHS;
 import static com.mindry.pdf.PdfMarkdown.headingSize;
 import static com.mindry.pdf.PdfMarkdown.isHeadingLine;
+import static com.mindry.pdf.PdfMarkdown.isMono;
 import static com.mindry.pdf.PdfMarkdown.plain;
+import static com.mindry.pdf.PdfMarkdown.styleOf;
 import static com.mindry.pdf.PdfMarkdown.visible;
 
 import java.text.Normalizer;
@@ -49,9 +51,13 @@ import com.mindry.pdf.PdfMarkdown.Line;
  *                    (не мельче {@link #SAME_LEVEL_SHARE} самого крупного в уровне) — один уровень ({@link #extraLevel}):
  *                    подразделы Boyarsky 830 — 23 пт в главе 1 и 22 пт в главе 2. Уровней — до {@code ####}
  *                    ({@link #DEEPEST_HEADING}, требование владельца 01.12), но хотя бы один (закладки только у глав)
+ * @param styleLevels стиль заголовка ({@link PdfMarkdown#styleOf}) → уровень (Р1 правил разбора PDF): стиль, которым
+ *                    набраны не меньше {@link #MIN_STYLE_MATCHES} строк, совпавших с закладками, и не меньше половины всех
+ *                    строк этого стиля; уровень — глубины большинства его закладок. Строка такого стиля — заголовок этого
+ *                    уровня и без своей закладки
  */
 record BookmarkOutline(Map<Line, Bookmark> matched, Set<Line> attached, Map<Integer, Integer> depthLevels,
-                       Map<Float, Integer> sizeLevels, float smallest, List<Float> extras) {
+                       Map<Float, Integer> sizeLevels, float smallest, List<Float> extras, Map<String, Integer> styleLevels) {
 
     /** Размер заголовка не мельче этой доли самого крупного размера уровня — тот же уровень. */
     private static final float SAME_LEVEL_SHARE = 0.95f;
@@ -66,7 +72,10 @@ record BookmarkOutline(Map<Line, Bookmark> matched, Set<Line> attached, Map<Inte
     /** Заголовок совпадает с закладкой, если покрывает не меньше этой доли её названия (или она — его). */
     private static final float MIN_COVER = 0.6f;
 
-    static final BookmarkOutline NONE = new BookmarkOutline(Map.of(), Set.of(), Map.of(), Map.of(), 0, List.of());
+    /** Стиль — стиль заголовка уровня, если с закладками совпало хотя бы столько его строк. */
+    private static final int MIN_STYLE_MATCHES = 2;
+
+    static final BookmarkOutline NONE = new BookmarkOutline(Map.of(), Set.of(), Map.of(), Map.of(), 0, List.of(), Map.of());
 
     static BookmarkOutline of(List<List<Line>> pages, List<List<Bookmark>> bookmarks, Body body) {
         Map<Line, Bookmark> matched = new IdentityHashMap<>();
@@ -118,7 +127,53 @@ record BookmarkOutline(Map<Line, Bookmark> matched, Set<Line> attached, Map<Inte
             }
             extras.add(size);
         }
-        return new BookmarkOutline(matched, attached, depthLevels, sizeLevels, smallest, List.copyOf(extras));
+        return new BookmarkOutline(matched, attached, depthLevels, sizeLevels, smallest, List.copyOf(extras),
+                styleLevels(pages, matched, attached, depthLevels, body));
+    }
+
+    /** Уровни стилей заголовков ({@code styleLevels} в описании записи); стиль основного текста — никогда не заголовок. */
+    private static Map<String, Integer> styleLevels(List<List<Line>> pages, Map<Line, Bookmark> matched, Set<Line> attached,
+                                                    Map<Integer, Integer> depthLevels, Body body) {
+        Map<String, Integer> lines = new HashMap<>();
+        Map<String, Map<Integer, Integer>> depths = new HashMap<>();
+        for (List<Line> page : pages) {
+            for (Line line : page) {
+                List<Glyph> visible = visible(line);
+                if (visible.size() < MIN_HEADING_GLYPHS) {
+                    continue;
+                }
+                String style = styleOf(visible);
+                lines.merge(style, 1, Integer::sum);
+                Bookmark bookmark = matched.get(line);
+                if (bookmark != null && !attached.contains(line)) {
+                    depths.computeIfAbsent(style, key -> new HashMap<>()).merge(bookmark.depth(), 1, Integer::sum);
+                }
+            }
+        }
+        Map<String, Integer> levels = new HashMap<>();
+        depths.forEach((style, byDepth) -> {
+            int count = byDepth.values().stream().mapToInt(Integer::intValue).sum();
+            if (!style.equals(body.style()) && count >= MIN_STYLE_MATCHES && count * 2 >= lines.get(style)) {
+                int depth = byDepth.entrySet().stream().max(Map.Entry.comparingByValue()).orElseThrow().getKey();
+                levels.put(style, depthLevels.get(depth));
+            }
+        });
+        return levels;
+    }
+
+    /**
+     * @return строка — кандидат в заголовок для сравнения с закладками: шрифт заголовка, выделенная строка размера
+     *         основного текста или строка другого стиля, чем основной текст, не мельче него и не код (Р1: заголовок
+     *         узнаётся по закладке, а не по имени шрифта — «FranklinGothic-DemiItal», «HelveticaNeueLTStd-MdCn»)
+     */
+    private static boolean isCandidate(Line line, Body body) {
+        List<Glyph> visible = visible(line);
+        if (isHeadingLine(visible, body) || PdfMarkdown.isBoldLine(visible, body)) {
+            return true;
+        }
+        long mono = visible.stream().filter(glyph -> isMono(glyph.font())).count();
+        return visible.size() >= MIN_HEADING_GLYPHS && mono * 2 < visible.size() && !styleOf(visible).equals(body.style())
+                && headingSize(visible) >= body.size();
     }
 
     /** @return уровень размера среди {@code extras} от 0 (близкие размеры — один уровень); -1 — размера там нет */
@@ -147,8 +202,7 @@ record BookmarkOutline(Map<Line, Bookmark> matched, Set<Line> attached, Map<Inte
                               Set<Line> attached) {
         List<Line> lines = page.stream().sorted(Comparator.comparingDouble(Line::bottom)).toList();
         // Кандидаты — строки шрифта заголовка и жирные строки размера основного текста (JLS 21, {@link PdfMarkdown#isBoldLine}).
-        List<Boolean> heading = lines.stream()
-                .map(line -> isHeadingLine(visible(line), body) || PdfMarkdown.isBoldLine(visible(line), body)).toList();
+        List<Boolean> heading = lines.stream().map(line -> isCandidate(line, body)).toList();
         for (int start = 0; start < lines.size(); start++) {
             if (!heading.get(start)) {
                 continue;

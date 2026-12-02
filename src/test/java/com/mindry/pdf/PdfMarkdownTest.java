@@ -162,7 +162,8 @@ class PdfMarkdownTest {
     }
 
     @Test
-    void otherFontOfBodySizeIsNoteAndShortBoldLineIsHeading() {
+    void otherFontWithoutLabelOrFrameIsParagraphAndShortBoldLineIsHeading() {
+        // Р8 правил разбора PDF: другой шрифт сам по себе — не врезка, а обычный абзац (решение владельца 02.12).
         List<Glyph> glyphs = new ArrayList<>();
         glyphs.addAll(word("Running a Program", SERIF + "-Bold", 15, SERIF_WIDTH, LEFT, 100));
         glyphs.addAll(word("It is the bytecode in the class files that is executed when a program", SERIF, 15, SERIF_WIDTH, LEFT, 100 + 2 * LEADING));
@@ -178,8 +179,7 @@ class PdfMarkdownTest {
 
                 It is the bytecode in the class files that is executed when a program is run by the virtual machine.
 
-                > [!NOTE]
-                > In the previous edition this chapter had a long list.
+                In the previous edition this chapter had a long list.
 
                 Back to the main text of the chapter, which goes on and on and on until the end.
                 """);
@@ -365,6 +365,38 @@ class PdfMarkdownTest {
         String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
 
         assertThat(markdown).contains("**FIGURE 1-2** New Group blade in the Azure portal\n");
+    }
+
+    @Test
+    void headingStyleFromBookmarksNoteAsParagraphSymbolBulletAndSyllableBreak() {
+        // Lauret, глава 1: заголовки «FranklinGothic-DemiItal» (не «Bold»); заметка «NOTE» — обычный абзац (врезок нет,
+        // решение владельца 02.12); маркер списка — знак Wingdings2 U+F0A1; перенос «con-» + «suming» — слово «consuming» есть в тексте.
+        String demi = "FranklinGothic-DemiItal";
+        String body = "Body text of the section with more words to be the main font of it.";
+        List<Glyph> glyphs = new ArrayList<>();
+        glyphs.addAll(word("1.1.1 A web API is a remote interface", demi, 15, 9, LEFT, 100));
+        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 140));
+        glyphs.addAll(word("1.1.2 A web API uses the HTTP protocol", demi, 15, 9, LEFT, 190));
+        glyphs.addAll(word("An application consuming an API may or may not have end", SERIF, 15, SERIF_WIDTH, LEFT, 230));
+        glyphs.addAll(word("users. An application con-", SERIF, 15, SERIF_WIDTH, LEFT, 230 + LEADING));
+        glyphs.addAll(word("suming an API is a client of it, which ends the paragraph here.", SERIF, 15, SERIF_WIDTH, LEFT, 230 + 2 * LEADING));
+        glyphs.addAll(word("\uF0A1 A remote interface for applications", SERIF, 15, SERIF_WIDTH, LEFT + 20, 300));
+        glyphs.addAll(word("1.1.3 A web API is an interface to an implementation", demi, 15, 9, LEFT, 350));
+        glyphs.addAll(word("NOTE", "FranklinGothic-Demi", 12, 8, LEFT + 20, 400));
+        glyphs.addAll(word("A web API enables communication between mobile", SERIF, 15, SERIF_WIDTH, LEFT + 60, 400));
+        glyphs.addAll(word("or web applications and their backends.", SERIF, 15, SERIF_WIDTH, LEFT + 20, 400 + LEADING));
+        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 400 + 3 * LEADING));
+        List<Bookmark> bookmarks = List.of(new Bookmark("1.1.1 A web API is a remote interface", 2),
+                new Bookmark("1.1.2 A web API uses the HTTP protocol", 2));
+
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks)), "", List.of()).markdown();
+
+        assertThat(markdown).contains("## 1.1.1 A web API is a remote interface\n", "\n## 1.1.2 A web API uses the HTTP protocol\n",
+                "\n## 1.1.3 A web API is an interface to an implementation\n",
+                "An application consuming an API may or may not have end users. An application consuming an API is a client",
+                "\n- A remote interface for applications\n",
+                "\nNOTE A web API enables communication between mobile or web applications and their backends.\n\n" + body)
+                .doesNotContain("\uF0A1");
     }
 
     /** Слово или строка: буквы одна за другой, пробел — пустое место шириной в букву. */
