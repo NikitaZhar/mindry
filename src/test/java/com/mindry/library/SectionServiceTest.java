@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
@@ -499,6 +500,29 @@ class SectionServiceTest {
         assertThatThrownBy(() -> service.saveSection(90, "Text\n# A")).isInstanceOf(ImportException.class);
         assertThatThrownBy(() -> service.saveSection(90, "# A\n# B")).isInstanceOf(ImportException.class);
         verify(sections, never()).updateText(anyLong(), any(), any(), any());
+    }
+
+    @Test
+    void pastedImageIsDraftOfSourceAndGivesItsAddress() {
+        byte[] png = {1, 2, 3};
+        when(assets.insert(eq(SOURCE), isNull(), any())).thenReturn(12L);
+
+        assertThat(service.addPastedImage(SOURCE, "image/PNG; charset=binary", png)).isEqualTo("/assets/12");
+        verify(assets).insert(eq(SOURCE), isNull(), argThat(file -> file.url().startsWith("pasted:")
+                && file.contentType().equals("image/png") && file.data() == png));
+    }
+
+    @Test
+    void pastedImageMustBeKnownPictureOfAllowedSizeInExistingSource() {
+        assertThatThrownBy(() -> service.addPastedImage(SOURCE, "text/html", new byte[] {1}))
+                .isInstanceOf(ImportException.class);
+        assertThatThrownBy(() -> service.addPastedImage(SOURCE, "image/png", new byte[0]))
+                .isInstanceOf(ImportException.class);
+        assertThatThrownBy(() -> service.addPastedImage(SOURCE, "image/png", new byte[20 * 1024 * 1024 + 1]))
+                .isInstanceOf(ImportException.class);
+        assertThatThrownBy(() -> service.addPastedImage(SOURCE + 1, "image/png", new byte[] {1}))
+                .isInstanceOf(SourceNotFoundException.class);
+        verify(assets, never()).insert(anyLong(), any(), any());
     }
 
     @Test

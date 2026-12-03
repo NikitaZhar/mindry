@@ -14,6 +14,13 @@
   3. Таблицы. Подпись «TABLE N» / «Table N» (не обычным шрифтом) — строкой текста, и сразу за ней — картинка.
   4. Повёрнутые страницы. Повёрнутые буквы — в описании картинки, а не в тексте; подпись таблицы — текстом.
   5. Врезок нет (решение владельца 02.12, правила разбора PDF Р8): в Markdown ни одной врезки Obsidian `> [!ТИП]`.
+  6. Блоки кода (§87, §88). Строки кода страницы подряд (моноширинные буквы; кусок не моноширинным шрифтом за
+     просветом шире трёх размеров шрифта — пояснение сбоку) — блок; строка восстанавливается по колонкам (ширина
+     моноширинной буквы) с отступом от левого края текста страниц той же чётности. Блок должен стоять подряд, строка в
+     строку, в одном блоке ``` Markdown: текст строки — без пробелов внутри (пробел после номера «1. » набран другим
+     шрифтом и по колонкам не виден), отступ — с одним сдвигом на весь блок (общий отступ блока Markdown убирает), и у
+     продолжения листинга на следующей странице сдвиг тот же, что у начала (стык страниц не сбивает отступы). Мера —
+     блоков совпало из всех.
 """
 import re
 import sys
@@ -37,7 +44,8 @@ BOOKS = {
     "pluta": dict(file="Pluta Exam Ref AZ-104 Microsoft Azure Administrator.pdf", pages=(16, 73)),
     "lauret": dict(file="Lauret The Design of Web APIs 2nd.pdf", pages=(39, 175)),
     "dynowski": dict(file="Dynowski Learning API Styles.pdf", pages=(31, 129)),
-    "springboot": dict(file="Building REST APIs with Spring Boot 4.0.pdf", pages=(17, 181)),
+    # Целевая выборка §87 (не входит в регрессию): Lauret, главы 6–7 — листинги с пояснениями сбоку.
+    "lauret-6-7": dict(file="Lauret The Design of Web APIs 2nd.pdf", pages=(160, 212), sample=True),
 }
 MONO = re.compile(r"Mono|Courier|Menlo|Code|Consol|Typewriter", re.I)
 CHAPTER = re.compile(r"^(chapter\s*)?\d+\s*[.:]?\s", re.I)
@@ -45,6 +53,9 @@ CAPTION = re.compile(r"^(TABLE|Table)\s*\d+[.-]\d+")
 JUNK = re.compile(r"t\.me/|^©|doi\.org/")
 MARGIN = 0.07
 EXAMPLES = 6
+SIDE_GAP = 3      # просвет шире стольких размеров шрифта — дальше пояснение сбоку, не код
+BLOCK_GAP = 2.5   # строки кода не дальше стольких размеров шрифта друг от друга — один блок
+PROSE_CHARS = 40  # строка текста для левого края страницы — не короче стольких букв (пояснения к коду короче)
 
 
 def key(text):
@@ -166,9 +177,105 @@ def is_regular(line):
     return not any(mark in name for mark in ("bold", "black", "semibold", "italic", "heavy"))
 
 
+def code_chars(line):
+    """Буквы кода строки: до первого просвета шире SIDE_GAP, за которым кусок не моноширинный (пояснение сбоку; код с
+    отступом после номера строки «4:       return name;» — тоже код); [] — строка не код (моноширинных меньше 90%) или
+    пункт списка."""
+    chars = sorted((char for char in line["chars"] if char["text"].strip()), key=lambda char: char["x0"])
+    pieces = []
+    for char in chars:
+        if not pieces or char["x0"] - pieces[-1][-1]["x1"] > SIDE_GAP * char["size"]:
+            pieces.append([])
+        pieces[-1].append(char)
+    run = []
+    for piece in pieces:
+        if run and sum(1 for char in piece if MONO.search(font(char))) < 0.5 * len(piece):
+            break
+        run.extend(piece)
+    mono = [char for char in run if MONO.search(font(char))]
+    # Текст сноски с адресом («1 https://…», Pro Spring) — сноска, а не код (как в п. 2).
+    if not run or len(mono) < 0.9 * len(run) or re.match(r"[•■▪–]", run[0]["text"]) \
+            or re.match(r"\s*\d+\s*https?:", line["text"]):
+        return []
+    return run
+
+
+def text_starts(lines):
+    """Левые края длинных строк основного шрифта страницы (самого частого не моноширинного в длинных строках; заголовки,
+    подписи и пояснения к коду — другим шрифтом или короче)."""
+    long = [line for line in lines if len([char for char in line["chars"] if char["text"].strip()]) >= PROSE_CHARS]
+    fonts = defaultdict(int)
+    for line in long:
+        for char in line["chars"]:
+            if char["text"].strip() and not MONO.search(font(char)):
+                fonts[font(char)] += 1
+    if not fonts:
+        return []
+    body = max(fonts, key=fonts.get)
+    return [round(line["x0"] * 2) / 2 for line in long if font(next(char for char in line["chars"] if char["text"].strip())) == body]
+
+
+def inline(chars, lines):
+    """Моноширинный кусок внутри абзаца: pdfplumber выделяет его своей строкой, если его линия смещена (Boyarsky 830,
+    стр. 142: «cookies», «3» на 3 pt выше строки) — кусок по высоте накрывает строку обычного шрифта и по ширине
+    накрывает её или стоит вплотную."""
+    top = min(char["top"] for char in chars)
+    bottom = max(char["bottom"] for char in chars)
+    x0 = min(char["x0"] for char in chars)
+    x1 = max(char["x1"] for char in chars)
+    for line in lines:
+        letters = [char for char in line["chars"] if char["text"].strip()]
+        # Своя строка не в счёт: pdfplumber склеивает строку кода с пояснением сбоку на той же линии (Lauret, листинг 6.2).
+        # Строка абзаца — хотя бы два знака и буква или цифра (значок «➥» своей строкой — не абзац).
+        if len(letters) < 2 or not any(char["text"].isalnum() for char in letters) or chars[0] in line["chars"] \
+                or sum(1 for char in letters if MONO.search(font(char))) * 2 >= len(letters):
+            continue
+        overlap = min(bottom, line["bottom"]) - max(top, line["top"])
+        # По ширине — накрывает или стоит вплотную (слово кода в начале или в конце строки абзаца, вариант ответа «A. int»);
+        # пояснение сбоку стоит дальше SIDE_GAP размеров.
+        apart = max(line["x0"] - x1, x0 - line["x1"])
+        if overlap > 0.3 * (bottom - top) and apart <= SIDE_GAP * chars[0]["size"]:
+            return True
+    return False
+
+
+def code_blocks(page, lines):
+    """Блоки кода страницы: [(буквы кода строки, строка)]."""
+    blocks = []
+    for line in lines:
+        chars = code_chars(line)
+        if not chars or in_margin(line, page) or inline(chars, lines):
+            continue
+        size = chars[0]["size"]
+        if blocks and line["top"] - blocks[-1][-1][1]["bottom"] <= BLOCK_GAP * size:
+            blocks[-1].append((chars, line))
+        else:
+            blocks.append([(chars, line)])
+    return blocks
+
+
+def block_rows(block, left):
+    """Строки блока по колонкам: [(отступ, текст)]; отступ — от left (край текста страницы или блока). Колонки — от
+    левого края блока (буквы стоят по сетке ширины буквы), затем сдвиг до left целым числом колонок."""
+    widths = sorted(char["x1"] - char["x0"] for chars, _ in block for char in chars)
+    width = widths[len(widths) // 2] or 1
+    start_x = min(char["x0"] for chars, _ in block for char in chars)
+    shift = round((start_x - left) / width)
+    rows = []
+    for chars, _ in block:
+        cells = {}
+        for char in chars:
+            cells[shift + round((char["x0"] - start_x) / width)] = char["text"]
+        start = min(cells)
+        text = "".join(cells.get(column, " ") for column in range(start, max(cells) + 1))
+        rows.append((start, unicodedata.normalize("NFKC", text).rstrip()))
+    return rows
+
+
 def check(name, folder):
     book = BOOKS[name]
-    md = Markdown((Path(folder) / f"{name}.md").read_text(encoding="utf-8"))
+    md_text = (Path(folder) / f"{name}.md").read_text(encoding="utf-8")
+    md = Markdown(md_text)
     first, last = book["pages"]
     reader = PdfReader(LIB / book["file"])
     problems = defaultdict(list)
@@ -217,10 +324,22 @@ def check(name, folder):
             parts = row.split("\t")
             numbers = [float(value) for value in re.findall(r"=(-?[\d.E]+)", parts[1])]
             figures[int(parts[0])].append(numbers)
+    md_blocks = [[unicodedata.normalize("NFKC", row).rstrip() for row in block.split("\n") if row.strip()]
+                 for block in re.findall(r"```[^\n]*\n(.*?)```", md_text, re.S)]
+    raw_blocks = []
+    parity_starts = {0: [], 1: []}
     with pdfplumber.open(LIB / book["file"]) as pdf:
         for number in range(first, last + 1):
             page = pdf.pages[number - 1]
             lines = lines_of(page)
+            # 6. Блоки кода — собираются здесь, сверяются после страниц: левый край текста — самый частый край строк
+            # основного шрифта на страницах той же чётности (у одной страницы бывает только врезка с отступом).
+            parity_starts[number % 2].extend(text_starts(lines))
+            for block in code_blocks(page, lines):
+                in_figure = any(x0 <= line["x0"] + 1 and top <= (line["top"] + line["bottom"]) / 2 <= bottom
+                                for _, line in block for x0, top, x1, bottom in figures[number])
+                if not in_figure:
+                    raw_blocks.append((number, block))
             # 2. Код.
             for line in lines:
                 chars = [char for char in line["chars"] if char["text"].strip()]
@@ -262,6 +381,42 @@ def check(name, folder):
                 caption = re.search(r"(TABLE|Table)\s*\d+[.-]\d+", text)
                 if caption and key(caption.group(0)) not in md.text_key:
                     problems["подпись повёрнутой таблицы не текстом"].append(f"стр. {number}: {caption.group(0)}")
+    # 6. Блоки кода. Нет строк текста на страницах этой чётности — отступ от края блока.
+    margins = {parity: max(set(xs), key=xs.count) if xs else None for parity, xs in parity_starts.items()}
+    listings = []
+    for number, block in raw_blocks:
+        left = margins[number % 2]
+        base = left if left is not None else min(char["x0"] for chars, _ in block for char in chars)
+        listings.append((number, block_rows(block, base), left is None))
+    md_rows = [[(len(row) - len(row.lstrip(" ")), re.sub(r"\s+", "", row)) for row in block] for block in md_blocks]
+    shifts = {}   # блок Markdown → сдвиг отступа, найденный по началу листинга
+    for number, rows, relative in listings:
+        counts["блоки кода"] += 1
+        expected = [(indent, re.sub(r"\s+", "", text)) for indent, text in rows]
+        found = False
+        for which, block in enumerate(md_rows):
+            for index in range(len(block) - len(expected) + 1):
+                window = block[index:index + len(expected)]
+                if [text for _, text in window] != [text for _, text in expected]:
+                    continue
+                shift = {got - want for (got, _), (want, _) in zip(window, expected)}
+                if len(shift) != 1:
+                    continue
+                shift = shift.pop()
+                # Продолжение листинга (не с начала блока Markdown) — тот же сдвиг, что у начала, если начало сверено
+                # с краем текста; без края текста (relative) сдвиг не сравнивается.
+                if index > 0 and which in shifts and not relative and shifts[which] != shift:
+                    continue
+                if not relative:
+                    shifts.setdefault(which, shift)
+                found = True
+                break
+            if found:
+                break
+        if found:
+            counts["блоки кода совпали"] += 1
+        else:
+            problems["блок кода не совпал"].append(f"стр. {number}: {rows[0][1].strip()[:50]} … ({len(rows)} стр.)")
     # 5. Врезок нет.
     if md.callouts:
         problems["врезка в Markdown (врезок нет)"].extend(line[:60] for line in md.callouts)
@@ -270,7 +425,7 @@ def check(name, folder):
 
 def main():
     folder = sys.argv[1] if len(sys.argv) > 1 else "library-src/regression/new"
-    names = sys.argv[2:] or list(BOOKS)
+    names = sys.argv[2:] or [name for name, book in BOOKS.items() if not book.get("sample")]
     total = 0
     for name in names:
         counts, problems, extra = check(name, folder)

@@ -23,6 +23,5 @@ run "jls21.pdf" 17 147 jls21
 run "Pluta Exam Ref AZ-104 Microsoft Azure Administrator.pdf" 16 73 pluta
 run "Lauret The Design of Web APIs 2nd.pdf" 39 175 lauret
 run "Dynowski Learning API Styles.pdf" 31 129 dynowski
-run "Building REST APIs with Spring Boot 4.0.pdf" 17 181 springboot
 
 echo "Готово: $(ls "$OUT"/*.md | wc -l) файлов в $OUT"

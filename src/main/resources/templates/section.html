@@ -108,7 +108,12 @@
         <p class="hint">Текст узла с заголовками внутри: первый заголовок <code>#</code> — название узла,
             <code>##</code> и глубже — заголовки внутри его текста; добавленный заголовок появится, удалённый — удалится
             вместе с вопросами к нему. Отдельные узлы под ним правятся на своих страницах. Рисунок без ссылки в тексте
-            удаляется. Повторный импорт с сайта заменит правки.</p>
+            удаляется. Повторный импорт с сайта заменит правки. Картинка из буфера (⌘V) встаёт на место курсора или
+            вместо выделенного текста — так неверно распознанная схема или таблица заменяется снимком оригинала. Справа —
+            предпросмотр или «Оригинал»: страница книги рядом с текстом, область обводится мышью и вставляется.
+            «Проверить: N» над текстом — места, где разбор PDF, вероятно, ошибся: «Следующая» выделяет пометку и
+            открывает страницу оригинала; «Исправить» ставит вместо неё текст книги (⌘Z отменяет), или поправьте руками и
+            удалите пометку.</p>
         <!-- Флажок «Вопросы» (§0б, п. 11–15): блок вопросов — текст узла и всё под ним; вложенных блоков нет. -->
         <label class="checkbox"><input type="checkbox" th:field="*{quiz}"
                th:disabled="${!reading.ownBlock() and !reading.canAddBlock()}"> Вопросы</label>
@@ -124,10 +129,13 @@
             «<span th:text="${reading.block().owner().heading().title()}">…</span>» — вложенных блоков нет.</p>
         <p class="hint" th:if="${reading.block().owner() == null and !reading.canAddBlock()}">Ни у узла, ни под ним нет
             текста для вопросов.</p>
+        <div th:replace="~{fragments/original :: toggle}"></div>
         <div class="editor">
             <textarea th:field="*{markdown}" spellcheck="false" data-preview="edit-preview"
-                      th:attr="data-preview-url=@{/markdown/preview}"></textarea>
+                      th:attr="data-preview-url=@{/markdown/preview},
+                               data-paste-url=@{/sources/{id}/assets(id=${source.id()})}"></textarea>
             <article id="edit-preview" class="unit preview"></article>
+            <section th:replace="~{fragments/original :: pane(${source.id()}, null)}"></section>
         </div>
         <p class="error" th:if="${#fields.hasErrors('markdown')}" th:errors="*{markdown}"></p>
         <div class="actions">

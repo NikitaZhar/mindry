@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -38,6 +39,12 @@ public class SectionService {
     public static final int MIN_TEXT_WORDS = 20;
     /** Ссылка текста на рисунок приложения: {@code /assets/12}. */
     private static final Pattern ASSET_REFERENCE = Pattern.compile("/assets/(\\d+)");
+    /** Картинки, которые кладут в буфер Просмотр, Chrome и снимок экрана; другое вставкой не принимается. */
+    private static final Set<String> PASTED_IMAGE_TYPES = Set.of("image/png", "image/jpeg", "image/gif", "image/webp");
+    /** Предел картинки из буфера: снимок страницы книги — сотни килобайт, 20 МБ — с большим запасом. */
+    private static final int MAX_PASTED_IMAGE_BYTES = 20 * 1024 * 1024;
+    /** Адрес картинки из буфера: у неё нет адреса на сайте, адрес только отличает рисунки друг от друга. */
+    private static final String PASTED_ADDRESS = "pasted:";
 
     private final SectionRepository sections;
     private final AssetRepository assets;
@@ -714,6 +721,31 @@ public class SectionService {
         for (int ord = 0; ord < children.size(); ord++) {
             save(new SectionPosition(position.sourceId(), id, ord), children.get(ord), false);
         }
+    }
+
+    /**
+     * Картинка, вставленная из буфера в редактор текста (окно «Изменить» узла или черновик фрагмента перед
+     * сохранением): сохраняется черновым рисунком источника. Раздел она получает при сохранении текста, если ссылка
+     * на неё осталась в тексте ({@link #attachImages}); иначе удаляется при ближайшем сохранении текста этого
+     * источника, как любой черновой рисунок (окно закрыто без сохранения — до того момента она лежит в базе).
+     *
+     * @param sourceId    источник, в тексте которого вставка
+     * @param contentType тип содержимого из запроса браузера, может быть с параметрами ({@code image/png; …})
+     * @param data        содержимое картинки
+     * @return адрес рисунка для ссылки в тексте ({@code /assets/12})
+     * @throws SourceNotFoundException если источника нет
+     * @throws ImportException         если это не картинка PNG, JPEG, GIF или WebP, она пуста или больше 20 МБ
+     */
+    public String addPastedImage(long sourceId, String contentType, byte[] data) {
+        sources.findById(sourceId).orElseThrow(() -> new SourceNotFoundException(sourceId));
+        String type = contentType == null ? "" : contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+        if (!PASTED_IMAGE_TYPES.contains(type)) {
+            throw new ImportException("В буфере не картинка PNG, JPEG, GIF или WebP");
+        }
+        if (data == null || data.length == 0 || data.length > MAX_PASTED_IMAGE_BYTES) {
+            throw new ImportException("Картинка пуста или больше 20 МБ");
+        }
+        return ASSET_PATH + assets.insert(sourceId, null, new ImportedFile(PASTED_ADDRESS + UUID.randomUUID(), type, data));
     }
 
     /** Черновые рисунки источника, на которые ссылается текст раздела, отдаются разделу. */

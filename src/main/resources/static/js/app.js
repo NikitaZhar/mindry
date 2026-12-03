@@ -392,17 +392,584 @@ function insertLine(editor, line) {
     }
     const lineStart = text.lastIndexOf('\n', end - 1) + 1;
     const insert = (text.slice(lineStart, end).trim() ? '\n' : '') + line;
-    editor.focus();
-    editor.setSelectionRange(end, end);
-    // insertText — как ввод с клавиатуры: вставка попадает в историю поля (Ctrl+Z её отменяет) и сама даёт событие
-    // input (предпросмотр обновляется). Браузер без этой команды — запасной путь без истории.
-    // Команда пишет в поле с фокусом: если фокус не в поле плана — тоже запасной путь, а не вставка в чужое поле.
-    if (document.activeElement !== editor || !document.execCommand('insertText', false, insert)) {
-        editor.setRangeText(insert, end, end, 'end');
-        editor.dispatchEvent(new Event('input'));
-    }
+    insertText(editor, end, end, insert);
     editor.dataset.cursorPlaced = 'true';
 }
+
+/** Ставит текст в поле вместо куска [start, end) — как ввод с клавиатуры. */
+function insertText(editor, start, end, text) {
+    editor.focus();
+    editor.setSelectionRange(start, end);
+    // insertText — как ввод с клавиатуры: вставка попадает в историю поля (Ctrl+Z её отменяет) и сама даёт событие
+    // input (предпросмотр обновляется). Браузер без этой команды — запасной путь без истории.
+    // Команда пишет в поле с фокусом: если фокус не в этом поле — тоже запасной путь, а не вставка в чужое поле.
+    if (document.activeElement !== editor || !document.execCommand('insertText', false, text)) {
+        editor.setRangeText(text, start, end, 'end');
+        editor.dispatchEvent(new Event('input'));
+    }
+}
+
+// Картинка из буфера в редакторе текста (<textarea data-paste-url="…">): ⌘V / Ctrl+V с картинкой в буфере (снимок
+// экрана, «Скопировать» в Просмотре, «Копировать картинку» в Chrome). Картинка уходит на сервер (uploadImage). В буфере
+// нет картинки — обычная вставка текста.
+document.addEventListener('paste', event => {
+    const editor = event.target;
+    if (!(editor instanceof HTMLTextAreaElement) || !editor.dataset.pasteUrl) {
+        return;
+    }
+    const image = Array.from(event.clipboardData?.files || []).find(file => file.type.startsWith('image/'));
+    if (!image) {
+        return;
+    }
+    event.preventDefault();
+    uploadImage(editor, image, editor.selectionStart, editor.selectionEnd);
+});
+
+/**
+ * Картинка для текста поля: уходит на сервер (data-paste-url) — черновой рисунок источника, ответ — её адрес; ссылка
+ * ![](/assets/N) встаёт отдельным абзацем вместо куска [start, end) — на место курсора или вместо выделенного текста
+ * (так неверно распознанная схема заменяется снимком оригинала). Место передаётся заранее: пока картинка уходит на
+ * сервер, курсор может сдвинуться. Раздел получает рисунок, когда текст сохранён и ссылка в нём осталась.
+ */
+function uploadImage(editor, image, start, end) {
+    return fetch(editor.dataset.pasteUrl, {method: 'POST', headers: {'Content-Type': image.type}, body: image})
+        .then(response => response.text().then(text => response.ok ? text : Promise.reject(text)))
+        .then(address => {
+            const before = editor.value.slice(0, start);
+            const after = editor.value.slice(end);
+            const lead = before === '' || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+            const tail = after === '' || after.startsWith('\n\n') ? '' : after.startsWith('\n') ? '\n' : '\n\n';
+            insertText(editor, start, end, lead + '![](' + address + ')' + tail);
+        })
+        // Отказ сервера (не картинка, больше 20 МБ) — его сообщение; сеть — общее. Текст поля не меняется.
+        .catch(message => alert(typeof message === 'string' && message ? message : 'Картинка не вставилась. Попробуйте ещё раз.'));
+}
+
+// Колонка «Оригинал» редактора текста (<section class="original"> в .editor, §86). Текст всегда слева; переключатель
+// .pane-toggle над редактором показывает справа предпросмотр или оригинал. Файл книги выбирает пользователь: pdf.js
+// (Mozilla, WebJar) читает его в браузере, на сервер файл не уходит. Видна одна страница по ширине колонки.
+// Синхронно: курсор переходит в другой абзац — в тексте книги ищутся первые слова абзаца (короткий абзац или рисунок —
+// абзац выше), открывается ближайшая к открытой страница, где они есть, найденная строка подсвечивается. Текст страниц
+// читается в фоне от открытой страницы в обе стороны; пока книга не прочитана, поиск идёт по прочитанным страницам и
+// повторяется по мере чтения. Поле «Найти в книге…» — Enter: следующая страница с набранным текстом. Рамка мышью на
+// странице → «Вставить»: область рисуется заново крупнее (ORIGINAL_CROP_SCALE) и уходит на сервер как картинка из
+// буфера (uploadImage) — встаёт в текст на место курсора или вместо выделенного текста.
+const ORIGINAL_CROP_SCALE = 2;          // вырезка — 2 точки картинки на точку PDF (144 на дюйм): чётко и на Retina
+const ORIGINAL_SYNC_DELAY_MS = 300;     // синхронизация — через столько после последнего движения курсора
+const ORIGINAL_PROBE_WORDS = 8;         // столько первых слов абзаца ищется в книге
+const ORIGINAL_MIN_WORDS = 4;           // в абзаце меньше слов — ищется абзац выше (заголовок «5.2», рисунок)
+const ORIGINAL_MAX_PARAGRAPHS = 20;     // выше стольких абзацев не поднимаемся
+const ORIGINAL_MIN_FRAME_PX = 8;        // рамка уже — случайный щелчок, а не выделение
+const ORIGINAL_STATUS_EVERY = 25;       // строка состояния и повтор поиска — после стольких прочитанных страниц
+const ORIGINAL_PAGE_KEY = 'mindry.original.page.';
+
+/** Текст для поиска: буквы и цифры в нижнем регистре, слова через пробел; лигатуры («ﬁ») — обычными буквами. */
+function searchText(text) {
+    return text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+/** Первые слова абзаца с курсором (или ближайшего выше, где слов достаточно) без разметки Markdown; null — нет такого. */
+function probeAt(text, offset) {
+    let end = text.indexOf('\n\n', offset);
+    if (end < 0) {
+        end = text.length;
+    }
+    for (let count = 0; count < ORIGINAL_MAX_PARAGRAPHS && end > 0; count++) {
+        const start = text.lastIndexOf('\n\n', end - 1);
+        const paragraph = text.slice(start < 0 ? 0 : start + 2, end)
+            .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')      // рисунок
+            .replace(/\[\^[^\]]*\]/g, ' ')              // ссылка на сноску
+            .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')    // ссылка — её текст
+            .replace(/^```.*$/gm, ' ');                 // строка начала и конца блока кода
+        const words = searchText(paragraph).split(' ').filter(Boolean);
+        if (words.length >= ORIGINAL_MIN_WORDS) {
+            return words.slice(0, ORIGINAL_PROBE_WORDS).join(' ');
+        }
+        if (start < 0) {
+            break;
+        }
+        end = start;
+    }
+    return null;
+}
+
+/**
+ * Текст страницы для поиска и места строк в нём: {text, spots: [{offset, item}]}. Куски текста pdf.js соединяются
+ * пробелом, если между ними пробел или конец строки; перенос слова в конце строки («de-» + «sign») — без пробела.
+ */
+async function pageText(doc, number) {
+    const content = await (await doc.getPage(number)).getTextContent();
+    let text = '';
+    const spots = [];
+    let space = false;
+    let lineEnd = false;
+    let hyphen = false;
+    for (const item of content.items) {
+        const raw = item.str ?? '';
+        const words = searchText(raw);
+        if (!words) {
+            space = space || /\s/.test(raw);
+            lineEnd = lineEnd || Boolean(item.hasEOL);
+            continue;
+        }
+        if (text && !(hyphen && lineEnd) && (space || lineEnd || /^\s/.test(raw))) {
+            text += ' ';
+        }
+        spots.push({offset: text.length, item});
+        text += words;
+        hyphen = /-\s*$/.test(raw);
+        space = /\s$/.test(raw);
+        lineEnd = Boolean(item.hasEOL);
+    }
+    return {text, spots};
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('section.original').forEach(pane => {
+        const editor = pane.closest('.editor').querySelector('textarea');
+        const preview = pane.closest('.editor').querySelector('.preview');
+        const toggle = pane.closest('form').querySelector('.pane-toggle');
+        const [file, prev, next, pageField, count, search, sync, status, view, sheet, canvas, mark, frame, insert] =
+            ['file', 'prev', 'next', 'page', 'count', 'search', 'sync', 'status', 'view', 'sheet', 'canvas', 'mark',
+                'frame', 'insert'].map(name => pane.querySelector('[data-original-' + name + ']'));
+        const pageKey = ORIGINAL_PAGE_KEY + pane.dataset.sourceId;
+        let pdfjs;
+        let doc = null;
+        let page = null;            // открытая страница pdf.js
+        let scale = 1;              // точек экрана на точку PDF у открытой страницы
+        let current = 1;
+        let renderTask = null;
+        let showToken = 0;          // последний вызов show: страница, которую он ждёт, рисуется только если он последний
+        let texts = [];             // текст прочитанных страниц: texts[номер] = {text, spots}
+        let read = 0;
+        let reading = 0;            // номер чтения: новый файл останавливает чтение прежнего
+        let lastProbe = null;       // абзац, к которому уже синхронизировано
+        let missed = false;         // абзац у курсора не нашёлся — повторить по мере чтения
+        let timer;
+        let origin = null;          // начало рамки, пока кнопка мыши нажата
+        let frameBox = null;        // рамка: {left, top, width, height} в точках экрана от угла страницы
+
+        const readNote = () => read < (doc?.numPages ?? 0) ? ' (прочитано ' + read + ' из ' + doc.numPages + ' стр.)' : '';
+
+        function storedPage() {
+            try {
+                return Number(localStorage.getItem(pageKey)) || null;
+            } catch {
+                return null;        // хранилище браузера недоступно — страница не запоминается
+            }
+        }
+
+        function storePage(number) {
+            try {
+                localStorage.setItem(pageKey, String(number));
+            } catch {
+                // хранилище браузера недоступно — страница не запоминается
+            }
+        }
+
+        function clearFrame() {
+            frameBox = null;
+            frame.hidden = true;
+            insert.hidden = true;
+        }
+
+        function drawFrame(box) {
+            frameBox = box;
+            Object.assign(frame.style, {left: box.left + 'px', top: box.top + 'px',
+                width: box.width + 'px', height: box.height + 'px'});
+            frame.hidden = false;
+        }
+
+        /** Рисует страницу по ширине колонки; рамка и подсветка снимаются. */
+        async function show(number) {
+            const token = ++showToken;
+            current = Math.min(Math.max(number, 1), doc.numPages);
+            pageField.value = current;
+            storePage(current);
+            clearFrame();
+            mark.hidden = true;
+            const loaded = await doc.getPage(current);
+            if (token !== showToken) {
+                return;
+            }
+            renderTask?.cancel();
+            page = loaded;
+            scale = view.clientWidth / page.getViewport({scale: 1}).width;
+            const viewport = page.getViewport({scale});
+            const ratio = window.devicePixelRatio || 1;
+            canvas.width = Math.floor(viewport.width * ratio);
+            canvas.height = Math.floor(viewport.height * ratio);
+            canvas.style.width = viewport.width + 'px';
+            canvas.style.height = viewport.height + 'px';
+            renderTask = page.render({canvasContext: canvas.getContext('2d'), viewport,
+                transform: ratio === 1 ? null : [ratio, 0, 0, ratio, 0, 0]});
+            try {
+                await renderTask.promise;
+            } catch (error) {
+                if (error?.name !== 'RenderingCancelledException') {
+                    throw error;
+                }
+            }
+        }
+
+        /** Подсвечивает строку страницы (кусок текста pdf.js) и прокручивает к ней. */
+        function markLine(item) {
+            const [x, y] = [item.transform[4], item.transform[5]];
+            const height = item.height || Math.hypot(item.transform[2], item.transform[3]);
+            const [x1, y1, x2, y2] = page.getViewport({scale}).convertToViewportRectangle([x, y, x + item.width, y + height]);
+            Object.assign(mark.style, {left: Math.min(x1, x2) + 'px', top: Math.min(y1, y2) + 'px',
+                width: Math.abs(x2 - x1) + 'px', height: Math.abs(y2 - y1) + 'px'});
+            mark.hidden = false;
+            view.scrollTop = Math.min(y1, y2) - view.clientHeight / 3;
+        }
+
+        /** Открывает страницу и подсвечивает строку, где начинается needle (текст для поиска). */
+        async function goTo(number, needle) {
+            if (number !== current || !page) {
+                await show(number);
+            }
+            if (number !== current) {
+                return;             // пока страница грузилась, открыли другую
+            }
+            const {text, spots} = texts[number];
+            const at = text.indexOf(needle);
+            const spot = spots.findLast(each => each.offset <= at);
+            if (spot) {
+                markLine(spot.item);
+            }
+        }
+
+        /** Номера прочитанных страниц, в тексте которых есть needle. */
+        function pagesWith(needle) {
+            const found = [];
+            texts.forEach((each, number) => {
+                if (each.text.includes(needle)) {
+                    found.push(number);
+                }
+            });
+            return found;
+        }
+
+        async function syncNow() {
+            if (!doc || pane.hidden || !sync.checked) {
+                return;
+            }
+            const probe = probeAt(editor.value, editor.selectionStart);
+            if (!probe || probe === lastProbe) {
+                return;
+            }
+            const pages = pagesWith(probe);
+            missed = pages.length === 0;
+            if (missed) {
+                status.textContent = read < doc.numPages
+                    ? 'Абзац у курсора пока не найден' + readNote() + '.'
+                    : 'Абзац у курсора в книге не найден — найдите место поиском.';
+                return;
+            }
+            lastProbe = probe;
+            const nearest = pages.reduce((best, number) => Math.abs(number - current) < Math.abs(best - current) ? number : best);
+            await goTo(nearest, probe);
+            status.textContent = 'Синхронно: стр. ' + nearest + readNote() + '.';
+        }
+
+        const scheduleSync = () => {
+            clearTimeout(timer);
+            timer = setTimeout(syncNow, ORIGINAL_SYNC_DELAY_MS);
+        };
+
+        /** Читает текст всех страниц от открытой в обе стороны; новый файл (reading сменился) останавливает чтение. */
+        async function readTexts(run) {
+            const book = doc;
+            const total = book.numPages;
+            const order = [current];
+            for (let step = 1; order.length < total; step++) {
+                [current + step, current - step].filter(number => number >= 1 && number <= total)
+                    .forEach(number => order.push(number));
+            }
+            for (const number of order) {
+                let text;
+                try {
+                    text = await pageText(book, number);
+                } catch (error) {
+                    if (run !== reading) {
+                        return;     // прежний файл закрыт, пока читалась его страница
+                    }
+                    throw error;
+                }
+                if (run !== reading) {
+                    return;
+                }
+                texts[number] = text;
+                read++;
+                if (read % ORIGINAL_STATUS_EVERY === 0 || read === total) {
+                    if (missed) {
+                        await syncNow();
+                    } else if (read === total) {
+                        status.textContent = 'Книга прочитана: синхронизация и поиск — по всем ' + total + ' стр.';
+                    }
+                }
+            }
+        }
+
+        toggle.addEventListener('click', event => {
+            const button = event.target.closest('[data-pane]');
+            if (!button) {
+                return;
+            }
+            const original = button.dataset.pane === 'original';
+            pane.hidden = !original;
+            preview.hidden = original;
+            toggle.querySelectorAll('[data-pane]').forEach(each => each.setAttribute('aria-pressed', String(each === button)));
+            if (original && doc) {
+                lastProbe = null;   // ширина колонки могла смениться — страница рисуется заново, затем синхронизация
+                show(current).then(syncNow);
+            }
+        });
+
+        file.addEventListener('change', async () => {
+            const chosen = file.files[0];
+            if (!chosen) {
+                return;
+            }
+            status.textContent = 'Открывается «' + chosen.name + '»…';
+            reading++;
+            try {
+                pdfjs ??= await import(pane.dataset.pdfjsUrl);
+                pdfjs.GlobalWorkerOptions.workerSrc = pane.dataset.workerUrl;
+                doc?.destroy();
+                // isEvalSupported: false — шрифты файла не превращаются в исполняемый код (защита от вредного PDF).
+                doc = await pdfjs.getDocument({data: new Uint8Array(await chosen.arrayBuffer()), isEvalSupported: false}).promise;
+            } catch (error) {
+                doc = null;
+                status.textContent = 'Файл не открылся: ' + error.message;
+                return;
+            }
+            count.textContent = 'из ' + doc.numPages;
+            pageField.max = doc.numPages;
+            texts = [];
+            read = 0;
+            lastProbe = null;
+            await show(Number(pane.dataset.startPage) || storedPage() || 1);
+            status.textContent = 'Книга открыта: текст страниц читается для синхронизации и поиска.';
+            readTexts(reading);
+            syncNow();
+        });
+
+        // Листание вручную: следующее движение курсора в тексте снова синхронизирует, даже в том же абзаце.
+        const manual = number => {
+            if (doc) {
+                lastProbe = null;
+                show(number);
+            }
+        };
+        prev.addEventListener('click', () => manual(current - 1));
+        next.addEventListener('click', () => manual(current + 1));
+        pageField.addEventListener('change', () => manual(Number(pageField.value)));
+        // Enter в полях колонки не отправляет форму редактора.
+        pageField.addEventListener('keydown', event => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                manual(Number(pageField.value));
+            }
+        });
+        search.addEventListener('keydown', event => {
+            if (event.key !== 'Enter') {
+                return;
+            }
+            event.preventDefault();
+            const needle = searchText(search.value);
+            if (!doc || !needle) {
+                return;
+            }
+            const pages = pagesWith(needle);
+            const found = pages.find(number => number > current) ?? pages[0];
+            if (found === undefined) {
+                status.textContent = '«' + search.value + '» не найдено' + readNote() + '.';
+                return;
+            }
+            lastProbe = null;
+            status.textContent = '«' + search.value + '»: стр. ' + found + ' (страниц с ним — ' + pages.length + ')' + readNote() + '.';
+            goTo(found, needle);
+        });
+        ['keyup', 'mouseup', 'input'].forEach(name => editor.addEventListener(name, scheduleSync));
+
+        // Рамка мышью. Нажатие не уводит фокус из поля текста: курсор и выделение там остаются местом вставки.
+        sheet.addEventListener('mousedown', event => {
+            if (!doc || event.button !== 0 || event.target === insert) {
+                return;
+            }
+            event.preventDefault();
+            const box = sheet.getBoundingClientRect();
+            origin = {x: event.clientX - box.left, y: event.clientY - box.top};
+            insert.hidden = true;
+            drawFrame({left: origin.x, top: origin.y, width: 0, height: 0});
+        });
+        window.addEventListener('mousemove', event => {
+            if (!origin) {
+                return;
+            }
+            const box = sheet.getBoundingClientRect();
+            const x = Math.min(Math.max(event.clientX - box.left, 0), box.width);
+            const y = Math.min(Math.max(event.clientY - box.top, 0), box.height);
+            drawFrame({left: Math.min(origin.x, x), top: Math.min(origin.y, y),
+                width: Math.abs(x - origin.x), height: Math.abs(y - origin.y)});
+        });
+        window.addEventListener('mouseup', () => {
+            if (!origin) {
+                return;
+            }
+            origin = null;
+            if (frameBox.width < ORIGINAL_MIN_FRAME_PX || frameBox.height < ORIGINAL_MIN_FRAME_PX) {
+                clearFrame();
+                return;
+            }
+            Object.assign(insert.style, {left: frameBox.left + frameBox.width + 'px', top: frameBox.top + frameBox.height + 'px'});
+            insert.hidden = false;
+        });
+
+        /** Область рамки, нарисованная заново в ORIGINAL_CROP_SCALE: картинка PNG. */
+        async function crop(box) {
+            const ratio = ORIGINAL_CROP_SCALE / scale;
+            const picture = document.createElement('canvas');
+            picture.width = Math.round(box.width * ratio);
+            picture.height = Math.round(box.height * ratio);
+            await page.render({canvasContext: picture.getContext('2d'), viewport: page.getViewport({scale: ORIGINAL_CROP_SCALE}),
+                transform: [1, 0, 0, 1, -box.left * ratio, -box.top * ratio]}).promise;
+            return new Promise(resolve => picture.toBlob(resolve, 'image/png'));
+        }
+
+        insert.addEventListener('click', async () => {
+            const start = editor.selectionStart;
+            const end = editor.selectionEnd;
+            insert.disabled = true;
+            try {
+                await uploadImage(editor, await crop(frameBox), start, end);
+                clearFrame();
+            } finally {
+                insert.disabled = false;
+            }
+        });
+
+        // Пометка «проверить» открыта из списка над редактором — колонка «Оригинал» на её странице (без файла — откроется
+        // на ней, когда файл выбран).
+        pane.addEventListener('original-page', event => {
+            pane.dataset.startPage = event.detail;
+            if (pane.hidden) {
+                pane.hidden = false;
+                preview.hidden = true;
+                toggle.querySelectorAll('[data-pane]').forEach(each =>
+                    each.setAttribute('aria-pressed', String(each.dataset.pane === 'original')));
+            }
+            if (doc) {
+                lastProbe = null;
+                show(event.detail);
+            }
+        });
+
+        // Ширина окна сменилась — страница рисуется заново по новой ширине колонки.
+        let resizeTimer;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => doc && !pane.hidden && show(current), ORIGINAL_SYNC_DELAY_MS);
+        });
+    });
+});
+
+// Пометки «проверить» (§90, §92): разбор PDF ставит в текст <!-- проверить: стр. N — причина: «…» --> там, где, вероятно,
+// ошибся; после заголовка пометки — исправление (текст книги, готовый встать вместо неё). Над редактором (<div
+// data-doubts>) — число пометок и две кнопки. «Следующая» — следующая пометка после курсора (после последней — первая)
+// выделяется в тексте, её страница открывается в колонке «Оригинал». «Исправить» — выделенная пометка заменяется
+// исправлением (⌘Z отменяет): пропавшая строка или текст из картинки — текстом книги; сноска без текста — верхним
+// индексом «2^31»; прерванный код — строкой в блоке, блоки склеиваются. Нет исправления — пометка остаётся, правка руками.
+const DOUBT = /<!-- проверить: (?:стр\. (\d+) — )?(.+?): «([^»\n]*)»(?: -->|\n([\s\S]*?)\n-->)/g;
+const DOUBT_DELAY_MS = 500;
+
+/** Исправление пометки: {from, to, insert} — какой кусок текста чем заменить; null — исправления нет. */
+function doubtFix(text, match) {
+    const [marker, , reason, quote, fix] = match;
+    const end = match.index + marker.length;
+    if (fix !== undefined) {
+        return {from: match.index, to: end, insert: fix};
+    }
+    if (reason.startsWith('сноска без текста')) {
+        // Ссылка на сноску в конце цитаты — верхний индекс; цитата — в абзаце перед пометкой.
+        const reference = quote.match(/\[\^([^\]]+)\]$/);
+        const at = text.lastIndexOf(quote, match.index);
+        if (!reference || at < 0) {
+            return null;
+        }
+        const between = text.slice(at + quote.length, match.index).replace(/\s+$/, '');
+        return {from: at, to: end, insert: quote.slice(0, -reference[0].length) + '^' + reference[1] + between};
+    }
+    if (reason.startsWith('код прерван строкой')) {
+        // Конец блока кода, строка, пометка, начало следующего блока — одна строка кода между ними.
+        const before = '```\n\n' + quote + '\n\n';
+        const at = text.lastIndexOf(before, match.index);
+        const next = text.indexOf('```\n', end);
+        if (at < 0 || next < 0) {
+            return null;
+        }
+        return {from: at, to: next + 4, insert: quote.replace(/^- /, '').replace(/`/g, '') + '\n'};
+    }
+    return null;
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('[data-doubts]').forEach(list => {
+        const form = list.closest('form');
+        const editor = form.querySelector('textarea[data-preview]');
+        const pane = form.querySelector('section.original');
+        const count = element('span', 'doubts-title');
+        const next = element('button', 'secondary', 'Следующая →');
+        const fix = element('button', 'secondary', 'Исправить');
+        [next, fix].forEach(button => button.type = 'button');
+        list.append(count, next, fix);
+        let timer;
+        const render = () => {
+            const total = Array.from(editor.value.matchAll(DOUBT)).length;
+            list.hidden = total === 0;
+            count.textContent = 'Проверить: ' + total;
+        };
+        const select = match => {
+            editor.focus();
+            editor.setSelectionRange(match.index, match.index + match[0].length);
+            const line = editor.value.slice(0, match.index).split('\n').length - 1;
+            editor.scrollTop = Math.max(0, (lineOffsets(editor)[line] || 0) - editor.clientHeight / 3);
+            if (match[1] && pane) {
+                pane.dispatchEvent(new CustomEvent('original-page', {detail: Number(match[1])}));
+            }
+        };
+        const goNext = () => {
+            const found = Array.from(editor.value.matchAll(DOUBT));
+            const match = found.find(each => each.index >= editor.selectionEnd) ?? found[0];
+            if (match) {
+                select(match);
+            }
+            render();
+        };
+        next.addEventListener('click', goNext);
+        fix.addEventListener('click', () => {
+            const match = Array.from(editor.value.matchAll(DOUBT)).find(each => each.index === editor.selectionStart
+                && each.index + each[0].length === editor.selectionEnd);
+            if (!match) {
+                goNext();
+                return;
+            }
+            const change = doubtFix(editor.value, match);
+            if (!change) {
+                alert('У этой пометки нет готового исправления — поправьте по оригиналу и удалите пометку.');
+                return;
+            }
+            insertText(editor, change.from, change.to, change.insert);
+            render();
+        });
+        editor.addEventListener('input', () => {
+            clearTimeout(timer);
+            timer = setTimeout(render, DOUBT_DELAY_MS);
+        });
+        render();
+    });
+});
 
 // Возврат из раздела в план: адрес страницы темы с #from-45 — раскрыть узлы плана, где стоит материал-ссылка на
 // раздел 45 (from=45 в её адресе), и показать его посреди экрана с подсветкой.

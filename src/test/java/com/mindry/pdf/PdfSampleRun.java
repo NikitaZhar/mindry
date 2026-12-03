@@ -27,10 +27,11 @@ class PdfSampleRun {
                 Integer.parseInt(System.getProperty("from", "1")), Integer.parseInt(System.getProperty("to", "0")));
         List<Pattern> junk = List.of("^\\s*©.*", ".*t\\.me/.*", ".*doi\\.org/.*", "Click here to view code image").stream()
                 .map(Pattern::compile).toList();
-        PdfMarkdown.Result result = PdfMarkdown.build(pages, "java", junk);
+        PdfMarkdown.Result result = PdfMarkdown.build(pages, junk);
         Path out = Path.of(System.getProperty("out", "target/check/sample.md"));
         Files.createDirectories(out.getParent());
-        Files.writeString(out, result.markdown());
+        // С пометками «проверить» (§90) — как при загрузке фрагмента в приложении.
+        Files.writeString(out, PdfDoubts.mark(result.markdown(), pages, Integer.parseInt(System.getProperty("from", "1")), junk));
         // Картинки всех страниц (рисунки, таблицы, повёрнутое) — для разбора: страница PDF, область, начало текста.
         StringBuilder areas = new StringBuilder();
         int first = Integer.parseInt(System.getProperty("from", "1"));

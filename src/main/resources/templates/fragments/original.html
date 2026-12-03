@@ -1,0 +1,38 @@
+<!--
+  Колонка «Оригинал» редактора текста (§86). Текст всегда слева; справа переключатель (toggle) показывает предпросмотр
+  или оригинал (pane). Страницы PDF рисует в браузере pdf.js (Mozilla; WebJar org.webjars.npm:pdfjs-dist в pom.xml),
+  файл выбирает пользователь, на сервер он не уходит. Поведение — app.js, блок «Колонка „Оригинал“».
+  pane(sourceId, startPage): sourceId — источник (запомненная страница и адрес вставки картинки у поля текста);
+  startPage — страница, с которой открыть книгу (первая страница фрагмента PDF), или null — последняя открытая в этом
+  источнике.
+-->
+<div th:fragment="toggle" class="pane-toggle" role="group" aria-label="Правая колонка">
+    <!-- Пометки «проверить» в тексте (§90, §92): число и «Следующая» — app.js, блок «Пометки „проверить“». -->
+    <div class="doubts" data-doubts hidden></div>
+    <button type="button" class="secondary" data-pane="preview" aria-pressed="true">Предпросмотр</button>
+    <button type="button" class="secondary" data-pane="original" aria-pressed="false">Оригинал</button>
+</div>
+
+<section th:fragment="pane(sourceId, startPage)" class="original" hidden
+         th:with="pdfjs='/webjars/pdfjs-dist/4.10.38/build/'"
+         th:attr="data-pdfjs-url=@{${pdfjs + 'pdf.min.mjs'}}, data-worker-url=@{${pdfjs + 'pdf.worker.min.mjs'}},
+                  data-source-id=${sourceId}, data-start-page=${startPage}">
+    <div class="original-bar">
+        <input type="file" accept="application/pdf" data-original-file aria-label="Файл книги">
+        <button type="button" class="secondary" data-original-prev aria-label="Предыдущая страница">◀</button>
+        <label>стр. <input type="number" min="1" data-original-page> <span data-original-count></span></label>
+        <button type="button" class="secondary" data-original-next aria-label="Следующая страница">▶</button>
+        <input type="search" placeholder="Найти в книге… (Enter)" data-original-search>
+        <label class="checkbox"><input type="checkbox" checked data-original-sync> Синхронно</label>
+    </div>
+    <p class="hint" data-original-status>Выберите файл книги — он откроется здесь, на сервер не загружается. Рамка
+        мышью на странице и «Вставить» — область встанет в текст на место курсора.</p>
+    <div class="original-view" data-original-view>
+        <div class="original-sheet" data-original-sheet>
+            <canvas data-original-canvas></canvas>
+            <div class="original-mark" hidden data-original-mark></div>
+            <div class="original-frame" hidden data-original-frame></div>
+            <button type="button" class="original-insert" hidden data-original-insert>Вставить</button>
+        </div>
+    </div>
+</section>

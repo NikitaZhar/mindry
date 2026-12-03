@@ -21,8 +21,11 @@ import com.mindry.text.Footnotes;
  * {@code scripts/pdf-check.py}). Без PDF и без базы — проверяется тестом.
  * <ul>
  *   <li><b>Код.</b> Строка почти целиком моноширинным шрифтом — строка кода; строки подряд — блок {@code ```};
- *   отступы и пробелы — по просветам в ширинах моноширинной буквы; большое расстояние между строками — пустая
- *   строка. Моноширинный кусок внутри обычной строки — {@code `код`}.</li>
+ *   отступы — от левого края текста своей страницы (у чётных и нечётных страниц он разный, листинг переходит со
+ *   страницы на страницу; {@link #margins}), пробелы — по просветам в ширинах моноширинной буквы; пустых строк
+ *   в блоке нет (решение владельца 03.12). Язык блока не ставится (решение владельца 03.12): подпись по технологии источника была неверной
+ *   (YAML как {@code java}). Пояснения сбоку от кода ({@link CodeNotes}) — списком под блоком: «- `строка` — пояснение»,
+ *   строка — только если ясна по выноске. Моноширинный кусок внутри обычной строки — {@code `код`}.</li>
  *   <li><b>Заголовки.</b> Строка шрифтом заголовка: жирный другого семейства не меньше основного, жирный крупнее
  *   основного, или любой шрифт в 1.3 раза крупнее; уровни — три крупнейших размера. Отдельно стоящая короткая
  *   строка жирным шрифтом основного текста — заголовок уровнем ниже.</li>
@@ -99,9 +102,12 @@ public final class PdfMarkdown {
      * фрагмента меньше (или не измерен).
      */
     private static final float MIN_LINE_SPACING = 1.25f;
-    private static final float CODE_BLANK_SPACING = 1.6f;
-    /** Шаг строк кода по фону (каждая строка на своей полосе) больше обычного во столько раз. */
-    private static final float STRIPE_PITCH = 1.25f;
+    /** Продолжение текста сноски — не дальше стольких размеров основного шрифта от предыдущей строки. */
+    private static final float FOOTNOTE_SPACING = 1.6f;
+    /** Точность левого края текста страниц ({@link #margins}), пункты. */
+    private static final float MARGIN_STEP = 0.5f;
+    /** Пояснение к блоку кода — не дальше стольких высот строки кода выше первой или ниже последней строки блока. */
+    private static final float NOTE_REACH = 3;
     /** Символ пробела в коде — пробел, если просвет между буквами вокруг него не уже этого (пункты). */
     private static final float MIN_SPACE_WIDTH = 1;
     static final float HEADING_JOIN_SPACING = 1.6f;
@@ -141,21 +147,46 @@ public final class PdfMarkdown {
     }
 
     /**
-     * @param pages    прочитанные страницы по порядку
-     * @param language язык блоков кода ({@code java}) или пустая строка
-     * @param junk     шаблоны строк-мусора (водяные знаки, служебные надписи) — такие строки удаляются
+     * @param pages прочитанные страницы по порядку
+     * @param junk  шаблоны строк-мусора (водяные знаки, служебные надписи) — такие строки удаляются
      * @return текст и картинки
      */
-    public static Result build(List<PdfPage> pages, String language, List<Pattern> junk) {
+    public static Result build(List<PdfPage> pages, List<Pattern> junk) {
         Body body = Body.of(pages);
         List<List<Line>> lines = withoutJunk(pages, pages.stream().map(page -> lines(page.glyphs(), body.size())).toList(), junk, body);
         List<List<Bookmark>> bookmarks = pages.stream().map(PdfPage::bookmarks).toList();
         Style style = new Style(body, headingLevels(lines, body), leading(lines, body), BookmarkOutline.of(lines, bookmarks, body));
-        Writer writer = new Writer(style, language, words(lines));
+        Writer writer = new Writer(style, words(lines), margins(lines, body));
         for (int index = 0; index < pages.size(); index++) {
             writer.page(lines.get(index), pages.get(index));
         }
         return writer.finish();
+    }
+
+    /**
+     * Левый край текста чётных и нечётных страниц фрагмента — от него отступы кода (§87): самый частый левый край строк
+     * основного шрифта на всех страницах той же чётности (с точностью {@link #MARGIN_STEP} пункта). Край одной страницы
+     * ненадёжен: на ней бывает только врезка с отступом (Lauret, стр. 204), а код — у поля. Страниц одной чётности без
+     * основного текста нет — край другой; нет нигде — 0.
+     *
+     * @return край для страниц с чётным индексом во фрагменте и с нечётным
+     */
+    private static float[] margins(List<List<Line>> pages, Body body) {
+        float[] margins = new float[2];
+        for (int parity = 0; parity < 2; parity++) {
+            Map<Float, Integer> counts = new HashMap<>();
+            for (int index = parity; index < pages.size(); index += 2) {
+                pages.get(index).stream().filter(body::isBodyLine).map(PdfMarkdown::firstVisible).filter(Objects::nonNull)
+                        .forEach(glyph -> counts.merge(Math.round(glyph.area().x0() / MARGIN_STEP) * MARGIN_STEP, 1, Integer::sum));
+            }
+            margins[parity] = counts.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(Float.NaN);
+        }
+        for (int parity = 0; parity < 2; parity++) {
+            if (Float.isNaN(margins[parity])) {
+                margins[parity] = Float.isNaN(margins[1 - parity]) ? 0 : margins[1 - parity];
+            }
+        }
+        return margins;
     }
 
     /**
@@ -482,7 +513,7 @@ public final class PdfMarkdown {
      * @return текст строки с пробелами там, где между буквами промежуток больше {@link #SPACE_GAP} их размера (как в
      *         тексте абзаца): у {@link #plain} пробелов нет, если PDF не кладёт их буквами
      */
-    private static String spaced(Line line) {
+    static String spaced(Line line) {
         StringBuilder text = new StringBuilder();
         Glyph previous = null;
         for (Glyph glyph : line.glyphs()) {
@@ -638,11 +669,18 @@ public final class PdfMarkdown {
 
         private final Style style;
         private final Body body;
-        private final String language;
         private final List<String> out = new ArrayList<>();
         private final List<Figure> figures = new ArrayList<>();
         private final StringBuilder paragraph = new StringBuilder();
         private final List<CodeLine> code = new ArrayList<>();
+        /** Пояснения к коду прочитанных страниц, ещё не выведенные под блоком ({@link #flushCode}). */
+        private final List<PageNote> notes = new ArrayList<>();
+        /** Номер страницы фрагмента с 0: строки кода и пояснения одной страницы сравниваются по высоте. */
+        private int pageIndex = -1;
+        /** Левый край текста чётных и нечётных страниц фрагмента ({@link PdfMarkdown#margins}). */
+        private final float[] margins;
+        /** Левый край текста страницы — от него отступы кода (у чётных и нечётных страниц он разный). */
+        private float textLeft;
         private final List<String> footnotes = new ArrayList<>();
         private boolean inFootnote;
         private Float previousBottom;
@@ -666,11 +704,11 @@ public final class PdfMarkdown {
         private float pageHeight;
         private float codeCharWidth = 1;
 
-        Writer(Style style, String language, Set<String> words) {
+        Writer(Style style, Set<String> words, float[] margins) {
             this.style = style;
             this.words = words;
+            this.margins = margins;
             this.body = style.body();
-            this.language = language;
             this.lastOutlineLevel = style.outline().deepest();
             this.outlineSizes.putAll(style.outline().sizes().levels());
         }
@@ -692,6 +730,9 @@ public final class PdfMarkdown {
             pageHeight = height;
             textRight = (float) lines.stream().filter(body::isBodyLine)
                     .mapToDouble(line -> line.glyphs().getLast().area().x1()).max().orElse(0);
+            pageIndex++;
+            textLeft = margins[pageIndex % 2];
+            page.notes().forEach(note -> notes.add(new PageNote(pageIndex, note)));
             for (int index = 0; index < items.size(); index++) {
                 if (items.get(index) instanceof Figure figure) {
                     figure(figure);
@@ -740,9 +781,15 @@ public final class PdfMarkdown {
             }
             long mono = visible.stream().filter(glyph -> isMono(glyph.font())).count();
             // Пункт списка — пункт, даже если его текст целиком код («• MAX_VALUE» у JLS): все списки — «- » (Р4).
-            if (mono >= CODE_SHARE * visible.size() && !isBulletLine(line)) {
+            boolean bullet = isBulletLine(line);
+            if (mono >= CODE_SHARE * visible.size() && !bullet) {
                 flushParagraph();
-                codeLine(line, visible, spacing);
+                codeLine(line, visible);
+            } else if (bullet && continuesCode(visible)) {
+                // Значок переноса длинной строки кода («➥» у Manning, §87) внутри листинга — не пункт списка: строка
+                // продолжает код, значок не выводится.
+                Line rest = new Line(line.glyphs().stream().filter(glyph -> glyph != visible.getFirst()).toList(), line.bottom());
+                codeLine(rest, visible(rest));
             } else {
                 flushCode();
                 int level = headingLevel(line, visible, spacing, next);
@@ -753,6 +800,13 @@ public final class PdfMarkdown {
                 }
             }
             previousBottom = line.bottom();
+        }
+
+        /** @return блок кода открыт, а за значком в начале строки — код ({@link #CODE_SHARE} моноширинных букв) */
+        private boolean continuesCode(List<Glyph> visible) {
+            List<Glyph> after = visible.subList(1, visible.size());
+            return !code.isEmpty() && !after.isEmpty()
+                    && after.stream().filter(glyph -> isMono(glyph.font())).count() >= CODE_SHARE * after.size();
         }
 
         /**
@@ -781,7 +835,7 @@ public final class PdfMarkdown {
                 return true;
             }
             boolean continues = inFootnote && !footnotes.isEmpty() && top(line) > FOOTNOTE_AREA * pageHeight
-                    && spacing < CODE_BLANK_SPACING * body.size();
+                    && spacing < FOOTNOTE_SPACING * body.size();
             if (continues) {
                 footnotes.set(footnotes.size() - 1, footnotes.getLast() + " " + inline(line.glyphs(), line.bottom()).strip());
                 return true;
@@ -858,14 +912,10 @@ public final class PdfMarkdown {
             return 0;
         }
 
-        private void codeLine(Line line, List<Glyph> visible, float spacing) {
-            // Пустая строка в коде — просвет больше CODE_BLANK_SPACING размеров шрифта; у строк кода по фону
-            // (PdfReader.onStripes — каждая строка на своей полосе, шаг строк больше) — в STRIPE_PITCH раз больше.
-            float pitch = visible.getFirst().font().startsWith(CODE_FONT) ? STRIPE_PITCH : 1;
-            if (!code.isEmpty() && spacing > CODE_BLANK_SPACING * pitch * visible.getFirst().size()) {
-                code.add(new CodeLine(Float.NaN, ""));
-            }
-            code.add(new CodeLine(visible.getFirst().area().x0(), text(line.glyphs(), true).stripTrailing()));
+        /** Строка кода в блок. Пустых строк в коде нет (решение владельца 03.12): блок без них читается лучше. */
+        private void codeLine(Line line, List<Glyph> visible) {
+            code.add(new CodeLine(visible.getFirst().area().x0() - textLeft, text(line.glyphs(), true).stripTrailing(),
+                    new Area(visible.getFirst().area().x0(), top(line), visible.getLast().area().x1(), line.bottom()), pageIndex));
             lastHeadingLevel = 0;
         }
 
@@ -1051,16 +1101,55 @@ public final class PdfMarkdown {
             if (code.isEmpty()) {
                 return;
             }
-            float base = (float) code.stream().filter(line -> !Float.isNaN(line.x0()))
-                    .mapToDouble(CodeLine::x0).min().orElse(0);
-            out.add("```" + language);
+            float base = (float) code.stream().mapToDouble(CodeLine::x0).min().orElse(0);
+            out.add("```");
             for (CodeLine line : code) {
-                int indent = Float.isNaN(line.x0()) ? 0 : Math.round((line.x0() - base) / codeCharWidth);
+                int indent = Math.round((line.x0() - base) / codeCharWidth);
                 out.add(" ".repeat(Math.max(0, indent)) + line.text());
             }
             out.add("```");
             out.add("");
+            List<PageNote> own = blockNotes();
+            if (!own.isEmpty()) {
+                own.forEach(note -> out.add("- " + noteText(note)));
+                out.add("");
+            }
             code.clear();
+        }
+
+        /**
+         * Пояснения блока кода: на страницах блока — по высоте не дальше {@link #NOTE_REACH} строк кода выше первой или
+         * ниже последней его строки на этой странице; и все ещё не выведенные пояснения прежних страниц (не теряются).
+         * Выведенные убираются из очереди.
+         */
+        private List<PageNote> blockNotes() {
+            List<PageNote> own = new ArrayList<>();
+            for (PageNote note : notes) {
+                List<Area> rows = code.stream().filter(line -> line.page() == note.page())
+                        .map(CodeLine::area).toList();
+                float reach = NOTE_REACH * (rows.isEmpty() ? 0 : rows.getFirst().height());
+                boolean beside = !rows.isEmpty()
+                        && note.note().area().bottom() >= rows.getFirst().top() - reach
+                        && note.note().area().top() <= rows.getLast().bottom() + reach;
+                if (beside || note.page() < pageIndex) {
+                    own.add(note);
+                }
+            }
+            notes.removeAll(own);
+            return own;
+        }
+
+        /** Пункт пояснения: «`строка кода` — текст», если строка ясна ({@link CodeNote#target}), иначе текст. */
+        private String noteText(PageNote note) {
+            float target = note.note().target();
+            List<CodeLine> hit = code.stream().filter(line -> line.page() == note.page()
+                    && target >= line.area().top() - 1 && target <= line.area().bottom() + 1).toList();
+            String text = escape(note.note().text());
+            if (Float.isNaN(target) || hit.size() != 1) {
+                return text;
+            }
+            String line = hit.getFirst().text().strip();
+            return (line.contains("`") ? "`` " + line + " ``" : "`" + line + "`") + " — " + text;
         }
 
         private void flushFootnotes() {
@@ -1150,8 +1239,24 @@ public final class PdfMarkdown {
         }
     }
 
-    /** Строка блока кода: левый край ({@code NaN} — пустая строка) и текст. */
-    private record CodeLine(float x0, String text) {
+    /**
+     * Строка блока кода.
+     *
+     * @param x0   левый край от левого края текста её страницы
+     * @param text текст
+     * @param area место на странице
+     * @param page номер страницы фрагмента с 0
+     */
+    private record CodeLine(float x0, String text, Area area, int page) {
+    }
+
+    /**
+     * Пояснение к коду и страница фрагмента, где оно стоит.
+     *
+     * @param page номер страницы фрагмента с 0
+     * @param note пояснение
+     */
+    private record PageNote(int page, CodeNote note) {
     }
 
     static String plain(Line line) {

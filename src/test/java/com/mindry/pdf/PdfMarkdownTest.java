@@ -24,7 +24,7 @@ class PdfMarkdownTest {
     private static final float LEADING = 17.3f;
 
     @Test
-    void codeLinesBecomeOneBlockWithIndentsAndBlankLine() {
+    void codeLinesBecomeOneBlockWithIndentsAndNoBlankLines() {
         List<Glyph> glyphs = new ArrayList<>();
         glyphs.addAll(word("Consider the following:", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100));
         glyphs.addAll(word("if (time instanceof Integer)", new Type(MONO, 12, MONO_WIDTH), LEFT, 130));
@@ -34,15 +34,14 @@ class PdfMarkdownTest {
         glyphs.addAll(word("Applying Unary Operators", new Type(SANS_BOLD, 21.2f, 12), LEFT, 240));
         glyphs.addAll(word("Body text of the section with more words to be the main font.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 270));
 
-        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "java", List.of()).markdown();
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), List.of()).markdown();
 
         assertThat(markdown).isEqualTo("""
                 Consider the following:
 
-                ```java
+                ```
                 if (time instanceof Integer)
                    System.out.print(time);  // 1
-
                 int herd = 1;
                 ```
 
@@ -61,7 +60,7 @@ class PdfMarkdownTest {
         glyphs.addAll(word("9 % 3", new Type(MONO, 12, MONO_WIDTH), LEFT + 14 * SERIF_WIDTH, 100));
         glyphs.addAll(word("is List<String> *zero*.", new Type(SERIF, 15, SERIF_WIDTH), LEFT + 14 * SERIF_WIDTH + 6 * MONO_WIDTH, 100));
 
-        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "java", List.of()).markdown();
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), List.of()).markdown();
 
         assertThat(markdown).isEqualTo("The result of `9 % 3` is List\\<String> \\*zero\\*.\n");
     }
@@ -73,7 +72,7 @@ class PdfMarkdownTest {
         glyphs.addAll(word("After the table.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 400));
         Figure table = new Figure(new Area(LEFT, 150, 500, 350), new byte[] {1}, "Operator Example ++ a++");
 
-        PdfMarkdown.Result result = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(table), PAGE_HEIGHT)), "", List.of());
+        PdfMarkdown.Result result = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(table), PAGE_HEIGHT)), List.of());
 
         assertThat(result.markdown()).isEqualTo("""
                 Before the table.
@@ -100,8 +99,8 @@ class PdfMarkdownTest {
             pages.add(new PdfPage(glyphs, List.of(), PAGE_HEIGHT));
         }
 
-        String markdown = PdfMarkdown.build(pages.subList(0, 1), "", List.of()).markdown();
-        String all = PdfMarkdown.build(pages, "", List.of()).markdown();
+        String markdown = PdfMarkdown.build(pages.subList(0, 1), List.of()).markdown();
+        String all = PdfMarkdown.build(pages, List.of()).markdown();
 
         assertThat(markdown).startsWith("""
                 Chapter 2 \\* Operators 60
@@ -120,7 +119,7 @@ class PdfMarkdownTest {
         glyphs.addAll(word("■ Use primitives and wrapper", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100));
         glyphs.addAll(word("classes in expressions.", new Type(SERIF, 15, SERIF_WIDTH), LEFT + 15, 100 + LEADING));
 
-        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), List.of()).markdown();
 
         assertThat(markdown).isEqualTo("- Use primitives and wrapper classes in expressions.\n");
     }
@@ -136,7 +135,7 @@ class PdfMarkdownTest {
         glyphs.addAll(word("A short ending.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + 4 * LEADING));
         glyphs.addAll(word("No indent but a new paragraph after the short line above it.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + 5 * LEADING));
 
-        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), List.of()).markdown();
 
         assertThat(markdown).isEqualTo("""
                 Every year there are tweets and blog posts announcing that Java the sensitive information they manage.
@@ -156,7 +155,7 @@ class PdfMarkdownTest {
         glyphs.addAll(word("3", new Type(SERIF, 8, 4), LEFT, 600));
         glyphs.addAll(word("https://docs.spring.io", new Type(MONO, 12, MONO_WIDTH), LEFT + 8, 603));
 
-        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), List.of()).markdown();
 
         assertThat(markdown).isEqualTo("Spring Native[^3] is next in this long sentence about native images.\n\n[^3]: `https://docs.spring.io`\n");
     }
@@ -178,7 +177,7 @@ class PdfMarkdownTest {
         glyphs.addAll(word("3", number, LEFT, 100 + 4 * LEADING));
         glyphs.addAll(word("204: A client cancels.", text, item, 100 + 4 * LEADING));
 
-        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), List.of()).markdown();
 
         assertThat(markdown).doesNotContain("[^")
                 .contains("\n\n1 404: A client searches for available tables, but none match the time or party size.\n\n"
@@ -196,7 +195,7 @@ class PdfMarkdownTest {
         glyphs.addAll(word("Back to the main text of the chapter, which goes on and on and", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + 7 * LEADING));
         glyphs.addAll(word("on until the end.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + 8 * LEADING));
 
-        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of(java.util.regex.Pattern.compile("t\\.me/"))).markdown();
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), List.of(java.util.regex.Pattern.compile("t\\.me/"))).markdown();
 
         assertThat(markdown).isEqualTo("""
                 # Running a Program
@@ -220,7 +219,7 @@ class PdfMarkdownTest {
         glyphs.addAll(word("objectives, visit https://learn.microsoft.com/en-us/guides/", new Type(bold, 15, SERIF_WIDTH), LEFT, 100 + 4 * LEADING));
         glyphs.addAll(word("az-104.", new Type(bold, 15, SERIF_WIDTH), LEFT, 100 + 5 * LEADING));
 
-        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), List.of()).markdown();
 
         assertThat(markdown).contains("**The sections are in a random order. For the full list of objectives, visit "
                 + "https://learn.microsoft.com/en-us/guides/az-104.**").doesNotContain("** **");
@@ -239,7 +238,7 @@ class PdfMarkdownTest {
             pages.add(new PdfPage(glyphs, List.of(), PAGE_HEIGHT));
         }
 
-        String markdown = PdfMarkdown.build(pages, "", List.of()).markdown();
+        String markdown = PdfMarkdown.build(pages, List.of()).markdown();
 
         assertThat(markdown).doesNotContain("CHAPTER", "Chapter summary", "Skill 1.1").contains("Body text of the page");
     }
@@ -261,7 +260,7 @@ class PdfMarkdownTest {
         List<Bookmark> bookmarks = List.of(new Bookmark("Chapter 2 Implement storage", 1),
                 new Bookmark("Skill 2.1: Configure access to storage", 2), new Bookmark("Configure storage firewalls", 3));
 
-        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks)), "", List.of()).markdown();
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks)), List.of()).markdown();
 
         assertThat(markdown).contains("\n## Skill 2.1: Configure access\n",
                 "\n### Configure storage firewalls\n", "\n#### Virtual network rules\n").startsWith("# Implement storage");
@@ -279,7 +278,7 @@ class PdfMarkdownTest {
         glyphs.addAll(word(body, new Type(SERIF, 15, SERIF_WIDTH), LEFT, 300));
         List<Bookmark> bookmarks = List.of(new Bookmark("Chapter 2 Operators", 1), new Bookmark("Applying Unary Operators", 2));
 
-        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks)), "", List.of()).markdown();
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks)), List.of()).markdown();
 
         assertThat(markdown).startsWith("# Chapter Operators\n").contains("\n## Applying Unary Operators\n");
     }
@@ -303,7 +302,7 @@ class PdfMarkdownTest {
                 new Bookmark("Working with Binary Arithmetic Operators", 2), new Bookmark("Arithmetic Operators", 3),
                 new Bookmark("Configure Azure Storage firewalls and virtual networks", 3));
 
-        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks)), "", List.of()).markdown();
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks)), List.of()).markdown();
 
         assertThat(markdown).startsWith("# CHAPTER 3 Introducing Operators\n")
                 .contains("\n## Working with Binary Arithmetic Operators\n", "\n### Storage firewall\n");
@@ -320,7 +319,7 @@ class PdfMarkdownTest {
         glyphs.addAll(word(body, new Type(SERIF, 15, SERIF_WIDTH), LEFT, 200));
         List<Bookmark> bookmarks = List.of(new Bookmark("Chapter 2 Operators", 1), new Bookmark("Overview", 2));
 
-        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks)), "", List.of()).markdown();
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks)), List.of()).markdown();
 
         assertThat(markdown).startsWith("# Chapter 2 Operators\n").contains("\n## Overview\n");
     }
@@ -333,7 +332,7 @@ class PdfMarkdownTest {
         glyphs.addAll(word("For details visit https://learn.microsoft.com/", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + LEADING));
         glyphs.addAll(word("to learn more about the service and its many options.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + 2 * LEADING));
 
-        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), List.of()).markdown();
 
         assertThat(markdown).contains("https://learn.microsoft.com/ to learn more");
     }
@@ -351,7 +350,7 @@ class PdfMarkdownTest {
         glyphs.addAll(word(body, new Type(SERIF, 15, SERIF_WIDTH), LEFT, 350));
 
         String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT,
-                List.of(new Bookmark("Chapter 2 Operators", 1)))), "", List.of()).markdown();
+                List.of(new Bookmark("Chapter 2 Operators", 1)))), List.of()).markdown();
 
         assertThat(markdown).startsWith("# Operators\n").contains("\n## Unary Operators\n", "\n### Increment Operators\n");
     }
@@ -371,7 +370,7 @@ class PdfMarkdownTest {
         second.addAll(word("and the value of the counter is 61", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 740));
         pages.set(1, new PdfPage(second, List.of(), PAGE_HEIGHT));
 
-        String markdown = PdfMarkdown.build(pages, "", List.of()).markdown();
+        String markdown = PdfMarkdown.build(pages, List.of()).markdown();
 
         assertThat(markdown).contains("the value of the counter is 61").doesNotContain("Skill 1.1");
     }
@@ -386,7 +385,7 @@ class PdfMarkdownTest {
         glyphs.addAll(word("New Group blade in the Azure portal", new Type(SERIF, 13, 6), LEFT + 63, 200));
         glyphs.addAll(word("Body text goes on after the figure with the second paragraph.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 200 + 2 * LEADING));
 
-        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), List.of()).markdown();
 
         assertThat(markdown).contains("**FIGURE 1-2** New Group blade in the Azure portal\n");
     }
@@ -413,7 +412,7 @@ class PdfMarkdownTest {
         List<Bookmark> bookmarks = List.of(new Bookmark("1.1.1 A web API is a remote interface", 2),
                 new Bookmark("1.1.2 A web API uses the HTTP protocol", 2));
 
-        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks)), "", List.of()).markdown();
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks)), List.of()).markdown();
 
         assertThat(markdown).contains("## 1.1.1 A web API is a remote interface\n", "\n## 1.1.2 A web API uses the HTTP protocol\n",
                 "\n## 1.1.3 A web API is an interface to an implementation\n",
@@ -443,7 +442,7 @@ class PdfMarkdownTest {
             pages.add(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks));
         }
 
-        String markdown = PdfMarkdown.build(pages, "", List.of()).markdown();
+        String markdown = PdfMarkdown.build(pages, List.of()).markdown();
 
         assertThat(markdown).doesNotContain("step by step 15", "CHAPTER").contains("# 1.6 Designing APIs step by step\n");
     }
@@ -457,7 +456,7 @@ class PdfMarkdownTest {
         glyphs.addAll(word("1.5 has an interface that doesn't help us determine what it is or how to operate it at", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + LEADING));
         glyphs.addAll(word("all, and pressing the button appears to start it, but it stops when we release the button.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + 2 * LEADING));
 
-        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), List.of()).markdown();
 
         assertThat(markdown).contains("in figure 1.5 has an interface").doesNotContain("figure\n");
     }

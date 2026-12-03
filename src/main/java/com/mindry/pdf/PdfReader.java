@@ -75,6 +75,13 @@ public class PdfReader {
     private static final float CAPTION_GAP = 40;
     /** Рисунок меньше этого (пункты) — значок или маркер списка, не рисунок. */
     private static final float MIN_FIGURE = 40;
+    /** Строка для сомнений разбора ({@link #doubts}) — не короче стольких букв, и с каждой стороны края картинки — не меньше {@link #CUT_LETTERS}. */
+    private static final int DOUBT_LETTERS = 20;
+    private static final int CUT_LETTERS = 3;
+    /** Длинная строка основного текста внутри картинки — не короче стольких букв… */
+    private static final int PICTURED_LINE_LETTERS = 40;
+    /** …и таких строк в картинке без подписи не меньше стольких — текст ушёл в картинку. */
+    private static final int PICTURED_LINES = 4;
     /** Длинная строка — не короче этой доли ширины страницы: по таким строкам ищется основной шрифт ({@link #mainStyle}). */
     private static final float LONG_LINE_SHARE = 0.5f;
     /** Строка кода по фону — мельче основного шрифта страницы не меньше чем в такую долю. */
@@ -139,7 +146,7 @@ public class PdfReader {
             for (int number = from; number <= last; number++) {
                 PdfPage read = page(document, renderer, number);
                 pages.add(new PdfPage(read.glyphs(), read.figures(), read.height(), bookmarks.getOrDefault(number, List.of()),
-                        read.frames()));
+                        read.marks()));
             }
             log.info("pdf read pages={}-{}", from, last);
             return pages;
@@ -264,7 +271,13 @@ public class PdfReader {
         List<Area> filled = new ArrayList<>(shapes.rectangles);
         filled.addAll(shapes.drawings);
         List<Glyph> glyphs = onStripes(collected.glyphs, filled, shapes.images, width);
-        PageView view = new PageView(glyphs, width, height, BodyStyle.of(glyphs, width));
+        // Выноски пояснений сбоку листинга (§87) — не схема: в поиск рисунков без подписи ({@link #regions}) не идут,
+        // иначе листинг со стрелками к строкам становится картинкой (Lauret, листинги 6.3, 6.8, 7.1, 7.2). Рисунки от
+        // подписи «Figure N» ищутся по всему нарисованному: подписи колонок кода на рисунке — часть рисунка.
+        BodyStyle body = BodyStyle.of(glyphs, width);
+        List<Area> callouts = CodeNotes.split(glyphs, shapes.drawings, body::holds).callouts();
+        List<Area> drawings = shapes.drawings.stream().filter(part -> !callouts.contains(part)).toList();
+        PageView view = new PageView(glyphs, width, height, body);
         List<Area> tables = tables(view, shapes);
         // Повёрнутые буквы — картинками по группам; ложные «таблицы» из рамок ячеек повёрнутой таблицы — не нужны.
         List<List<TurnedTable.Letter>> turnedGroups = TurnedTable.groups(collected.turned);
@@ -286,7 +299,7 @@ public class PdfReader {
         tables.addAll(captioned);
         List<Area> found = new ArrayList<>(taken);
         found.addAll(captioned);
-        for (Area region : regions(view, shapes.drawings, shapes.images, shapes.segments, found)) {
+        for (Area region : regions(view, drawings, shapes.images, shapes.segments, found)) {
             // Кусок того же рисунка рядом с найденным от подписи (Boyarsky 829, рисунок 3.8) — в тот же рисунок.
             int near = -1;
             for (int index = tableCount; index < tables.size(); index++) {
@@ -323,6 +336,9 @@ public class PdfReader {
                 inTables.get(table).add(glyph);
             }
         }
+        // Сомнения разбора (§90): строка основного текста, часть букв которой ушла в картинку, и картинка без подписи
+        // со строками основного текста — пометки «проверить» в собранном тексте (PdfDoubts).
+        List<Doubt> doubts = doubts(glyphs, tables, body);
         List<Figure> figures = new ArrayList<>();
         BufferedImage rendered = null;
         for (int index = 0; index < tables.size(); index++) {
@@ -350,7 +366,9 @@ public class PdfReader {
         taken.addAll(tables);
         List<Area> frames = frames(shapes.segments, width).stream()
                 .filter(frame -> taken.stream().noneMatch(area -> area.touches(frame, 0))).toList();
-        return new PdfPage(text, figures, height, List.of(), frames);
+        // Пояснения вынимаются из текста, который остался вне рисунков и таблиц (§87).
+        CodeNotes.Split notes = CodeNotes.split(text, shapes.drawings, body::holds);
+        return new PdfPage(notes.text(), figures, height, List.of(), new PageMarks(frames, notes.notes(), doubts));
     }
 
     /**
@@ -921,6 +939,56 @@ public class PdfReader {
         collector.setEndPage(number);
         collector.getText(document);
         return collector;
+    }
+
+    /**
+     * Сомнения разбора страницы (§90, {@link Doubt}): строка основного шрифта страницы (не короче {@link #DOUBT_LETTERS}
+     * букв), у которой не меньше {@link #CUT_LETTERS} букв в картинке и столько же вне её, — «рисунок режет строку»
+     * (ложный рисунок из подложек кода посреди абзаца, Mughal стр. 41); картинка без подписи, куда целиком ушли не меньше
+     * {@link #PICTURED_LINES} длинных строк текста (любым шрифтом, кроме моноширинного: врезка набрана своим), —
+     * «текст картинкой» (врезка в рамке, Dynowski стр. 62).
+     * Картинка с подписью «Figure N»/«Table N» внутри или рядом (не дальше {@link #DIAGRAM_SEED}) — решение владельца
+     * (Р6, Р7), не сомнение; рамка врезки, принятая за таблицу (Dynowski стр. 62), подписи не имеет.
+     *
+     * @param pictures области картинок страницы
+     */
+    private static List<Doubt> doubts(List<Glyph> glyphs, List<Area> pictures, BodyStyle body) {
+        List<Doubt> doubts = new ArrayList<>();
+        int[] longLines = new int[pictures.size()];
+        List<List<String>> texts = new ArrayList<>();
+        pictures.forEach(picture -> texts.add(new ArrayList<>()));
+        List<PdfMarkdown.Line> lines = PdfMarkdown.lines(glyphs.stream().filter(glyph -> !glyph.text().isBlank()).toList());
+        List<Area> captions = lines.stream().filter(line -> body.isCaption(line, FIGURE_CAPTION) || body.isCaption(line, TABLE_CAPTION))
+                .map(PdfReader::lineArea).toList();
+        for (PdfMarkdown.Line line : lines) {
+            List<Glyph> letters = line.glyphs();
+            int inside = 0;
+            int picture = -1;
+            for (Glyph glyph : letters) {
+                int index = tableOf(glyph, pictures);
+                if (index >= 0) {
+                    inside++;
+                    picture = index;
+                }
+            }
+            boolean code = letters.stream().filter(glyph -> PdfMarkdown.isMono(glyph.font())).count() * 2 >= letters.size();
+            String text = PdfMarkdown.spaced(line);
+            if (inside == letters.size()) {
+                // Весь текст картинки по порядку — исправление пометки «текст картинкой» (§92).
+                texts.get(picture).add(text);
+                longLines[picture] += !code && letters.size() >= PICTURED_LINE_LETTERS ? 1 : 0;
+            } else if (inside >= CUT_LETTERS && letters.size() - inside >= CUT_LETTERS && !code && letters.size() >= DOUBT_LETTERS
+                    && letters.stream().filter(body::holds).count() * 2 >= letters.size()) {
+                doubts.add(new Doubt(Doubt.CUT, text, lineArea(line)));
+            }
+        }
+        for (int index = 0; index < pictures.size(); index++) {
+            Area picture = pictures.get(index);
+            if (longLines[index] >= PICTURED_LINES && captions.stream().noneMatch(caption -> caption.touches(picture, DIAGRAM_SEED))) {
+                doubts.add(new Doubt(Doubt.PICTURED, String.join("\n", texts.get(index)), picture));
+            }
+        }
+        return doubts;
     }
 
     private static int tableOf(Glyph glyph, List<Area> tables) {

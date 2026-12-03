@@ -2,6 +2,8 @@ package com.mindry.web;
 
 import java.io.IOException;
 
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -9,6 +11,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 import com.mindry.library.DuplicateAddressException;
@@ -29,7 +33,7 @@ import jakarta.validation.Valid;
 
 /**
  * Страница источника {@code /sources/{id}}: карточка и её изменение, удаление с подтверждением,
- * оглавление и окно «Добавить раздел». Неизвестный номер — ответ 404.
+ * оглавление и окно «Добавить раздел», картинка из буфера в редакторе текста. Неизвестный номер — ответ 404.
  * <p>Формы, пришедшие параметром {@code @ModelAttribute}, Spring сам кладёт в модель страницы;
  * вторую форму страницы обработчик добавляет явно.
  */
@@ -183,6 +187,24 @@ public class SourceController {
             return "file";
         }
         return form.isText() ? "markdown" : "address";
+    }
+
+    /**
+     * Картинка из буфера в редакторе текста источника ({@link SectionService#addPastedImage}): тело запроса —
+     * содержимое картинки, тип — заголовок {@code Content-Type}.
+     *
+     * @return 200 и адрес рисунка ({@code /assets/12}) для ссылки в тексте; 400 и сообщение — не картинка, пуста или
+     *         слишком велика; 404 — источника нет
+     */
+    @PostMapping(value = "/assets", produces = "text/plain;charset=UTF-8")
+    public ResponseEntity<String> pasteImage(@PathVariable long id,
+                                             @RequestHeader(HttpHeaders.CONTENT_TYPE) String contentType,
+                                             @RequestBody byte[] image) {
+        try {
+            return ResponseEntity.ok(sections.addPastedImage(id, contentType, image));
+        } catch (ImportException refused) {
+            return ResponseEntity.badRequest().body(refused.getMessage());
+        }
     }
 
     /** Удаляет источник со всеми разделами после подтверждения в окне и возвращает в Библиотеку. */

@@ -152,6 +152,27 @@ dialog.wide { width: min(1200px, 96vw); }
 .unit blockquote { border-left: 4px solid var(--line); margin: 12px 0; padding: 0 14px; color: var(--muted); }
 .editor .preview { position: relative; }
 
+/* Колонка «Оригинал» редактора (§86): страница PDF по ширине колонки, рамка выделения и подсветка строки поверх. */
+.pane-toggle { display: flex; justify-content: flex-end; align-items: flex-start; gap: 4px; margin-top: 8px; }
+/* Пометки «проверить» (§90, §92): число и «Следующая» над редактором — к месту в тексте и странице оригинала. */
+.doubts { display: flex; align-items: center; gap: 8px; margin-right: auto; font-size: 13px; }
+.doubts[hidden] { display: none; }
+.doubts .doubts-title { font-weight: 600; color: var(--danger); align-self: center; }
+.doubts button { padding: 2px 8px; font-size: 13px; }
+.pane-toggle button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.original { display: flex; flex-direction: column; height: 60vh; border: 1px solid var(--line); border-radius: 6px; }
+.original[hidden] { display: none; }
+.original-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.original-bar input[type="number"] { width: 5em; }
+.original-bar input[type="search"] { flex: 1; min-width: 8em; }
+.original .hint { margin: 4px 6px; }
+.original-view { flex: 1; overflow-x: auto; overflow-y: scroll; }
+.original-sheet { position: relative; cursor: crosshair; user-select: none; }
+.original-sheet canvas { display: block; }
+.original-mark { position: absolute; background: rgba(255, 213, 0, .35); pointer-events: none; }
+.original-frame { position: absolute; border: 2px dashed var(--accent); background: rgba(0, 102, 255, .08); pointer-events: none; }
+.original-insert { position: absolute; transform: translate(-100%, 4px); cursor: pointer; }
+
 /* Раздел текста: переходы к подразделам в начале страницы и подразделы подряд. */
 .contents { display: flex; flex-direction: column; gap: 2px; margin: 0 0 24px; padding: 10px 14px;
     border-left: 3px solid var(--line); }

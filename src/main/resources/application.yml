@@ -20,6 +20,8 @@ spring:
 
 server:
   port: ${MINDRY_PORT:8080}
+  mime-mappings:
+    mjs: text/javascript    # модули pdf.js (*.mjs): браузер выполняет модуль только с типом JavaScript (§86)
 
 mindry:
   pdf:

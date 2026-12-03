@@ -59,6 +59,14 @@
             <version>3.0.8</version>
         </dependency>
         <dependency>
+            <!-- pdf.js (Mozilla) для браузера: колонка «Оригинал» редактора рисует страницы PDF у пользователя (§86).
+                 WebJar — файлы библиотеки внутри jar; Spring Boot отдаёт их по адресу /webjars/pdfjs-dist/4.10.38/…
+                 (https://www.webjars.org). Версия — та же в fragments/original.html. -->
+            <groupId>org.webjars.npm</groupId>
+            <artifactId>pdfjs-dist</artifactId>
+            <version>4.10.38</version>
+        </dependency>
+        <dependency>
             <!-- Markdown → HTML для текста, вставленного в окно «Добавить раздел»; таблицы — расширение GFM -->
             <groupId>org.commonmark</groupId>
             <artifactId>commonmark</artifactId>
