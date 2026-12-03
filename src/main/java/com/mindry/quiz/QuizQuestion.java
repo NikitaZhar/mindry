@@ -1,22 +1,25 @@
 package com.mindry.quiz;
 
 import java.time.LocalDate;
-import java.util.List;
 
 /**
  * Вопрос блока с состоянием повторения.
  *
- * @param id           номер
- * @param blockId      узел с флажком «Вопросы», в чей блок входит вопрос
- * @param sectionTitle заголовок внутри блока, к которому относится вопрос
- * @param question     текст
- * @param options      варианты
- * @param answer       номера верных вариантов, с 0
- * @param explanation  пояснение
- * @param comment      комментарий владельца или {@code null}
- * @param box          коробка повторения ({@link Review})
- * @param nextReview   дата следующего показа или {@code null} у нового
+ * @param id         номер
+ * @param blockId    узел с флажком «Вопросы», в чей блок входит вопрос
+ * @param item       содержимое вопроса, как в файле: заголовок внутри блока, текст, варианты, верные номера с 0,
+ *                   пояснение
+ * @param comment    комментарий владельца или {@code null}
+ * @param repetition состояние повторения
  */
-public record QuizQuestion(long id, long blockId, String sectionTitle, String question, List<String> options,
-                           List<Integer> answer, String explanation, String comment, int box, LocalDate nextReview) {
+public record QuizQuestion(long id, long blockId, QuizFile.Item item, String comment, Repetition repetition) {
+
+    /**
+     * Состояние повторения вопроса.
+     *
+     * @param box        коробка повторения ({@link Review})
+     * @param nextReview дата следующего показа или {@code null} у нового
+     */
+    public record Repetition(int box, LocalDate nextReview) {
+    }
 }

@@ -45,19 +45,27 @@ import com.mindry.pdf.PdfMarkdown.Line;
  * @param matched     строка → её закладка (по тождеству строки)
  * @param attached    строки, вошедшие в заголовок соседней строки
  * @param depthLevels глубина закладки → уровень; пусто — закладок нет или ни одна не совпала, уровни по размеру
- * @param sizeLevels  размер совпавшего заголовка → уровень первого совпадения этого размера
- * @param smallest    наименьший размер совпавшего заголовка
- * @param extras      размеры заголовков мельче {@code smallest} (их нет в закладках), от крупного. Близкие размеры
- *                    (не мельче {@link #SAME_LEVEL_SHARE} самого крупного в уровне) — один уровень ({@link #extraLevel}):
- *                    подразделы Boyarsky 830 — 23 пт в главе 1 и 22 пт в главе 2. Уровней — до {@code ####}
- *                    ({@link #DEEPEST_HEADING}, требование владельца 01.12), но хотя бы один (закладки только у глав)
+ * @param sizes       уровни заголовков по размеру ({@link Sizes})
  * @param styleLevels стиль заголовка ({@link PdfMarkdown#styleOf}) → уровень (Р1 правил разбора PDF): стиль, которым
  *                    набраны не меньше {@link #MIN_STYLE_MATCHES} строк, совпавших с закладками, и не меньше половины всех
  *                    строк этого стиля; уровень — глубины большинства его закладок. Строка такого стиля — заголовок этого
  *                    уровня и без своей закладки
  */
-record BookmarkOutline(Map<Line, Bookmark> matched, Set<Line> attached, Map<Integer, Integer> depthLevels,
-                       Map<Float, Integer> sizeLevels, float smallest, List<Float> extras, Map<String, Integer> styleLevels) {
+record BookmarkOutline(Map<Line, Bookmark> matched, Set<Line> attached, Map<Integer, Integer> depthLevels, Sizes sizes,
+                       Map<String, Integer> styleLevels) {
+
+    /**
+     * Уровни заголовков по размеру шрифта.
+     *
+     * @param levels   размер совпавшего заголовка → уровень первого совпадения этого размера
+     * @param smallest наименьший размер совпавшего заголовка
+     * @param extras   размеры заголовков мельче {@code smallest} (их нет в закладках), от крупного. Близкие размеры
+     *                 (не мельче {@link #SAME_LEVEL_SHARE} самого крупного в уровне) — один уровень ({@link #extraLevel}):
+     *                 подразделы Boyarsky 830 — 23 пт в главе 1 и 22 пт в главе 2. Уровней — до {@code ####}
+     *                 ({@link #DEEPEST_HEADING}, требование владельца 01.12), но хотя бы один (закладки только у глав)
+     */
+    record Sizes(Map<Float, Integer> levels, float smallest, List<Float> extras) {
+    }
 
     /** Размер заголовка не мельче этой доли самого крупного размера уровня — тот же уровень. */
     private static final float SAME_LEVEL_SHARE = 0.95f;
@@ -75,7 +83,7 @@ record BookmarkOutline(Map<Line, Bookmark> matched, Set<Line> attached, Map<Inte
     /** Стиль — стиль заголовка уровня, если с закладками совпало хотя бы столько его строк. */
     private static final int MIN_STYLE_MATCHES = 2;
 
-    static final BookmarkOutline NONE = new BookmarkOutline(Map.of(), Set.of(), Map.of(), Map.of(), 0, List.of(), Map.of());
+    static final BookmarkOutline NONE = new BookmarkOutline(Map.of(), Set.of(), Map.of(), new Sizes(Map.of(), 0, List.of()), Map.of());
 
     static BookmarkOutline of(List<List<Line>> pages, List<List<Bookmark>> bookmarks, Body body) {
         Map<Line, Bookmark> matched = new IdentityHashMap<>();
@@ -127,7 +135,7 @@ record BookmarkOutline(Map<Line, Bookmark> matched, Set<Line> attached, Map<Inte
             }
             extras.add(size);
         }
-        return new BookmarkOutline(matched, attached, depthLevels, sizeLevels, smallest, List.copyOf(extras),
+        return new BookmarkOutline(matched, attached, depthLevels, new Sizes(sizeLevels, smallest, List.copyOf(extras)),
                 styleLevels(pages, matched, attached, depthLevels, body));
     }
 
@@ -176,11 +184,11 @@ record BookmarkOutline(Map<Line, Bookmark> matched, Set<Line> attached, Map<Inte
                 && headingSize(visible) >= body.size();
     }
 
-    /** @return уровень размера среди {@code extras} от 0 (близкие размеры — один уровень); -1 — размера там нет */
+    /** @return уровень размера среди {@link Sizes#extras} от 0 (близкие размеры — один уровень); -1 — размера там нет */
     int extraLevel(float size) {
         int level = -1;
         Float head = null;
-        for (Float extra : extras) {
+        for (Float extra : sizes.extras()) {
             if (head == null || extra < SAME_LEVEL_SHARE * head) {
                 level++;
                 head = extra;
@@ -192,9 +200,9 @@ record BookmarkOutline(Map<Line, Bookmark> matched, Set<Line> attached, Map<Inte
         return -1;
     }
 
-    /** @return сколько уровней дают {@code extras} */
+    /** @return сколько уровней дают {@link Sizes#extras} */
     int extraLevels() {
-        return extras.isEmpty() ? 0 : extraLevel(extras.getLast()) + 1;
+        return sizes.extras().isEmpty() ? 0 : extraLevel(sizes.extras().getLast()) + 1;
     }
 
     /** Сопоставление строк шрифта заголовка одной страницы с её закладками (см. описание записи). */

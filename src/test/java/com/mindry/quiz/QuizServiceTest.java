@@ -57,8 +57,8 @@ class QuizServiceTest {
     private static Section section(long id, String title) {
         // У главы — флажок «Вопросы».
         return new Section(id, new SectionPosition(10, id == CHAPTER ? null : CHAPTER, 0),
-                new SectionHeading(SectionKind.TEXT, title, "text:" + id), new SectionNotes(null, List.of()), false,
-                true, id == CHAPTER);
+                new SectionHeading(SectionKind.TEXT, title, "text:" + id), new SectionNotes(null, List.of()),
+                new Section.Flags(false, true, id == CHAPTER));
     }
 
     private static byte[] file(String chapter, String section) {
@@ -200,7 +200,8 @@ class QuizServiceTest {
     }
 
     private static QuizQuestion question(long id, String sectionTitle) {
-        return new QuizQuestion(id, CHAPTER, sectionTitle, "Question " + id + "?", List.of("A", "B"), List.of(0),
-                "Because.", null, 0, null);
+        return new QuizQuestion(id, CHAPTER,
+                new QuizFile.Item(sectionTitle, "Question " + id + "?", List.of("A", "B"), List.of(0), "Because."), null,
+                new QuizQuestion.Repetition(0, null));
     }
 }

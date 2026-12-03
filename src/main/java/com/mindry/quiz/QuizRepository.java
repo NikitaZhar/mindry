@@ -151,10 +151,10 @@ public class QuizRepository {
 
     private static QuizQuestion mapRow(ResultSet row, int number) throws SQLException {
         Date nextReview = row.getDate("next_review");
-        return new QuizQuestion(row.getLong("id"), row.getLong("block_id"), row.getString("section_title"),
-                row.getString("question"), List.of(row.getString("options").split(OPTION_SEPARATOR, -1)),
-                Arrays.stream(row.getString("answer").split(",")).map(Integer::valueOf).toList(),
-                row.getString("explanation"), row.getString("comment"), row.getInt("box"),
-                nextReview == null ? null : nextReview.toLocalDate());
+        QuizFile.Item item = new QuizFile.Item(row.getString("section_title"), row.getString("question"),
+                List.of(row.getString("options").split(OPTION_SEPARATOR, -1)),
+                Arrays.stream(row.getString("answer").split(",")).map(Integer::valueOf).toList(), row.getString("explanation"));
+        return new QuizQuestion(row.getLong("id"), row.getLong("block_id"), item, row.getString("comment"),
+                new QuizQuestion.Repetition(row.getInt("box"), nextReview == null ? null : nextReview.toLocalDate()));
     }
 }

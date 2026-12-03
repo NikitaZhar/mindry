@@ -35,7 +35,7 @@ BOOKS = {
     "pro-spring-6": dict(file="Pro Spring 6_6Ed.pdf", pages=(23, 165)),
     "jls21": dict(file="jls21.pdf", pages=(17, 147)),
     "pluta": dict(file="Pluta Exam Ref AZ-104 Microsoft Azure Administrator.pdf", pages=(16, 73)),
-    "lauret": dict(file="Lauret The Design of Web APIs 2nd.pdf", pages=(39, 132)),
+    "lauret": dict(file="Lauret The Design of Web APIs 2nd.pdf", pages=(39, 175)),
     "dynowski": dict(file="Dynowski Learning API Styles.pdf", pages=(31, 129)),
     "springboot": dict(file="Building REST APIs with Spring Boot 4.0.pdf", pages=(17, 181)),
 }

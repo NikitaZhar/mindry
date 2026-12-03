@@ -199,7 +199,12 @@ document.addEventListener('DOMContentLoaded', () => {
     let recorded = false;
 
     function start(list, isReview) {
-        cards = shuffled(list).map(card => ({...card, order: shuffled(card.options.map((_, number) => number))}));
+        // Содержимое вопроса приходит в card.item (QuizCard) — разворачивается в саму карточку; повтор ошибок
+        // получает уже развёрнутые карточки, и разворот их не меняет.
+        cards = shuffled(list).map(card => {
+            const flat = card.item ? {...card.item, ...card, sectionTitle: card.item.section} : card;
+            return {...flat, order: shuffled(flat.options.map((_, number) => number))};
+        });
         index = 0;
         score = 0;
         mistakes = [];

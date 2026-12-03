@@ -139,7 +139,7 @@ public class QuizService {
             Map<Long, Integer> nextOrd = new HashMap<>();
             int removed = 0;
             for (QuizQuestion question : questions.findByBlock(nodeId)) {
-                Long to = target.get(normal(question.sectionTitle()));
+                Long to = target.get(normal(question.item().section()));
                 if (to == null) {
                     questions.delete(question.id());
                     removed++;
@@ -254,11 +254,11 @@ public class QuizService {
         Section block = requireBlock(blockId);
         LocalDate today = LocalDate.now(clock);
         List<QuizQuestion> all = questions.findByBlock(blockId);
-        List<QuizQuestion> due = all.stream().filter(question -> Review.isDue(question.box(), question.nextReview(), today)).toList();
+        List<QuizQuestion> due = all.stream().filter(question -> isDue(question, today)).toList();
         Map<String, Long> byTitle = titles(block, sections.subtree(blockId));
         return (due.isEmpty() ? all : due).stream()
-                .map(question -> new QuizCard(question.id(), question.sectionTitle(), byTitle.get(normal(question.sectionTitle())),
-                        question.question(), question.options(), question.answer(), question.explanation(), question.comment()))
+                .map(question -> new QuizCard(question.id(), byTitle.get(normal(question.item().section())), question.item(),
+                        question.comment()))
                 .toList();
     }
 
@@ -266,7 +266,7 @@ public class QuizService {
     public Counts counts(long blockId) {
         LocalDate today = LocalDate.now(clock);
         List<QuizQuestion> all = questions.findByBlock(blockId);
-        int due = (int) all.stream().filter(question -> Review.isDue(question.box(), question.nextReview(), today)).count();
+        int due = (int) all.stream().filter(question -> isDue(question, today)).count();
         return new Counts(all.size(), due);
     }
 
@@ -285,7 +285,7 @@ public class QuizService {
     public void answer(long questionId, boolean correct) {
         QuizQuestion question = questions.findById(questionId)
                 .orElseThrow(() -> new QuizException(List.of("Вопроса " + questionId + " нет.")));
-        int box = Review.nextBox(question.box(), correct);
+        int box = Review.nextBox(question.repetition().box(), correct);
         questions.updateReview(questionId, box, Review.nextReview(box, LocalDate.now(clock)));
     }
 
@@ -314,6 +314,10 @@ public class QuizService {
             due.put(node.section().id(), total);
         }
         return total;
+    }
+
+    private static boolean isDue(QuizQuestion question, LocalDate today) {
+        return Review.isDue(question.repetition().box(), question.repetition().nextReview(), today);
     }
 
     private Section requireBlock(long nodeId) {

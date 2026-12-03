@@ -46,11 +46,11 @@ public class SectionService {
     private final TransactionTemplate transactions;
     private final ApplicationEventPublisher events;
 
-    public SectionService(SectionRepository sections, AssetRepository assets, SourceRepository sources,
-                          SectionLoader loader, TransactionTemplate transactions, ApplicationEventPublisher events) {
-        this.sections = sections;
-        this.assets = assets;
-        this.sources = sources;
+    public SectionService(LibraryRepositories repositories, SectionLoader loader, TransactionTemplate transactions,
+                          ApplicationEventPublisher events) {
+        this.sections = repositories.sections();
+        this.assets = repositories.assets();
+        this.sources = repositories.sources();
         this.loader = loader;
         this.transactions = transactions;
         this.events = events;
@@ -87,7 +87,8 @@ public class SectionService {
         List<OutlineNode> children = Outline.childrenOf(all, id);
         List<Section> contents = children.stream().map(OutlineNode::section).filter(Section::page).toList();
         List<SectionReading.Part> parts = new ArrayList<>();
-        appendParts(inline(children), 2, parts);
+        List<OutlineNode> inside = inline(children);
+        appendParts(inside, 2, parts, sections.findTexts(ids(inside)));
         List<Section> pages = Outline.pages(tree);
         Set<Long> scope = scopeId == null ? Set.of() : subtreeIds(all, scopeId);
         if (scope.contains(id)) {
@@ -103,8 +104,8 @@ public class SectionService {
                 ? contents.stream().filter(child -> hasTextIn(all, child.id())).toList() : List.of();
         boolean questionText = block == null && hasTextIn(all, id);
         return new SectionReading(section, new SectionReading.Block(block, below, splitTargets, questionText),
-                sections.findContent(id).orElse(null), Outline.trail(all, section), contents, List.copyOf(parts),
-                Outline.neighbours(pages, id));
+                sections.findContent(id).orElse(null), List.copyOf(parts),
+                new SectionReading.Navigation(Outline.trail(all, section), contents, Outline.neighbours(pages, id)));
     }
 
     /** @return узел с флажком «Вопросы», чей блок покрывает узел {@code id}: сам узел или узел над ним */
@@ -271,12 +272,21 @@ public class SectionService {
         return page == null ? -1 : page.id();
     }
 
-    private void appendParts(List<OutlineNode> nodes, int level, List<SectionReading.Part> parts) {
+    /** @param texts тексты всех узлов {@code nodes} и под ними ({@link SectionRepository#findTexts}) */
+    private static void appendParts(List<OutlineNode> nodes, int level, List<SectionReading.Part> parts,
+                                    Map<Long, SectionRepository.SectionText> texts) {
         for (OutlineNode node : nodes) {
-            long id = node.section().id();
-            parts.add(new SectionReading.Part(node.section(), level, sections.findContent(id).orElse("")));
-            appendParts(node.children(), Math.min(level + 1, 3), parts);
+            SectionRepository.SectionText own = texts.get(node.section().id());
+            parts.add(new SectionReading.Part(node.section(), level, own == null || own.content() == null ? "" : own.content()));
+            appendParts(node.children(), Math.min(level + 1, 3), parts, texts);
         }
+    }
+
+    /** @return номера узлов и всех узлов под ними */
+    private static List<Long> ids(List<OutlineNode> nodes) {
+        List<Long> ids = new ArrayList<>();
+        nodes.forEach(node -> collectIds(node, ids));
+        return ids;
     }
 
     /**
@@ -301,18 +311,20 @@ public class SectionService {
         return markdown(new OutlineNode(section, Outline.childrenOf(sections.findBySource(section.position().sourceId()), id)));
     }
 
+    /** Тексты всех узлов читаются одним запросом ({@link SectionRepository#findTexts}), а не по запросу на узел. */
     private String markdown(OutlineNode root) {
         StringBuilder text = new StringBuilder();
-        appendEditable(root, 1, text);
+        appendEditable(root, 1, text, sections.findTexts(ids(List.of(root))));
         return text.toString().strip() + "\n";
     }
 
-    private void appendEditable(OutlineNode node, int level, StringBuilder text) {
-        long id = node.section().id();
+    private static void appendEditable(OutlineNode node, int level, StringBuilder text,
+                                       Map<Long, SectionRepository.SectionText> texts) {
+        SectionRepository.SectionText own = texts.get(node.section().id());
         // Текст с сайта переводится из HTML; его заголовки опускаются ниже уровней разделов (####), иначе при
         // сохранении главы они стали бы разделами.
-        String body = sections.findMarkdown(id).orElseGet(() -> Markdown.demoteHeadings(
-                HtmlMarkdown.convert(sections.findContent(id).orElse("")), Markdown.SECTION_LEVELS + 1));
+        String body = own != null && own.markdown() != null ? own.markdown() : Markdown.demoteHeadings(
+                HtmlMarkdown.convert(own == null || own.content() == null ? "" : own.content()), Markdown.SECTION_LEVELS + 1);
         text.append("#".repeat(Math.min(level, MAX_HEADING_LEVEL))).append(' ').append(node.section().heading().title()).append("\n\n");
         // Адрес страницы подраздела — пометкой под заголовком: при сохранении главы подраздел пересоздаётся с ним.
         String address = node.section().heading().address();
@@ -322,7 +334,7 @@ public class SectionService {
         if (!body.isBlank()) {
             text.append(body.strip()).append("\n\n");
         }
-        node.children().forEach(child -> appendEditable(child, level + 1, text));
+        node.children().forEach(child -> appendEditable(child, level + 1, text, texts));
     }
 
     /**
@@ -443,7 +455,7 @@ public class SectionService {
                 attachImages(sourceId, parentId, split.leading());
             }
             // Заголовки внутри прежнего текста узла уходят вместе с ним, только если текст узла заменён.
-            merge(sourceId, parentId, children, drafts(split.parts()), true, !split.leading().isEmpty());
+            merge(new Children(sourceId, parentId, children), drafts(split.parts()), true, !split.leading().isEmpty());
             assets.deleteDrafts(sourceId);
         });
         events.publishEvent(new SectionsChanged(sourceId));
@@ -500,9 +512,10 @@ public class SectionService {
      * @param textChanged текст узла {@code parentId} заменён: его прежние заголовки внутри текста, которых нет в новом,
      *                   удаляются
      */
-    private void merge(long sourceId, long parentId, List<OutlineNode> existing, List<Draft> drafts, boolean page,
-                       boolean textChanged) {
-        List<OutlineNode> unused = new ArrayList<>(existing);
+    private void merge(Children children, List<Draft> drafts, boolean page, boolean textChanged) {
+        long sourceId = children.sourceId();
+        long parentId = children.parentId();
+        List<OutlineNode> unused = new ArrayList<>(children.nodes());
         int nextOrd = page ? sections.nextOrd(sourceId, parentId) : 0;
         for (Draft draft : drafts) {
             Markdown.Part part = draft.part();
@@ -520,8 +533,11 @@ public class SectionService {
                 int ord = page ? match.section().position().ord() : nextOrd++;
                 // Адрес меняется только у раздела текста: у разделов с сайта он ещё отличает их при повторной загрузке.
                 String address = match.section().heading().kind() == SectionKind.TEXT ? part.origin() : null;
-                sections.updateNode(id, part.title(), ord, page || match.section().page(), part.markdown(),
-                        Markdown.toHtml(part.markdown()), address);
+                sections.updateNode(id, part.title(), ord, page || match.section().page(),
+                        new SectionRepository.SectionText(part.markdown(), Markdown.toHtml(part.markdown())));
+                if (address != null) {
+                    sections.updateAddress(id, address);
+                }
             } else {
                 String address = part.origin() != null ? part.origin() : TEXT_ADDRESS + UUID.randomUUID();
                 id = sections.insert(new SectionPosition(sourceId, parentId, nextOrd++),
@@ -533,11 +549,21 @@ public class SectionService {
                 }
             }
             attachImages(sourceId, id, part.markdown());
-            merge(sourceId, id, below, draft.children(), false, true);
+            merge(new Children(sourceId, id, below), draft.children(), false, true);
         }
         if (textChanged) {
             unused.stream().filter(node -> !node.section().page()).forEach(node -> sections.delete(node.section().id()));
         }
+    }
+
+    /**
+     * Дети узла, с которыми сводится текст ({@link #merge}).
+     *
+     * @param sourceId источник
+     * @param parentId узел
+     * @param nodes    его дети сейчас
+     */
+    private record Children(long sourceId, long parentId, List<OutlineNode> nodes) {
     }
 
     /** Название для сравнения: без регистра и лишних пробелов. */
@@ -550,15 +576,15 @@ public class SectionService {
      * у неё может быть вводный текст.
      *
      * @param parentId     отдельный узел этого источника или {@code null} — верхний уровень
-     * @param title        название
-     * @param origin       адрес страницы вводного текста («Открыть оригинал») или {@code null}
-     * @param html         очищенный HTML вводного текста или {@code null}; черновые рисунки источника, на которые он
-     *                     ссылается ({@code /assets/N}), отдаются подтеме, остальные удаляются
+     * @param subtopic     название, адрес оригинала и вводный текст
      * @param prerequisite подтема верхнего уровня — пререквизит источника
      * @return номер подтемы
      * @throws ImportException если название пусто или родитель — не отдельный узел источника
      */
-    public long addSubtopic(long sourceId, Long parentId, String title, String origin, String html, boolean prerequisite) {
+    public long addSubtopic(long sourceId, Long parentId, Subtopic subtopic, boolean prerequisite) {
+        String title = subtopic.title();
+        String origin = subtopic.origin();
+        String html = subtopic.html();
         sources.findById(sourceId).orElseThrow(() -> new SourceNotFoundException(sourceId));
         if (title == null || title.isBlank()) {
             throw new ImportException("Введите название подтемы");

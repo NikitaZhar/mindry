@@ -14,7 +14,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -44,7 +47,8 @@ class SectionServiceTest {
         when(sources.findById(SOURCE)).thenReturn(Optional.of(new Source(SOURCE,
                 new SourceCard("AZ-104", SourceKind.COURSE, "Azure", null, null), LocalDate.of(2026, 11, 26))));
         TransactionTemplate transactions = new TransactionTemplate(mock(PlatformTransactionManager.class));
-        service = new SectionService(sections, assets, sources, loader, transactions, mock(ApplicationEventPublisher.class));
+        service = new SectionService(new LibraryRepositories(sections, assets, sources), loader, transactions,
+                mock(ApplicationEventPublisher.class));
     }
 
     @Test
@@ -180,9 +184,7 @@ class SectionServiceTest {
             when(sections.findById(each.id())).thenReturn(Optional.of(each));
         }
         when(sections.findBySource(SOURCE)).thenReturn(all);
-        when(sections.findContent(1)).thenReturn(Optional.of("<p>Intro</p>"));
-        when(sections.findContent(2)).thenReturn(Optional.of("<p>Spring</p>"));
-        when(sections.findContent(3)).thenReturn(Optional.of("<p>Evolution</p>"));
+        html(Map.of(1L, "<p>Intro</p>", 2L, "<p>Spring</p>", 3L, "<p>Evolution</p>"));
 
         SectionReading chapterPage = service.reading(1);
         SectionReading sectionPage = service.reading(2);
@@ -190,22 +192,22 @@ class SectionServiceTest {
         // Флажков «Вопросы» нет, а текста для вопросов (не меньше 20 слов) — тоже: флажок поставить нельзя.
         assertThat(chapterPage.block().owner()).isNull();
         assertThat(chapterPage.canAddBlock()).isFalse();
-        assertThat(chapterPage.contents()).containsExactly(whatIs);
+        assertThat(chapterPage.navigation().contents()).containsExactly(whatIs);
         assertThat(chapterPage.parts()).isEmpty();
-        assertThat(chapterPage.pager()).isEqualTo(new SectionReading.Pager(null, whatIs));
-        assertThat(sectionPage.contents()).isEmpty();
+        assertThat(chapterPage.navigation().pager()).isEqualTo(new SectionReading.Pager(null, whatIs));
+        assertThat(sectionPage.navigation().contents()).isEmpty();
         assertThat(sectionPage.parts()).containsExactly(new SectionReading.Part(evolution, 2, "<p>Evolution</p>"));
-        assertThat(sectionPage.pager()).isEqualTo(new SectionReading.Pager(chapter, next));
+        assertThat(sectionPage.navigation().pager()).isEqualTo(new SectionReading.Pager(chapter, next));
         assertThat(service.pageOf(3)).isEqualTo(2);
         assertThat(service.pageOf(2)).isEqualTo(2);
         // Из учебного плана: листание только внутри раздела из плана; раздел вне его — листание по всему источнику.
-        assertThat(service.reading(2, 1L).pager()).isEqualTo(new SectionReading.Pager(chapter, null));
-        assertThat(service.reading(2, 2L).pager()).isEqualTo(new SectionReading.Pager(null, null));
-        assertThat(service.reading(2, 4L).pager()).isEqualTo(new SectionReading.Pager(chapter, next));
+        assertThat(service.reading(2, 1L).navigation().pager()).isEqualTo(new SectionReading.Pager(chapter, null));
+        assertThat(service.reading(2, 2L).navigation().pager()).isEqualTo(new SectionReading.Pager(null, null));
+        assertThat(service.reading(2, 4L).navigation().pager()).isEqualTo(new SectionReading.Pager(chapter, next));
         // Из плана — подраздел 3 (своей страницы нет, открывается страница 2): соседей нет, только назад в план.
-        assertThat(service.reading(2, 3L).pager()).isEqualTo(new SectionReading.Pager(null, null));
+        assertThat(service.reading(2, 3L).navigation().pager()).isEqualTo(new SectionReading.Pager(null, null));
         // Раздел из плана — страница глубже открытой (адрес набран вручную): листание по всему источнику.
-        assertThat(service.reading(1, 2L).pager()).isEqualTo(new SectionReading.Pager(null, whatIs));
+        assertThat(service.reading(1, 2L).navigation().pager()).isEqualTo(new SectionReading.Pager(null, whatIs));
         // Хлебные крошки из плана — от раздела из плана до родителя страницы.
         assertThat(sectionPage.trailFrom(1)).containsExactly(chapter);
         assertThat(sectionPage.trailFrom(2)).isEmpty();
@@ -259,13 +261,28 @@ class SectionServiceTest {
         assertThatThrownBy(() -> service.promote(3)).isInstanceOf(ImportException.class);
     }
 
+    /** HTML разделов (текст с сайта, без Markdown) — и по одному ({@code findContent}), и пачкой ({@code findTexts}). */
+    private void html(Map<Long, String> contents) {
+        contents.forEach((id, content) -> when(sections.findContent(id)).thenReturn(Optional.of(content)));
+        when(sections.findTexts(any())).thenAnswer(call -> {
+            Map<Long, SectionRepository.SectionText> texts = new HashMap<>();
+            for (Long id : call.<Collection<Long>>getArgument(0)) {
+                if (contents.containsKey(id)) {
+                    texts.put(id, new SectionRepository.SectionText(null, contents.get(id)));
+                }
+            }
+            return texts;
+        });
+    }
+
     private static Section flagged(Section section) {
-        return new Section(section.id(), section.position(), section.heading(), section.notes(), section.prerequisite(),
-                section.page(), true);
+        return new Section(section.id(), section.position(), section.heading(), section.notes(),
+                new Section.Flags(section.prerequisite(), section.page(), true));
     }
 
     private static Section inline(Section section) {
-        return new Section(section.id(), section.position(), section.heading(), section.notes(), section.prerequisite(), false);
+        return new Section(section.id(), section.position(), section.heading(), section.notes(),
+                new Section.Flags(section.prerequisite(), false, false));
     }
 
     private static Section text(long id, Long parentId, int ord, String title) {
@@ -345,7 +362,10 @@ class SectionServiceTest {
 
         verify(sections).updateText(eq(1L), eq("Introducing Spring"), eq("Intro text."), anyString());
         // Тот же узел (номер 2) на своём месте — флажок, вопросы и ссылки из плана остаются; название — из текста.
-        verify(sections).updateNode(eq(2L), eq("What is spring?"), eq(3), eq(true), eq("New."), anyString(), isNull());
+        verify(sections).updateNode(eq(2L), eq("What is spring?"), eq(3), eq(true),
+                org.mockito.ArgumentMatchers.argThat(text -> "New.".equals(text.markdown())));
+        // Адрес без пометки в тексте — прежний.
+        verify(sections, never()).updateAddress(anyLong(), anyString());
         verify(assets).detach(List.of(2L));
         // Его заголовки внутри текста — по новому тексту; отдельный узел, которого в тексте нет, остаётся.
         verify(sections).insert(eq(new SectionPosition(SOURCE, 2L, 0)), any(), any(), any(), eq(false));
@@ -376,8 +396,8 @@ class SectionServiceTest {
         when(sections.nextOrd(SOURCE, null)).thenReturn(3);
         when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(40L);
 
-        long id = service.addSubtopic(SOURCE, null, " Core Technologies ", "https://docs.spring.io/core.html",
-                "<p>Intro</p><img src=\"/assets/7\">", true);
+        long id = service.addSubtopic(SOURCE, null, new Subtopic(" Core Technologies ", "https://docs.spring.io/core.html",
+                "<p>Intro</p><img src=\"/assets/7\">"), true);
 
         assertThat(id).isEqualTo(40L);
         org.mockito.ArgumentCaptor<SectionHeading> heading = org.mockito.ArgumentCaptor.forClass(SectionHeading.class);
@@ -393,7 +413,7 @@ class SectionServiceTest {
         Section insideText = inline(text(5, null, 0, "Heading inside text"));
         when(sections.findById(5)).thenReturn(Optional.of(insideText));
         when(sections.findBySource(SOURCE)).thenReturn(List.of(insideText));
-        assertThatThrownBy(() -> service.addSubtopic(SOURCE, 5L, "Inside heading", null, null, false))
+        assertThatThrownBy(() -> service.addSubtopic(SOURCE, 5L, new Subtopic("Inside heading", null, null), false))
                 .isInstanceOf(ImportException.class);
     }
 
@@ -431,13 +451,13 @@ class SectionServiceTest {
         Section module = new Section(90, new SectionPosition(SOURCE, null, 0),
                 new SectionHeading(SectionKind.MODULE, "Cloud Shell", MODULE), new SectionNotes(null, List.of()), false);
         Section unit = new Section(91, new SectionPosition(SOURCE, 90L, 0),
-                new SectionHeading(SectionKind.UNIT, "Introduction", UNIT), new SectionNotes(null, List.of()), false, false);
+                new SectionHeading(SectionKind.UNIT, "Introduction", UNIT), new SectionNotes(null, List.of()),
+                new Section.Flags(false, false, false));
         Section summary = new Section(92, new SectionPosition(SOURCE, 90L, 1),
                 new SectionHeading(SectionKind.UNIT, "Summary", UNIT + "summary"), new SectionNotes(null, List.of()), false);
         when(sections.findById(90)).thenReturn(Optional.of(module));
         when(sections.findBySource(SOURCE)).thenReturn(List.of(module, unit, summary));
-        when(sections.findContent(91)).thenReturn(Optional.of("<p>Use <code>az</code>.</p>"));
-        when(sections.findContent(92)).thenReturn(Optional.of("<p>Done.</p>"));
+        html(Map.of(91L, "<p>Use <code>az</code>.</p>", 92L, "<p>Done.</p>"));
 
         // «Изменить» — текст узла с заголовками внутри; отдельный узел «Summary» правится на своей странице.
         assertThat(service.editorMarkdown(90))
@@ -451,7 +471,8 @@ class SectionServiceTest {
         Section module = new Section(90, new SectionPosition(SOURCE, null, 0),
                 new SectionHeading(SectionKind.MODULE, "Cloud Shell", MODULE), new SectionNotes(null, List.of()), false);
         Section unit = new Section(91, new SectionPosition(SOURCE, 90L, 0),
-                new SectionHeading(SectionKind.UNIT, "Introduction", UNIT), new SectionNotes(null, List.of()), false, false);
+                new SectionHeading(SectionKind.UNIT, "Introduction", UNIT), new SectionNotes(null, List.of()),
+                new Section.Flags(false, false, false));
         when(sections.findById(90)).thenReturn(Optional.of(module));
         when(sections.findBySource(SOURCE)).thenReturn(List.of(module, unit));
         when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(95L, 96L);

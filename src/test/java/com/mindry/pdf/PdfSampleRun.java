@@ -47,7 +47,8 @@ class PdfSampleRun {
         List<List<PdfMarkdown.Line>> lines = pages.stream().map(page -> PdfMarkdown.lines(page.glyphs(), body.size())).toList();
         BookmarkOutline outline = BookmarkOutline.of(lines, pages.stream().map(PdfPage::bookmarks).toList(), body);
         StringBuilder headings = new StringBuilder("body " + body + "\ndepthLevels " + outline.depthLevels()
-                + "\nsizeLevels " + outline.sizeLevels() + "\nsmallest " + outline.smallest() + "\nextras " + outline.extras() + "\n");
+                + "\nsizeLevels " + outline.sizes().levels() + "\nsmallest " + outline.sizes().smallest()
+                + "\nextras " + outline.sizes().extras() + "\n");
         for (int index = 0; index < lines.size(); index++) {
             for (PdfMarkdown.Line line : lines.get(index)) {
                 List<Glyph> visible = PdfMarkdown.visible(line);

@@ -7,16 +7,23 @@ import java.util.List;
  * внутри текста (подразделы как обычный текст) и список отдельных узлов под ним. Внизу — предыдущая и следующая
  * страница.
  *
- * @param section  узел
- * @param block    блок вопросов, к которому относится узел, и что можно сделать с флажком «Вопросы»
- * @param html     очищенный HTML своего текста или {@code null} (своего текста нет — например, у модуля)
- * @param trail    узлы над ним — от верхнего уровня к родителю
- * @param contents отдельные узлы под ним — ссылки на их страницы; пусто, если их нет
- * @param parts    заголовки внутри его текста — тексты по порядку; пусто, если их нет
- * @param pager    соседние страницы в сквозном порядке листания ({@link Outline#pages})
+ * @param section    узел
+ * @param block      блок вопросов, к которому относится узел, и что можно сделать с флажком «Вопросы»
+ * @param html       очищенный HTML своего текста или {@code null} (своего текста нет — например, у модуля)
+ * @param parts      заголовки внутри его текста — тексты по порядку; пусто, если их нет
+ * @param navigation узлы над ним и под ним, соседние страницы
  */
-public record SectionReading(Section section, Block block, String html, List<Section> trail,
-                             List<Section> contents, List<Part> parts, Pager pager) {
+public record SectionReading(Section section, Block block, String html, List<Part> parts, Navigation navigation) {
+
+    /**
+     * Переходы со страницы узла.
+     *
+     * @param trail    узлы над ним — от верхнего уровня к родителю
+     * @param contents отдельные узлы под ним — ссылки на их страницы; пусто, если их нет
+     * @param pager    соседние страницы в сквозном порядке листания ({@link Outline#pages})
+     */
+    public record Navigation(List<Section> trail, List<Section> contents, Pager pager) {
+    }
 
     /**
      * Хлебные крошки страницы, открытой из учебного плана: разделы над страницей, начиная с раздела из плана.
@@ -26,6 +33,7 @@ public record SectionReading(Section section, Block block, String html, List<Sec
      *         плана или он не выше неё
      */
     public List<Section> trailFrom(long planSectionId) {
+        List<Section> trail = navigation.trail();
         for (int index = 0; index < trail.size(); index++) {
             if (trail.get(index).id() == planSectionId) {
                 return trail.subList(index, trail.size());

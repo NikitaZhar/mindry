@@ -26,13 +26,13 @@ class PdfMarkdownTest {
     @Test
     void codeLinesBecomeOneBlockWithIndentsAndBlankLine() {
         List<Glyph> glyphs = new ArrayList<>();
-        glyphs.addAll(word("Consider the following:", SERIF, 15, SERIF_WIDTH, LEFT, 100));
-        glyphs.addAll(word("if (time instanceof Integer)", MONO, 12, MONO_WIDTH, LEFT, 130));
-        glyphs.addAll(word("System.out.print(time);  // 1", MONO, 12, MONO_WIDTH, LEFT + 3 * MONO_WIDTH, 144));
-        glyphs.addAll(word("int herd = 1;", MONO, 12, MONO_WIDTH, LEFT, 172));
-        glyphs.addAll(word("After the code.", SERIF, 15, SERIF_WIDTH, LEFT, 200));
-        glyphs.addAll(word("Applying Unary Operators", SANS_BOLD, 21.2f, 12, LEFT, 240));
-        glyphs.addAll(word("Body text of the section with more words to be the main font.", SERIF, 15, SERIF_WIDTH, LEFT, 270));
+        glyphs.addAll(word("Consider the following:", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100));
+        glyphs.addAll(word("if (time instanceof Integer)", new Type(MONO, 12, MONO_WIDTH), LEFT, 130));
+        glyphs.addAll(word("System.out.print(time);  // 1", new Type(MONO, 12, MONO_WIDTH), LEFT + 3 * MONO_WIDTH, 144));
+        glyphs.addAll(word("int herd = 1;", new Type(MONO, 12, MONO_WIDTH), LEFT, 172));
+        glyphs.addAll(word("After the code.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 200));
+        glyphs.addAll(word("Applying Unary Operators", new Type(SANS_BOLD, 21.2f, 12), LEFT, 240));
+        glyphs.addAll(word("Body text of the section with more words to be the main font.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 270));
 
         String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "java", List.of()).markdown();
 
@@ -57,9 +57,9 @@ class PdfMarkdownTest {
     @Test
     void monospaceInsideTextIsInlineCodeAndSpecialCharactersAreEscaped() {
         List<Glyph> glyphs = new ArrayList<>();
-        glyphs.addAll(word("The result of", SERIF, 15, SERIF_WIDTH, LEFT, 100));
-        glyphs.addAll(word("9 % 3", MONO, 12, MONO_WIDTH, LEFT + 14 * SERIF_WIDTH, 100));
-        glyphs.addAll(word("is List<String> *zero*.", SERIF, 15, SERIF_WIDTH, LEFT + 14 * SERIF_WIDTH + 6 * MONO_WIDTH, 100));
+        glyphs.addAll(word("The result of", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100));
+        glyphs.addAll(word("9 % 3", new Type(MONO, 12, MONO_WIDTH), LEFT + 14 * SERIF_WIDTH, 100));
+        glyphs.addAll(word("is List<String> *zero*.", new Type(SERIF, 15, SERIF_WIDTH), LEFT + 14 * SERIF_WIDTH + 6 * MONO_WIDTH, 100));
 
         String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "java", List.of()).markdown();
 
@@ -69,8 +69,8 @@ class PdfMarkdownTest {
     @Test
     void figureStandsInItsPlaceWithTableTextAsDescription() {
         List<Glyph> glyphs = new ArrayList<>();
-        glyphs.addAll(word("Before the table.", SERIF, 15, SERIF_WIDTH, LEFT, 100));
-        glyphs.addAll(word("After the table.", SERIF, 15, SERIF_WIDTH, LEFT, 400));
+        glyphs.addAll(word("Before the table.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100));
+        glyphs.addAll(word("After the table.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 400));
         Figure table = new Figure(new Area(LEFT, 150, 500, 350), new byte[] {1}, "Operator Example ++ a++");
 
         PdfMarkdown.Result result = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(table), PAGE_HEIGHT)), "", List.of());
@@ -90,13 +90,13 @@ class PdfMarkdownTest {
         List<PdfPage> pages = new ArrayList<>();
         for (int page = 0; page < 3; page++) {
             List<Glyph> glyphs = new ArrayList<>();
-            glyphs.addAll(word("Chapter 2 * Operators " + (60 + page), SERIF, 10, 5, LEFT, 40));
+            glyphs.addAll(word("Chapter 2 * Operators " + (60 + page), new Type(SERIF, 10, 5), LEFT, 40));
             // Текст — ниже поля колонтитулов (15% высоты): одинаковые строки в поле на всех страницах — колонтитул.
-            glyphs.addAll(word("First line of a long paragraph that goes on", SERIF, 15, SERIF_WIDTH, LEFT, 200));
-            glyphs.addAll(word("and the second line ends with a hyphen-", SERIF, 15, SERIF_WIDTH, LEFT, 200 + LEADING));
-            glyphs.addAll(word("ated word.", SERIF, 15, SERIF_WIDTH, LEFT, 200 + 2 * LEADING));
-            glyphs.addAll(word("Next paragraph after a bigger gap.", SERIF, 15, SERIF_WIDTH, LEFT, 200 + 4 * LEADING));
-            glyphs.addAll(word(String.valueOf(60 + page), SERIF, 10, 5, 300, 760));
+            glyphs.addAll(word("First line of a long paragraph that goes on", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 200));
+            glyphs.addAll(word("and the second line ends with a hyphen-", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 200 + LEADING));
+            glyphs.addAll(word("ated word.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 200 + 2 * LEADING));
+            glyphs.addAll(word("Next paragraph after a bigger gap.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 200 + 4 * LEADING));
+            glyphs.addAll(word(String.valueOf(60 + page), new Type(SERIF, 10, 5), 300, 760));
             pages.add(new PdfPage(glyphs, List.of(), PAGE_HEIGHT));
         }
 
@@ -117,8 +117,8 @@ class PdfMarkdownTest {
     @Test
     void bulletContinuesOnNextLine() {
         List<Glyph> glyphs = new ArrayList<>();
-        glyphs.addAll(word("■ Use primitives and wrapper", SERIF, 15, SERIF_WIDTH, LEFT, 100));
-        glyphs.addAll(word("classes in expressions.", SERIF, 15, SERIF_WIDTH, LEFT + 15, 100 + LEADING));
+        glyphs.addAll(word("■ Use primitives and wrapper", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100));
+        glyphs.addAll(word("classes in expressions.", new Type(SERIF, 15, SERIF_WIDTH), LEFT + 15, 100 + LEADING));
 
         String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
 
@@ -129,12 +129,12 @@ class PdfMarkdownTest {
     void paragraphsWithoutGapAreFoundByFirstLineIndentAndShortLastLine() {
         float indent = 4 * SERIF_WIDTH;
         List<Glyph> glyphs = new ArrayList<>();
-        glyphs.addAll(word("Every year there are tweets and blog posts announcing that Java", SERIF, 15, SERIF_WIDTH, LEFT, 100));
-        glyphs.addAll(word("the sensitive information they manage.", SERIF, 15, SERIF_WIDTH, LEFT, 100 + LEADING));
-        glyphs.addAll(word("One of the most popular frameworks written in Java is", SERIF, 15, SERIF_WIDTH, LEFT + indent, 100 + 2 * LEADING));
-        glyphs.addAll(word("the Spring Framework and it is used by many developers every day.", SERIF, 15, SERIF_WIDTH, LEFT, 100 + 3 * LEADING));
-        glyphs.addAll(word("A short ending.", SERIF, 15, SERIF_WIDTH, LEFT, 100 + 4 * LEADING));
-        glyphs.addAll(word("No indent but a new paragraph after the short line above it.", SERIF, 15, SERIF_WIDTH, LEFT, 100 + 5 * LEADING));
+        glyphs.addAll(word("Every year there are tweets and blog posts announcing that Java", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100));
+        glyphs.addAll(word("the sensitive information they manage.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + LEADING));
+        glyphs.addAll(word("One of the most popular frameworks written in Java is", new Type(SERIF, 15, SERIF_WIDTH), LEFT + indent, 100 + 2 * LEADING));
+        glyphs.addAll(word("the Spring Framework and it is used by many developers every day.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + 3 * LEADING));
+        glyphs.addAll(word("A short ending.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + 4 * LEADING));
+        glyphs.addAll(word("No indent but a new paragraph after the short line above it.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + 5 * LEADING));
 
         String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
 
@@ -150,11 +150,11 @@ class PdfMarkdownTest {
     @Test
     void raisedSmallDigitIsFootnoteAndFootnoteTextGoesBeforeNextHeading() {
         List<Glyph> glyphs = new ArrayList<>();
-        glyphs.addAll(word("Spring Native", SERIF, 15, SERIF_WIDTH, LEFT, 200));
-        glyphs.addAll(word("3", SERIF, 8, 4, LEFT + 13 * SERIF_WIDTH + 1, 195));
-        glyphs.addAll(word("is next in this long sentence about native images.", SERIF, 15, SERIF_WIDTH, LEFT + 15 * SERIF_WIDTH, 200));
-        glyphs.addAll(word("3", SERIF, 8, 4, LEFT, 600));
-        glyphs.addAll(word("https://docs.spring.io", MONO, 12, MONO_WIDTH, LEFT + 8, 603));
+        glyphs.addAll(word("Spring Native", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 200));
+        glyphs.addAll(word("3", new Type(SERIF, 8, 4), LEFT + 13 * SERIF_WIDTH + 1, 195));
+        glyphs.addAll(word("is next in this long sentence about native images.", new Type(SERIF, 15, SERIF_WIDTH), LEFT + 15 * SERIF_WIDTH, 200));
+        glyphs.addAll(word("3", new Type(SERIF, 8, 4), LEFT, 600));
+        glyphs.addAll(word("https://docs.spring.io", new Type(MONO, 12, MONO_WIDTH), LEFT + 8, 603));
 
         String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
 
@@ -162,15 +162,39 @@ class PdfMarkdownTest {
     }
 
     @Test
+    void smallNumbersOfListAboveFootnoteAreaAreItemsAndLongItemDoesNotSwallowNext() {
+        // Lauret стр. 136: номера пунктов упражнения — мелкие (7 пт при тексте 10), но список вверху страницы — не сноски
+        // (Р9); пункт 2 доходит до правого края, и пункт 3 всё равно — новый абзац (Р2).
+        Type text = new Type(SERIF, 15, SERIF_WIDTH);
+        Type number = new Type(SERIF, 8, 4);
+        float item = LEFT + 20;
+        List<Glyph> glyphs = new ArrayList<>();
+        glyphs.addAll(word("Following are scenarios for a reservation system, each paired with a code:", text, LEFT, 100));
+        glyphs.addAll(word("1", number, LEFT, 100 + LEADING));
+        glyphs.addAll(word("404: A client searches for available tables, but none match the time", text, item, 100 + LEADING));
+        glyphs.addAll(word("or party size.", text, item, 100 + 2 * LEADING));
+        glyphs.addAll(word("2", number, LEFT, 100 + 3 * LEADING));
+        glyphs.addAll(word("500: A client tries to update reservation details with an invalid ID.", text, item, 100 + 3 * LEADING));
+        glyphs.addAll(word("3", number, LEFT, 100 + 4 * LEADING));
+        glyphs.addAll(word("204: A client cancels.", text, item, 100 + 4 * LEADING));
+
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
+
+        assertThat(markdown).doesNotContain("[^")
+                .contains("\n\n1 404: A client searches for available tables, but none match the time or party size.\n\n"
+                        + "2 500: A client tries to update reservation details with an invalid ID.\n\n3 204: A client cancels.");
+    }
+
+    @Test
     void otherFontWithoutLabelOrFrameIsParagraphAndShortBoldLineIsHeading() {
         // Р8 правил разбора PDF: другой шрифт сам по себе — не врезка, а обычный абзац (решение владельца 02.12).
         List<Glyph> glyphs = new ArrayList<>();
-        glyphs.addAll(word("Running a Program", SERIF + "-Bold", 15, SERIF_WIDTH, LEFT, 100));
-        glyphs.addAll(word("It is the bytecode in the class files that is executed when a program", SERIF, 15, SERIF_WIDTH, LEFT, 100 + 2 * LEADING));
-        glyphs.addAll(word("is run by the virtual machine.", SERIF, 15, SERIF_WIDTH, LEFT, 100 + 3 * LEADING));
-        glyphs.addAll(word("In the previous edition this chapter had a long list.", "HelveticaNeueLTStd-Cn", 15, SERIF_WIDTH, LEFT, 100 + 5 * LEADING));
-        glyphs.addAll(word("Back to the main text of the chapter, which goes on and on and", SERIF, 15, SERIF_WIDTH, LEFT, 100 + 7 * LEADING));
-        glyphs.addAll(word("on until the end.", SERIF, 15, SERIF_WIDTH, LEFT, 100 + 8 * LEADING));
+        glyphs.addAll(word("Running a Program", new Type(SERIF + "-Bold", 15, SERIF_WIDTH), LEFT, 100));
+        glyphs.addAll(word("It is the bytecode in the class files that is executed when a program", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + 2 * LEADING));
+        glyphs.addAll(word("is run by the virtual machine.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + 3 * LEADING));
+        glyphs.addAll(word("In the previous edition this chapter had a long list.", new Type("HelveticaNeueLTStd-Cn", 15, SERIF_WIDTH), LEFT, 100 + 5 * LEADING));
+        glyphs.addAll(word("Back to the main text of the chapter, which goes on and on and", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + 7 * LEADING));
+        glyphs.addAll(word("on until the end.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + 8 * LEADING));
 
         String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of(java.util.regex.Pattern.compile("t\\.me/"))).markdown();
 
@@ -190,11 +214,11 @@ class PdfMarkdownTest {
         // Врезка Pluta (стр. 65 книги): весь текст полужирным, адрес перенесён после «/».
         String bold = SERIF + "-Bold";
         List<Glyph> glyphs = new ArrayList<>();
-        glyphs.addAll(word("Body text of the section with more words to be the main font.", SERIF, 15, SERIF_WIDTH, LEFT, 100));
-        glyphs.addAll(word("Body text goes on with the second line of the very same paragraph.", SERIF, 15, SERIF_WIDTH, LEFT, 100 + LEADING));
-        glyphs.addAll(word("The sections are in a random order. For the full list of", bold, 15, SERIF_WIDTH, LEFT, 100 + 3 * LEADING));
-        glyphs.addAll(word("objectives, visit https://learn.microsoft.com/en-us/guides/", bold, 15, SERIF_WIDTH, LEFT, 100 + 4 * LEADING));
-        glyphs.addAll(word("az-104.", bold, 15, SERIF_WIDTH, LEFT, 100 + 5 * LEADING));
+        glyphs.addAll(word("Body text of the section with more words to be the main font.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100));
+        glyphs.addAll(word("Body text goes on with the second line of the very same paragraph.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + LEADING));
+        glyphs.addAll(word("The sections are in a random order. For the full list of", new Type(bold, 15, SERIF_WIDTH), LEFT, 100 + 3 * LEADING));
+        glyphs.addAll(word("objectives, visit https://learn.microsoft.com/en-us/guides/", new Type(bold, 15, SERIF_WIDTH), LEFT, 100 + 4 * LEADING));
+        glyphs.addAll(word("az-104.", new Type(bold, 15, SERIF_WIDTH), LEFT, 100 + 5 * LEADING));
 
         String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
 
@@ -210,8 +234,8 @@ class PdfMarkdownTest {
                 "62 CHAPTER 1 Manage Azure identities", "Chapter summary CHAPTER 1 63"};
         List<PdfPage> pages = new ArrayList<>();
         for (String head : heads) {
-            List<Glyph> glyphs = new ArrayList<>(word(head, SERIF, 9, 5, LEFT, 40));
-            glyphs.addAll(word("Body text of the page with enough words to be the main font of it.", SERIF, 15, SERIF_WIDTH, LEFT, 300));
+            List<Glyph> glyphs = new ArrayList<>(word(head, new Type(SERIF, 9, 5), LEFT, 40));
+            glyphs.addAll(word("Body text of the page with enough words to be the main font of it.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 300));
             pages.add(new PdfPage(glyphs, List.of(), PAGE_HEIGHT));
         }
 
@@ -226,14 +250,14 @@ class PdfMarkdownTest {
         // Подраздел мельче (его нет в закладках) — на уровень ниже последнего заголовка из закладок.
         String body = "Body text of the section with more words to be the main font of it.";
         List<Glyph> glyphs = new ArrayList<>();
-        glyphs.addAll(word("Implement storage", SANS_BOLD, 30, 16, LEFT, 100));
-        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 150));
-        glyphs.addAll(word("Skill 2.1: Configure access", "LiberationSans", 21.2f, 12, LEFT, 200));
-        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 250));
-        glyphs.addAll(word("Configure storage firewalls", SANS_BOLD, 21.2f, 12, LEFT, 300));
-        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 350));
-        glyphs.addAll(word("Virtual network rules", SANS_BOLD, 16.9f, 10, LEFT, 400));
-        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 450));
+        glyphs.addAll(word("Implement storage", new Type(SANS_BOLD, 30, 16), LEFT, 100));
+        glyphs.addAll(word(body, new Type(SERIF, 15, SERIF_WIDTH), LEFT, 150));
+        glyphs.addAll(word("Skill 2.1: Configure access", new Type("LiberationSans", 21.2f, 12), LEFT, 200));
+        glyphs.addAll(word(body, new Type(SERIF, 15, SERIF_WIDTH), LEFT, 250));
+        glyphs.addAll(word("Configure storage firewalls", new Type(SANS_BOLD, 21.2f, 12), LEFT, 300));
+        glyphs.addAll(word(body, new Type(SERIF, 15, SERIF_WIDTH), LEFT, 350));
+        glyphs.addAll(word("Virtual network rules", new Type(SANS_BOLD, 16.9f, 10), LEFT, 400));
+        glyphs.addAll(word(body, new Type(SERIF, 15, SERIF_WIDTH), LEFT, 450));
         List<Bookmark> bookmarks = List.of(new Bookmark("Chapter 2 Implement storage", 1),
                 new Bookmark("Skill 2.1: Configure access to storage", 2), new Bookmark("Configure storage firewalls", 3));
 
@@ -248,11 +272,11 @@ class PdfMarkdownTest {
         // Boyarsky 829: на странице «Chapter» и «Operators» разными размерами, закладка — «Chapter 2 Operators».
         String body = "Body text of the section with more words to be the main font of it.";
         List<Glyph> glyphs = new ArrayList<>();
-        glyphs.addAll(word("Chapter", SANS_BOLD, 21.2f, 12, LEFT, 100));
-        glyphs.addAll(word("Operators", SANS_BOLD, 30, 16, LEFT, 140));
-        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 200));
-        glyphs.addAll(word("Applying Unary Operators", SANS_BOLD, 21.2f, 12, LEFT, 250));
-        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 300));
+        glyphs.addAll(word("Chapter", new Type(SANS_BOLD, 21.2f, 12), LEFT, 100));
+        glyphs.addAll(word("Operators", new Type(SANS_BOLD, 30, 16), LEFT, 140));
+        glyphs.addAll(word(body, new Type(SERIF, 15, SERIF_WIDTH), LEFT, 200));
+        glyphs.addAll(word("Applying Unary Operators", new Type(SANS_BOLD, 21.2f, 12), LEFT, 250));
+        glyphs.addAll(word(body, new Type(SERIF, 15, SERIF_WIDTH), LEFT, 300));
         List<Bookmark> bookmarks = List.of(new Bookmark("Chapter 2 Operators", 1), new Bookmark("Applying Unary Operators", 2));
 
         String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks)), "", List.of()).markdown();
@@ -267,14 +291,14 @@ class PdfMarkdownTest {
         // названия раздела, но не он.
         String body = "Body text of the section with more words to be the main font of it.";
         List<Glyph> glyphs = new ArrayList<>();
-        glyphs.addAll(word("CHAPTER 3", SANS_BOLD, 16.9f, 10, LEFT, 60));
-        glyphs.addAll(word("Introducing Operators", SANS_BOLD, 30, 16, LEFT, 140));
-        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 200));
-        glyphs.addAll(word("Working with Binary", SANS_BOLD, 21.2f, 12, LEFT, 250));
-        glyphs.addAll(word("Arithmetic Operators", SANS_BOLD, 21.2f, 12, LEFT, 275));
-        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 320));
-        glyphs.addAll(word("Storage firewall", SANS_BOLD, 16.9f, 10, LEFT, 370));
-        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 420));
+        glyphs.addAll(word("CHAPTER 3", new Type(SANS_BOLD, 16.9f, 10), LEFT, 60));
+        glyphs.addAll(word("Introducing Operators", new Type(SANS_BOLD, 30, 16), LEFT, 140));
+        glyphs.addAll(word(body, new Type(SERIF, 15, SERIF_WIDTH), LEFT, 200));
+        glyphs.addAll(word("Working with Binary", new Type(SANS_BOLD, 21.2f, 12), LEFT, 250));
+        glyphs.addAll(word("Arithmetic Operators", new Type(SANS_BOLD, 21.2f, 12), LEFT, 275));
+        glyphs.addAll(word(body, new Type(SERIF, 15, SERIF_WIDTH), LEFT, 320));
+        glyphs.addAll(word("Storage firewall", new Type(SANS_BOLD, 16.9f, 10), LEFT, 370));
+        glyphs.addAll(word(body, new Type(SERIF, 15, SERIF_WIDTH), LEFT, 420));
         List<Bookmark> bookmarks = List.of(new Bookmark("Chapter 3: Introducing Operators", 1),
                 new Bookmark("Working with Binary Arithmetic Operators", 2), new Bookmark("Arithmetic Operators", 3),
                 new Bookmark("Configure Azure Storage firewalls and virtual networks", 3));
@@ -291,9 +315,9 @@ class PdfMarkdownTest {
         // кусок её названия: отдельный раздел.
         String body = "Body text of the section with more words to be the main font of it.";
         List<Glyph> glyphs = new ArrayList<>();
-        glyphs.addAll(word("Chapter 2 Operators", SANS_BOLD, 30, 16, LEFT, 100));
-        glyphs.addAll(word("Overview", SANS_BOLD, 21.2f, 12, LEFT, 140));
-        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 200));
+        glyphs.addAll(word("Chapter 2 Operators", new Type(SANS_BOLD, 30, 16), LEFT, 100));
+        glyphs.addAll(word("Overview", new Type(SANS_BOLD, 21.2f, 12), LEFT, 140));
+        glyphs.addAll(word(body, new Type(SERIF, 15, SERIF_WIDTH), LEFT, 200));
         List<Bookmark> bookmarks = List.of(new Bookmark("Chapter 2 Operators", 1), new Bookmark("Overview", 2));
 
         String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks)), "", List.of()).markdown();
@@ -305,9 +329,9 @@ class PdfMarkdownTest {
     void finishedAddressAtLineEndKeepsSpaceBeforeNextWord() {
         String text = "Body text of the section with more words to be the main font of it.";
         List<Glyph> glyphs = new ArrayList<>();
-        glyphs.addAll(word(text, SERIF, 15, SERIF_WIDTH, LEFT, 100));
-        glyphs.addAll(word("For details visit https://learn.microsoft.com/", SERIF, 15, SERIF_WIDTH, LEFT, 100 + LEADING));
-        glyphs.addAll(word("to learn more about the service and its many options.", SERIF, 15, SERIF_WIDTH, LEFT, 100 + 2 * LEADING));
+        glyphs.addAll(word(text, new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100));
+        glyphs.addAll(word("For details visit https://learn.microsoft.com/", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + LEADING));
+        glyphs.addAll(word("to learn more about the service and its many options.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + 2 * LEADING));
 
         String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
 
@@ -319,12 +343,12 @@ class PdfMarkdownTest {
         // Решение владельца 30.11: закладки только у глав — разделы `##`, подразделы `###`, как по размеру шрифта.
         String body = "Body text of the section with more words to be the main font of it.";
         List<Glyph> glyphs = new ArrayList<>();
-        glyphs.addAll(word("Operators", SANS_BOLD, 30, 16, LEFT, 100));
-        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 150));
-        glyphs.addAll(word("Unary Operators", SANS_BOLD, 21.2f, 12, LEFT, 200));
-        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 250));
-        glyphs.addAll(word("Increment Operators", SANS_BOLD, 16.9f, 10, LEFT, 300));
-        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 350));
+        glyphs.addAll(word("Operators", new Type(SANS_BOLD, 30, 16), LEFT, 100));
+        glyphs.addAll(word(body, new Type(SERIF, 15, SERIF_WIDTH), LEFT, 150));
+        glyphs.addAll(word("Unary Operators", new Type(SANS_BOLD, 21.2f, 12), LEFT, 200));
+        glyphs.addAll(word(body, new Type(SERIF, 15, SERIF_WIDTH), LEFT, 250));
+        glyphs.addAll(word("Increment Operators", new Type(SANS_BOLD, 16.9f, 10), LEFT, 300));
+        glyphs.addAll(word(body, new Type(SERIF, 15, SERIF_WIDTH), LEFT, 350));
 
         String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT,
                 List.of(new Bookmark("Chapter 2 Operators", 1)))), "", List.of()).markdown();
@@ -339,12 +363,12 @@ class PdfMarkdownTest {
                 "62 CHAPTER 1 Manage Azure identities"};
         List<PdfPage> pages = new ArrayList<>();
         for (String head : heads) {
-            List<Glyph> glyphs = new ArrayList<>(word(head, SERIF, 9, 5, LEFT, 40));
-            glyphs.addAll(word("Body text of the page with enough words to be the main font of it.", SERIF, 15, SERIF_WIDTH, LEFT, 300));
+            List<Glyph> glyphs = new ArrayList<>(word(head, new Type(SERIF, 9, 5), LEFT, 40));
+            glyphs.addAll(word("Body text of the page with enough words to be the main font of it.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 300));
             pages.add(new PdfPage(glyphs, List.of(), PAGE_HEIGHT));
         }
         List<Glyph> second = new ArrayList<>(pages.get(1).glyphs());
-        second.addAll(word("and the value of the counter is 61", SERIF, 15, SERIF_WIDTH, LEFT, 740));
+        second.addAll(word("and the value of the counter is 61", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 740));
         pages.set(1, new PdfPage(second, List.of(), PAGE_HEIGHT));
 
         String markdown = PdfMarkdown.build(pages, "", List.of()).markdown();
@@ -357,10 +381,10 @@ class PdfMarkdownTest {
         // Pluta: метка «FIGURE 1-2» (7 пт) мельче текста подписи (8 пт) и основного (9 пт); первые буквы метки дальше
         // трёх основных размеров от начала текста подписи.
         List<Glyph> glyphs = new ArrayList<>();
-        glyphs.addAll(word("Body text of the section with more words to be the main font.", SERIF, 15, SERIF_WIDTH, LEFT, 100));
-        glyphs.addAll(word("FIGURE 1-2", SERIF + "-Bold", 10, 5, LEFT, 200));
-        glyphs.addAll(word("New Group blade in the Azure portal", SERIF, 13, 6, LEFT + 63, 200));
-        glyphs.addAll(word("Body text goes on after the figure with the second paragraph.", SERIF, 15, SERIF_WIDTH, LEFT, 200 + 2 * LEADING));
+        glyphs.addAll(word("Body text of the section with more words to be the main font.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100));
+        glyphs.addAll(word("FIGURE 1-2", new Type(SERIF + "-Bold", 10, 5), LEFT, 200));
+        glyphs.addAll(word("New Group blade in the Azure portal", new Type(SERIF, 13, 6), LEFT + 63, 200));
+        glyphs.addAll(word("Body text goes on after the figure with the second paragraph.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 200 + 2 * LEADING));
 
         String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
 
@@ -374,18 +398,18 @@ class PdfMarkdownTest {
         String demi = "FranklinGothic-DemiItal";
         String body = "Body text of the section with more words to be the main font of it.";
         List<Glyph> glyphs = new ArrayList<>();
-        glyphs.addAll(word("1.1.1 A web API is a remote interface", demi, 15, 9, LEFT, 100));
-        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 140));
-        glyphs.addAll(word("1.1.2 A web API uses the HTTP protocol", demi, 15, 9, LEFT, 190));
-        glyphs.addAll(word("An application consuming an API may or may not have end", SERIF, 15, SERIF_WIDTH, LEFT, 230));
-        glyphs.addAll(word("users. An application con-", SERIF, 15, SERIF_WIDTH, LEFT, 230 + LEADING));
-        glyphs.addAll(word("suming an API is a client of it, which ends the paragraph here.", SERIF, 15, SERIF_WIDTH, LEFT, 230 + 2 * LEADING));
-        glyphs.addAll(word("\uF0A1 A remote interface for applications", SERIF, 15, SERIF_WIDTH, LEFT + 20, 300));
-        glyphs.addAll(word("1.1.3 A web API is an interface to an implementation", demi, 15, 9, LEFT, 350));
-        glyphs.addAll(word("NOTE", "FranklinGothic-Demi", 12, 8, LEFT + 20, 400));
-        glyphs.addAll(word("A web API enables communication between mobile", SERIF, 15, SERIF_WIDTH, LEFT + 60, 400));
-        glyphs.addAll(word("or web applications and their backends.", SERIF, 15, SERIF_WIDTH, LEFT + 20, 400 + LEADING));
-        glyphs.addAll(word(body, SERIF, 15, SERIF_WIDTH, LEFT, 400 + 3 * LEADING));
+        glyphs.addAll(word("1.1.1 A web API is a remote interface", new Type(demi, 15, 9), LEFT, 100));
+        glyphs.addAll(word(body, new Type(SERIF, 15, SERIF_WIDTH), LEFT, 140));
+        glyphs.addAll(word("1.1.2 A web API uses the HTTP protocol", new Type(demi, 15, 9), LEFT, 190));
+        glyphs.addAll(word("An application consuming an API may or may not have end", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 230));
+        glyphs.addAll(word("users. An application con-", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 230 + LEADING));
+        glyphs.addAll(word("suming an API is a client of it, which ends the paragraph here.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 230 + 2 * LEADING));
+        glyphs.addAll(word("\uF0A1 A remote interface for applications", new Type(SERIF, 15, SERIF_WIDTH), LEFT + 20, 300));
+        glyphs.addAll(word("1.1.3 A web API is an interface to an implementation", new Type(demi, 15, 9), LEFT, 350));
+        glyphs.addAll(word("NOTE", new Type("FranklinGothic-Demi", 12, 8), LEFT + 20, 400));
+        glyphs.addAll(word("A web API enables communication between mobile", new Type(SERIF, 15, SERIF_WIDTH), LEFT + 60, 400));
+        glyphs.addAll(word("or web applications and their backends.", new Type(SERIF, 15, SERIF_WIDTH), LEFT + 20, 400 + LEADING));
+        glyphs.addAll(word(body, new Type(SERIF, 15, SERIF_WIDTH), LEFT, 400 + 3 * LEADING));
         List<Bookmark> bookmarks = List.of(new Bookmark("1.1.1 A web API is a remote interface", 2),
                 new Bookmark("1.1.2 A web API uses the HTTP protocol", 2));
 
@@ -408,12 +432,12 @@ class PdfMarkdownTest {
                 "1.6 Designing APIs step by step 15"};
         List<PdfPage> pages = new ArrayList<>();
         for (int index = 0; index < heads.length; index++) {
-            List<Glyph> glyphs = new ArrayList<>(word(heads[index], SERIF + "-BoldItalic", 15, SERIF_WIDTH, LEFT, 40));
-            glyphs.addAll(word("Body text at the top of the text block of the page, main font.", SERIF, 15, SERIF_WIDTH, LEFT, 80));
-            glyphs.addAll(word("Body text of the page with enough words to be the main font of it.", SERIF, 15, SERIF_WIDTH, LEFT, 300));
+            List<Glyph> glyphs = new ArrayList<>(word(heads[index], new Type(SERIF + "-BoldItalic", 15, SERIF_WIDTH), LEFT, 40));
+            glyphs.addAll(word("Body text at the top of the text block of the page, main font.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 80));
+            glyphs.addAll(word("Body text of the page with enough words to be the main font of it.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 300));
             List<Bookmark> bookmarks = List.of();
             if (index == heads.length - 1) {
-                glyphs.addAll(word("1.6 Designing APIs step by step", SANS_BOLD, 21.2f, 12, LEFT, 200));
+                glyphs.addAll(word("1.6 Designing APIs step by step", new Type(SANS_BOLD, 21.2f, 12), LEFT, 200));
                 bookmarks = List.of(new Bookmark("1.6 Designing APIs step by step", 2));
             }
             pages.add(new PdfPage(glyphs, List.of(), PAGE_HEIGHT, bookmarks));
@@ -429,9 +453,9 @@ class PdfMarkdownTest {
         // Lauret стр. 44: «…The Kitchen Radar in figure / 1.5 has an interface…» — номер рисунка в начале строки, следующая
         // строка — у левого края: это продолжение абзаца, а не метка висячего отступа.
         List<Glyph> glyphs = new ArrayList<>();
-        glyphs.addAll(word("Transposing the flaws we may find in APIs to an everyday object helps. The Kitchen Radar in figure", SERIF, 15, SERIF_WIDTH, LEFT, 100));
-        glyphs.addAll(word("1.5 has an interface that doesn't help us determine what it is or how to operate it at", SERIF, 15, SERIF_WIDTH, LEFT, 100 + LEADING));
-        glyphs.addAll(word("all, and pressing the button appears to start it, but it stops when we release the button.", SERIF, 15, SERIF_WIDTH, LEFT, 100 + 2 * LEADING));
+        glyphs.addAll(word("Transposing the flaws we may find in APIs to an everyday object helps. The Kitchen Radar in figure", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100));
+        glyphs.addAll(word("1.5 has an interface that doesn't help us determine what it is or how to operate it at", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + LEADING));
+        glyphs.addAll(word("all, and pressing the button appears to start it, but it stops when we release the button.", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 100 + 2 * LEADING));
 
         String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), "", List.of()).markdown();
 
@@ -439,15 +463,25 @@ class PdfMarkdownTest {
     }
 
     /** Слово или строка: буквы одна за другой, пробел — пустое место шириной в букву. */
-    private static List<Glyph> word(String text, String font, float size, float width, float x, float bottom) {
+    private static List<Glyph> word(String text, Type type, float x, float bottom) {
         List<Glyph> glyphs = new ArrayList<>();
         for (int index = 0; index < text.length(); index++) {
             String letter = String.valueOf(text.charAt(index));
-            float left = x + index * width;
+            float left = x + index * type.width();
             if (!letter.equals(" ")) {
-                glyphs.add(new Glyph(letter, new Area(left, bottom - size, left + width, bottom), size, font));
+                glyphs.add(new Glyph(letter, new Area(left, bottom - type.size(), left + type.width(), bottom), type.size(), type.font()));
             }
         }
         return glyphs;
+    }
+
+    /**
+     * Набор букв слова в тесте.
+     *
+     * @param font  имя шрифта
+     * @param size  размер
+     * @param width ширина буквы
+     */
+    private record Type(String font, float size, float width) {
     }
 }

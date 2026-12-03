@@ -31,7 +31,8 @@ class OutlineTest {
     void pagesGoThroughWholeSourceWithoutHeadingsInsideText() {
         // Заголовок внутри текста раздела 4 (не отдельный узел) — своей страницы нет.
         Section evolution = new Section(7, new SectionPosition(10, 4L, 0),
-                new SectionHeading(SectionKind.TEXT, "Evolution", "text:7"), new SectionNotes(null, List.of()), false, false);
+                new SectionHeading(SectionKind.TEXT, "Evolution", "text:7"), new SectionNotes(null, List.of()),
+                new Section.Flags(false, false, false));
         List<Section> all = new java.util.ArrayList<>(SHUFFLED);
         all.add(evolution);
         List<OutlineNode> tree = Outline.build(all);

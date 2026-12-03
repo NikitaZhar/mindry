@@ -19,6 +19,7 @@ import com.mindry.library.SectionService;
 import com.mindry.library.SourceForm;
 import com.mindry.library.SourceKind;
 import com.mindry.library.SourceService;
+import com.mindry.library.Subtopic;
 import com.mindry.mslearn.MsLearnPages;
 import com.mindry.quiz.QuizService;
 import com.mindry.webpage.PageContent;
@@ -156,7 +157,7 @@ public class SourceController {
                 title = page.title();
             }
         }
-        return sections.addSubtopic(sourceId, form.getParentId(), title, origin, html, form.isPrerequisite());
+        return sections.addSubtopic(sourceId, form.getParentId(), new Subtopic(title, origin, html), form.isPrerequisite());
     }
 
     /** Поле, обязательное в режиме формы, заполнено. */

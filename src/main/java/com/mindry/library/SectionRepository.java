@@ -3,15 +3,18 @@ package com.mindry.library;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Array;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /**
- * Доступ к таблице {@code lib_section} явным SQL. Текст unit ({@code content}) читается только {@link #findContent},
- * чтобы оглавление не тянуло тексты всех страниц.
+ * Доступ к таблице {@code lib_section} явным SQL. Тексты разделов ({@code content}, {@code markdown}) читаются только
+ * {@link #findContent} и {@link #findTexts}, чтобы оглавление не тянуло тексты всех страниц.
  */
 @Repository
 public class SectionRepository {
@@ -59,6 +62,34 @@ public class SectionRepository {
     }
 
     /** @return текст unit или пусто, если текста нет */
+    /**
+     * Тексты нескольких разделов одним запросом — там, где нужны тексты всех узлов поддерева (страница узла с
+     * заголовками внутри, окно «Изменить», текст блока вопросов).
+     *
+     * @return номер раздела → его Markdown и HTML; раздела без того и другого в ответе нет
+     */
+    public Map<Long, SectionText> findTexts(Collection<Long> ids) {
+        Map<Long, SectionText> texts = new HashMap<>();
+        if (ids.isEmpty()) {
+            return texts;
+        }
+        jdbc.sql("select id, markdown, content from lib_section where id in (:ids) and (markdown is not null or content is not null)")
+                .param("ids", ids)
+                .query((ResultSet row) -> {
+                    texts.put(row.getLong(1), new SectionText(row.getString(2), row.getString(3)));
+                });
+        return texts;
+    }
+
+    /**
+     * Текст раздела.
+     *
+     * @param markdown исходный Markdown или {@code null} (текст с сайта — только HTML)
+     * @param content  очищенный HTML или {@code null}
+     */
+    public record SectionText(String markdown, String content) {
+    }
+
     public Optional<String> findContent(long id) {
         return jdbc.sql("select content from lib_section where id = :id and content is not null").param("id", id)
                 .query(String.class).optional();
@@ -107,12 +138,6 @@ public class SectionRepository {
                 .query(Long.class).single();
     }
 
-    /** @return исходный Markdown раздела из фрагмента или пусто (у разделов с сайта его нет) */
-    public Optional<String> findMarkdown(long id) {
-        return jdbc.sql("select markdown from lib_section where id = :id and markdown is not null").param("id", id)
-                .query(String.class).optional();
-    }
-
     /** Меняет название, Markdown и HTML раздела из фрагмента. */
     public void updateText(long id, String title, String markdown, String content) {
         jdbc.sql("update lib_section set title = :title, markdown = :markdown, content = :content where id = :id")
@@ -126,17 +151,21 @@ public class SectionRepository {
 
     /**
      * Обновляет узел при повторной загрузке: название, место среди детей родителя, отдельный узел или заголовок
-     * внутри текста, Markdown и HTML. Номер, вид, флажок «Вопросы» и ссылки на узел сохраняются.
-     *
-     * @param address новый адрес или {@code null} — прежний
+     * внутри текста, Markdown и HTML. Номер, вид, адрес, флажок «Вопросы» и ссылки на узел сохраняются; адрес меняет
+     * {@link #updateAddress}.
      */
-    public void updateNode(long id, String title, int ord, boolean page, String markdown, String content, String address) {
+    public void updateNode(long id, String title, int ord, boolean page, SectionText text) {
         jdbc.sql("""
                         update lib_section set title = :title, ord = :ord, page = :page, markdown = :markdown,
-                               content = :content, address = coalesce(:address, address)
+                               content = :content
                         where id = :id""")
-                .param("title", title).param("ord", ord).param("page", page).param("markdown", markdown)
-                .param("content", content).param("address", address).param("id", id).update();
+                .param("title", title).param("ord", ord).param("page", page).param("markdown", text.markdown())
+                .param("content", text.content()).param("id", id).update();
+    }
+
+    /** Меняет адрес раздела (раздел текста при повторной загрузке получает адрес из пометки в тексте). */
+    public void updateAddress(long id, String address) {
+        jdbc.sql("update lib_section set address = :address where id = :id").param("address", address).param("id", id).update();
     }
 
     /** @return те из номеров, что есть в библиотеке */
@@ -177,7 +206,7 @@ public class SectionRepository {
         SectionHeading heading = new SectionHeading(SectionKind.valueOf(row.getString("kind")),
                 row.getString("title"), row.getString("address"));
         SectionNotes notes = new SectionNotes(row.getString("summary"), textArray(row.getArray("prerequisites")));
-        return new Section(row.getLong("id"), position, heading, notes, row.getBoolean("prerequisite"),
-                row.getBoolean("page"), row.getBoolean("quiz"));
+        return new Section(row.getLong("id"), position, heading, notes,
+                new Section.Flags(row.getBoolean("prerequisite"), row.getBoolean("page"), row.getBoolean("quiz")));
     }
 }

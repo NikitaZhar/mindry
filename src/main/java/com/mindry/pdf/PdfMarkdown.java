@@ -672,7 +672,7 @@ public final class PdfMarkdown {
             this.body = style.body();
             this.language = language;
             this.lastOutlineLevel = style.outline().deepest();
-            this.outlineSizes.putAll(style.outline().sizeLevels());
+            this.outlineSizes.putAll(style.outline().sizes().levels());
         }
 
         void page(List<Line> lines, PdfPage page) {
@@ -755,11 +755,15 @@ public final class PdfMarkdown {
             previousBottom = line.bottom();
         }
 
-        /** Текст сноски: строка с мелкой цифрой в начале или её продолжение внизу страницы. */
+        /**
+         * Текст сноски: строка внизу страницы (ниже {@link #FOOTNOTE_AREA} её высоты) с мелкой цифрой в начале, или её
+         * продолжение (Р9). Мелкий номер выше — пункт нумерованного списка (Lauret, упражнения: номера пунктов мелкие
+         * и цветные), а не сноска.
+         */
         private boolean footnote(Line line, List<Glyph> visible, float spacing) {
             Glyph first = visible.getFirst();
             boolean starts = first.size() < SUPERSCRIPT_SHARE * body.size() && !isMono(first.font())
-                    && Character.isDigit(first.text().charAt(0));
+                    && Character.isDigit(first.text().charAt(0)) && top(line) > FOOTNOTE_AREA * pageHeight;
             if (starts) {
                 StringBuilder number = new StringBuilder();
                 List<Glyph> rest = new ArrayList<>();
@@ -847,7 +851,7 @@ public final class PdfMarkdown {
             if (extra >= 0) {
                 return Math.min(MAX_LEVEL, lastOutlineLevel + 1 + extra);
             }
-            if (size >= outline.smallest() && visible.size() >= MIN_HEADING_GLYPHS) {
+            if (size >= outline.sizes().smallest() && visible.size() >= MIN_HEADING_GLYPHS) {
                 Map.Entry<Float, Integer> nearest = outlineSizes.ceilingEntry(size);
                 return nearest == null ? 1 : nearest.getValue();
             }
@@ -978,23 +982,44 @@ public final class PdfMarkdown {
                 return false;
             }
             float size = body.size();
-            float start = isHangingLabel(line, next) ? textStart(line) : firstVisible(line).area().x0();
+            if (isHangingLabel(line, next)) {
+                // Пункт с номером — новый абзац, даже если предыдущий пункт длинный (Lauret, упражнения 4.2, 4.3).
+                return true;
+            }
+            float start = firstVisible(line).area().x0();
             boolean indented = start > textStart(previousText) + INDENT_SHARE * size;
             boolean previousShort = previousText.glyphs().getLast().area().x1() < textRight - SHORT_LINE_SHARE * size
                     && SENTENCE_END.matcher(plain(previousText)).find();
             return indented || previousShort;
         }
 
-        /** @return строка начинается номером висячего отступа, и следующая строка это подтверждает ({@link #startsParagraph}) */
+        /**
+         * @return строка начинается номером висячего отступа, и это подтверждает соседняя строка
+         *         ({@link #startsParagraph}): следующая начинается под текстом после номера или сама с номера у того же
+         *         края, или предыдущая начата номером у того же края (последний пункт списка). Число в начале строки
+         *         абзаца («1.5 has an interface…») так не подтверждается
+         */
         private boolean isHangingLabel(Line line, Line next) {
             float raw = firstVisible(line).area().x0();
             float text = textStart(line);
-            if (text <= raw || next == null || firstVisible(next) == null) {
+            if (text <= raw) {
                 return false;
             }
             float tolerance = INDENT_SHARE * body.size();
+            if (previousText != null && firstVisible(previousText) != null) {
+                float previousRaw = firstVisible(previousText).area().x0();
+                if (textStart(previousText) > previousRaw && Math.abs(previousRaw - raw) <= tolerance) {
+                    return true;
+                }
+            }
+            if (next == null || firstVisible(next) == null) {
+                return false;
+            }
             float nextRaw = firstVisible(next).area().x0();
-            return Math.abs(nextRaw - text) <= tolerance || textStart(next) > nextRaw && Math.abs(nextRaw - raw) <= tolerance;
+            // Под текстом после номера — ближе к нему, чем к самому номеру: у короткой «метки» (код «1 + 2» в начале строки,
+            // Boyarsky 830) следующая строка у левого края попадает в допуск, но стоит под номером.
+            boolean underText = Math.abs(nextRaw - text) <= tolerance && Math.abs(nextRaw - text) < Math.abs(nextRaw - raw);
+            return underText || textStart(next) > nextRaw && Math.abs(nextRaw - raw) <= tolerance;
         }
 
         /** Левый край текста строки без маркера списка и без метки висячего отступа («1.4», «a)»). */
