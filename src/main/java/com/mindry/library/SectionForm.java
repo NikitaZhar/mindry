@@ -8,6 +8,12 @@ public class SectionForm {
     /** Флажок «Вопросы» узла (технический проект §0б, п. 11). */
     private boolean quiz;
 
+    /** Тема учебного плана, из которого открыт раздел ({@code ?plan=} в адресе формы), или {@code null}. */
+    private Long plan;
+
+    /** Раздел, на который ссылается план ({@code ?from=}), или {@code null}. */
+    private Long from;
+
     /**
      * @param markdown текст узла с заголовками внутри
      * @param quiz     у узла сейчас флажок «Вопросы»
@@ -26,6 +32,22 @@ public class SectionForm {
 
     public void setQuiz(boolean quiz) {
         this.quiz = quiz;
+    }
+
+    public Long getPlan() {
+        return plan;
+    }
+
+    public void setPlan(Long plan) {
+        this.plan = plan;
+    }
+
+    public Long getFrom() {
+        return from;
+    }
+
+    public void setFrom(Long from) {
+        this.from = from;
     }
 
     public String getMarkdown() {

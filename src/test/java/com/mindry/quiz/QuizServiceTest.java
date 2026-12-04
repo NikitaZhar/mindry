@@ -119,7 +119,7 @@ class QuizServiceTest {
         when(sections.section(TENANTS.id())).thenReturn(TENANTS);
 
         assertThatThrownBy(() -> service.blockText(TENANTS.id()))
-                .isInstanceOf(QuizException.class).hasMessageContaining("нет флажка «Вопросы»");
+                .isInstanceOf(QuizException.class).hasMessageContaining("нет блока вопросов");
     }
 
     @Test

@@ -4,7 +4,8 @@
 <!--
   Окно «Вставить из библиотеки» редактора плана: оглавление выбранного источника. Сервер отдаёт только фрагмент tree,
   app.js подставляет его в окно. Раздел — кнопка: data-insert — строка плана со ссылкой на раздел.
-  Фрагмент nodes вызывает сам себя для вложенных разделов.
+  Фрагмент nodes вызывает сам себя для вложенных разделов. Дерево свёрнуто (§111): вложенные — по «▸» у раздела; поиск
+  «Найти раздел…» раскрывает разделы, где есть совпадения (app.js).
 -->
 <div th:fragment="tree">
     <h3 th:text="${sourceTitle}">Exam Ref AZ-104</h3>
@@ -14,6 +15,8 @@
 
 <ul th:fragment="nodes(choices)" th:unless="${choices.isEmpty()}" class="picker-list">
     <li th:each="choice : ${choices}">
+        <button type="button" class="picker-toggle" th:if="${!choice.children().isEmpty()}"
+                aria-label="Раскрыть или свернуть">▸</button>
         <button type="button" class="link" th:attr="data-insert=${choice.line()}" th:text="${choice.title()}">Глава 1</button>
         <ul th:replace="~{fragments/picker :: nodes(${choice.children()})}"></ul>
     </li>

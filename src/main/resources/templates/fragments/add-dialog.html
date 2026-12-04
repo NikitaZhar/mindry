@@ -7,15 +7,11 @@
   веб-страница (адрес курса MS Learn в источнике — загрузчик MS Learn), фрагмент PDF.
   Веб-страница и фрагмент открываются для правки в окне editor-dialog страницы источника.
   Выбор — двумя группами: «Создать» (подтема — узел для других узлов) и «Добавить текст» (откуда берётся текст);
-  под выбором — «Станет: …»: чем станет результат в этом месте (решение владельца 30.11, аудит §45).
+  Без пояснительного текста (решение владельца 04.12, §101): подробности — подсказками при наведении (title).
 -->
 <dialog th:fragment="dialog(sourceId, parentTitle, parentRole)" id="import-dialog"
-        th:with="inSource=${parentRole == null}, inSubtopic=${parentRole != null},
-                 asked=${importForm.mode},
-                 mode=${asked}">
-    <h2 th:text="${inSource} ? 'Добавить раздел' : 'Добавить в раздел'">Добавить</h2>
-    <p class="hint" th:unless="${inSource}">Раздел «<span th:text="${parentTitle}">Название</span>»: добавленное встанет
-        в его конец.</p>
+        th:with="inSource=${parentRole == null}, mode=${importForm.mode}">
+    <h2 th:text="${inSource} ? 'Добавить раздел' : 'Добавить в «' + ${parentTitle} + '»'">Добавить</h2>
     <form method="post" th:action="@{/sources/{id}/sections(id=${sourceId})}" th:object="${importForm}"
           class="source-form" enctype="multipart/form-data" data-loading-dialog="loading-dialog">
         <input type="hidden" th:field="*{parentId}">
@@ -33,13 +29,6 @@
                        th:checked="${mode == 'fragment'}"> Фрагмент PDF</label>
             </div>
         </div>
-        <p class="result" data-mode="subtopic" th:hidden="${mode != 'subtopic'}"
-           th:text="${inSource} ? 'Станет: подтема источника — группа, в которую потом добавляются главы.'
-                               : 'Станет: подтема внутри «' + ${parentTitle} + '» — группа для других разделов.'">Станет: подтема</p>
-        <p class="result" data-mode="page fragment" th:hidden="${mode != 'page' and mode != 'fragment'}"
-           th:text="${inSubtopic} ? 'Станет: разделы «' + ${parentTitle} + '» со своей страницей — самый крупный заголовок текста; два следующих уровня — заголовки внутри их текста.'
-                   : 'Станет: разделы источника со своей страницей — самый крупный заголовок текста; два следующих уровня — заголовки внутри их текста.'">Станет: разделы</p>
-
         <div data-mode="subtopic" th:hidden="${mode != 'subtopic'}">
             <label>Название <input type="text" th:field="*{title}" maxlength="300"
                                    placeholder="например, Part II: Java SE 17 или Core Technologies"></label>
@@ -47,24 +36,15 @@
         </div>
 
         <div data-mode="page subtopic" th:hidden="${mode == 'fragment'}">
-            <label>Адрес
+            <label th:title="${inSource} ? 'Адрес курса MS Learn (learning path, модуль, unit) загружается сразу, без окна правки' : null">Адрес
                 <input type="url" th:field="*{address}" maxlength="2000" placeholder="https://…">
             </label>
             <p class="error" th:if="${#fields.hasErrors('address')}" th:errors="*{address}"></p>
-            <p class="hint" data-mode="subtopic" th:hidden="${mode != 'subtopic'}">Подтема группирует главы и другие
-                подтемы. Адрес не обязателен: если он есть, вводный текст подтемы — текст этой страницы, а пустое название —
-                её название.</p>
             <div data-mode="page" th:hidden="${mode != 'page'}">
                 <label class="checkbox">
                     <input type="checkbox" th:field="*{subpages}">
                     <span>Со вложенными страницами по меню сайта</span>
                 </label>
-                <p class="hint" th:if="${inSource}">Адрес курса MS Learn (<code>learn.microsoft.com/…/training/…</code> —
-                    learning path, модуль или unit) загружается сразу, без окна правки и без флажка: learning path —
-                    подтема источника, модули — главы, units — разделы. Повторная загрузка того же адреса обновляет его.</p>
-                <p class="hint">Берётся основной текст страницы без меню, с рисунками, кодом и таблицами. Со вложенными:
-                    страница — <code>#</code>, её страницы в меню сайта — <code>##</code>, их страницы — <code>###</code>.
-                    Текст откроется для правки перед сохранением.</p>
             </div>
         </div>
 
@@ -73,14 +53,12 @@
                 <input type="file" name="file" accept="application/pdf,.pdf">
             </label>
             <p class="error" th:if="${#fields.hasErrors('file')}" th:errors="*{file}"></p>
-            <div class="pages">
+            <div class="pages" title="Страницы — как в просмотрщике PDF, не как напечатаны в книге">
                 <label>Страницы с <input type="number" th:field="*{fromPage}" min="1" placeholder="1"></label>
                 <label>по <input type="number" th:field="*{toPage}" min="1" placeholder="конец"></label>
             </div>
             <p class="error" th:if="${#fields.hasErrors('fromPage')}" th:errors="*{fromPage}"></p>
             <p class="error" th:if="${#fields.hasErrors('toPage')}" th:errors="*{toPage}"></p>
-            <p class="hint">Страницы — как в просмотрщике PDF, не как напечатаны в книге. Текст откроется для правки
-                перед сохранением: код, заголовки, рисунки и таблицы уже размечены.</p>
         </div>
 
         <label class="checkbox" th:if="${inSource}">

@@ -11,7 +11,7 @@
          плана); крошки Библиотеки не показываются — они уводят из плана. -->
     <p class="crumbs" th:if="${planTopic != null}">
         <a th:href="@{${'/study/topics/' + planTopic.id() + '#from-' + planSection}}"
-           th:text="'План «' + ${planTopic.title()} + '»'">План</a>
+           th:text="'← Вернуться в план ' + ${planTopic.title()}">← Вернуться в план</a>
         <th:block th:each="above : ${reading.trailFrom(planSection)}"> ·
             <a th:href="@{${'/sections/' + above.id() + planQuery}}" th:text="${above.heading().title()}">Модуль</a>
         </th:block>
@@ -31,7 +31,8 @@
         <!-- Изменить и удалить — у любого узла (технический проект §0б): «Изменить» — его текст с заголовками внутри,
              «Удалить» — вместе со всем, что под ним. Вопросы — у узла с флажком «Вопросы» (reading.ownBlock()):
              блок покрывает его текст и всё под ним (§0б, п. 11–15).
-             Из учебного плана страница — для чтения: только «Вопросы»; правка — по ссылке «Открыть в библиотеке». -->
+             Из учебного плана — «Вопросы» и «Изменить» (после сохранения страница остаётся в плане, §112); добавить,
+             удалить, подготовить вопросы — по ссылке «Открыть в библиотеке». -->
         <div class="actions">
             <!-- «Вопросы (N)» — N пора повторить; если повторять нечего, идут все вопросы блока. -->
             <button type="button" th:if="${reading.ownBlock() and quiz.total() > 0}" data-quiz-open
@@ -42,10 +43,11 @@
                 <button type="button" th:if="${importForm != null}" class="secondary"
                         onclick="document.getElementById('import-dialog').showModal()"
                         >Добавить</button>
-                <button type="button"
-                        onclick="document.getElementById('edit-dialog').showModal()">Изменить</button>
-                <button type="button" class="danger" onclick="document.getElementById('delete-dialog').showModal()">Удалить</button>
             </th:block>
+            <button type="button"
+                    onclick="document.getElementById('edit-dialog').showModal()">Изменить</button>
+            <button type="button" class="danger" th:if="${planTopic == null}"
+                    onclick="document.getElementById('delete-dialog').showModal()">Удалить</button>
         </div>
     </div>
     <!-- Страница внутри блока вопросов узла выше: вопросы готовятся и проходятся там. -->
@@ -73,9 +75,8 @@
     </nav>
 
     <!-- HTML очищен при сохранении (SafeHtml, разрешённые теги jsoup), поэтому выводится без экранирования.
-         data-edit-dialog — двойной щелчок по тексту открывает окно «Изменить» на этом месте (app.js); из плана правки нет. -->
-    <article class="unit" th:if="${ownText or !reading.parts().isEmpty()}"
-             th:attr="data-edit-dialog=${planTopic == null ? 'edit-dialog' : null}">
+         data-edit-dialog — ⌥ + двойной щелчок по тексту открывает окно «Изменить» на этом месте (app.js). -->
+    <article class="unit" th:if="${ownText or !reading.parts().isEmpty()}" data-edit-dialog="edit-dialog">
         <th:block th:if="${ownText}" th:utext="${reading.html()}"></th:block>
         <section th:each="part : ${reading.parts()}" th:id="'section-' + ${part.section().id()}" class="part">
             <h2 th:if="${part.level() == 2}" th:text="${part.section().heading().title()}">Подраздел</h2>
@@ -100,7 +101,7 @@
         <a th:if="${pager.next()}" th:href="@{${'/sections/' + pager.next().id() + planQuery}}"
            th:text="${pager.next().heading().title()} + ' →'">Следующий →</a>
         <a th:if="${pager.next() == null and planTopic != null}" th:href="@{${'/study/topics/' + planTopic.id() + '#from-' + planSection}}"
-           th:text="'Вернуться в план «' + ${planTopic.title()} + '» →'">Вернуться в план →</a>
+           th:text="'Вернуться в план ' + ${planTopic.title()} + ' →'">Вернуться в план →</a>
     </nav>
 </main>
 
@@ -108,17 +109,18 @@
      правой колонки — одной строкой; пояснения к флажку — подсказкой при наведении (title), на виду только
      предупреждение об удалении вопросов. -->
 <dialog id="edit-dialog" class="wide fit">
-    <form method="post" th:action="@{/sections/{id}(id=${reading.section().id()})}" th:object="${editForm}" class="source-form">
+    <!-- planQuery — пометка плана (?plan=…&from=…): после сохранения страница открывается снова в плане (§112). -->
+    <form method="post" th:action="@{${'/sections/' + reading.section().id() + planQuery}}" th:object="${editForm}" class="source-form">
         <div class="dialog-head">
             <h2>Изменить</h2>
-            <!-- Флажок «Вопросы» (§0б, п. 11–15): блок вопросов — текст узла и всё под ним; вложенных блоков нет. -->
+            <!-- Флажок «Вставить блок вопросов» (§0б, п. 11–15; название — §105): блок — текст узла и всё под ним; вложенных блоков нет. -->
             <label class="checkbox"
                    th:title="${reading.ownBlock()} ? 'Блок вопросов — текст узла и всё под ним'
                            : (${reading.canAddBlock()} ? (${reading.block().below().isEmpty()} ? 'Блок вопросов — текст узла и всё под ним'
                                : 'Блоки ниже (' + ${#strings.listJoin(reading.block().below().![heading().title()], ', ')} + ') соберутся в этот, их вопросы и история ответов сохранятся')
                            : (${reading.block().owner() != null} ? 'Узел внутри блока вопросов «' + ${reading.block().owner().heading().title()} + '» — вложенных блоков нет'
                                : 'Ни у узла, ни под ним нет текста для вопросов'))"><input type="checkbox" th:field="*{quiz}"
-                   th:disabled="${!reading.ownBlock() and !reading.canAddBlock()}"> Вопросы</label>
+                   th:disabled="${!reading.ownBlock() and !reading.canAddBlock()}"> Вставить блок вопросов</label>
             <span class="hint" th:if="${reading.ownBlock()}">снять — вопросы
                 (<span th:text="${quiz != null ? quiz.total() : 0}">0</span>) и история ответов удалятся</span>
             <div th:replace="~{fragments/original :: toggle}"></div>
@@ -169,7 +171,7 @@
 
 <dialog id="block-split-dialog" th:if="${reading.ownBlock() and !reading.block().splitTargets().isEmpty()}">
     <h2>Разделить по разделам?</h2>
-    <p>Флажок «Вопросы» перейдёт с «<span th:text="${reading.section().heading().title()}">узла</span>» на разделы:</p>
+    <p>Блок вопросов перейдёт с «<span th:text="${reading.section().heading().title()}">узла</span>» на разделы:</p>
     <ul><li th:each="target : ${reading.block().splitTargets()}" th:text="${target.heading().title()}"></li></ul>
     <p>Каждый вопрос с историей ответов перейдёт в раздел, к которому относится. Вопросы к тексту самого
         «<span th:text="${reading.section().heading().title()}">узла</span>» удалятся.</p>

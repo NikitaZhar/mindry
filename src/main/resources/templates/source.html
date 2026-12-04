@@ -65,27 +65,18 @@
 
 <dialog th:replace="~{fragments/add-dialog :: dialog(${source.id()}, ${parentTitle}, ${parentRole})}"></dialog>
 
-<dialog id="editor-dialog" class="wide">
-    <h2>Проверьте текст</h2>
+<!-- Окно «Проверьте текст» — как «Изменить» у узла (§98, §101): во весь экран без прокрутки, без пояснительного текста. -->
+<!-- data-confirm-close="always": текст загружен и ещё не сохранён — Esc спрашивает всегда (app.js, §109). -->
+<dialog id="editor-dialog" class="wide fit" data-confirm-close="always">
     <form method="post" th:action="@{/sources/{id}/sections(id=${source.id()})}" th:object="${importForm}"
           class="source-form" data-loading-dialog="loading-dialog">
         <input type="hidden" name="mode" value="text">
         <input type="hidden" th:field="*{prerequisite}">
         <input type="hidden" th:field="*{parentId}">
-        <p class="hint" th:if="${parentTitle != null}">В «<span th:text="${parentTitle}">Глава</span>»: текст до
-            первого заголовка — текст узла (заменяет прежний); самый крупный заголовок — разделы со своей страницей, два
-            следующих уровня — заголовки внутри их текста. Раздел с тем же названием, что уже есть, обновляется на месте —
-            вопросы и ссылки из плана остаются; новые встают последними.</p>
-        <p class="hint">Markdown, как в Obsidian. Заголовки строят оглавление: самый крупный уровень — разделы
-            со своей страницей, два следующих — заголовки внутри их текста. Код — в блоках <code>```</code>; врезка — <code>&gt; [!NOTE]</code>
-            (а также <code>[!TIP]</code>, <code>[!WARNING]</code>…), цитата — <code>&gt;</code>; сноска —
-            <code>[^1]</code> и <code>[^1]: текст</code>; рисунки и таблицы — <code>![…](/assets/…)</code>:
-            удалённая ссылка удаляет и рисунок; картинка из буфера (⌘V) встаёт на место курсора или вместо
-            выделенного текста. Предпросмотр идёт за курсором; «Оригинал» справа — страница книги рядом с текстом,
-            область обводится мышью и вставляется. «Проверить: N» над текстом — места, где разбор, вероятно, ошибся:
-            «Следующая» выделяет пометку и открывает страницу оригинала; «Исправить» ставит вместо неё текст
-            книги (⌘Z отменяет), или поправьте руками и удалите пометку.</p>
-        <div th:replace="~{fragments/original :: toggle}"></div>
+        <div class="dialog-head">
+            <h2 th:text="${parentTitle != null} ? 'Проверьте текст — в «' + ${parentTitle} + '»' : 'Проверьте текст'">Проверьте текст</h2>
+            <div th:replace="~{fragments/original :: toggle}"></div>
+        </div>
         <div class="editor">
             <textarea th:field="*{markdown}" spellcheck="false" data-preview="markdown-preview"
                       th:attr="data-preview-url=@{/markdown/preview},

@@ -34,6 +34,8 @@ public final class PlanText {
     private static final Pattern SECTION_LINK_WHOLE = Pattern.compile("\\[((?:\\\\.|[^\\]\\\\])*)\\]\\(/sections/(\\d{1,18})\\)");
     /** Знаки, которые в названии раздела ломают ссылку Markdown {@code [название](адрес)}: экранируются. */
     private static final Pattern LINK_TEXT_SPECIAL = Pattern.compile("([\\\\\\[\\]])");
+    /** Значок материала из библиотеки в строке плана ({@link #libraryLine}). */
+    public static final String LIBRARY_MARK = "📖";
 
     private PlanText() {
     }
@@ -68,7 +70,7 @@ public final class PlanText {
      * @return строка списка Markdown без перевода строки
      */
     public static String libraryLine(String title, long sectionId, String source) {
-        return "- 📖 [" + LINK_TEXT_SPECIAL.matcher(title).replaceAll("\\\\$1") + "](/sections/" + sectionId + ") — " + source;
+        return "- " + LIBRARY_MARK + " [" + LINK_TEXT_SPECIAL.matcher(title).replaceAll("\\\\$1") + "](/sections/" + sectionId + ") — " + source;
     }
 
     /**

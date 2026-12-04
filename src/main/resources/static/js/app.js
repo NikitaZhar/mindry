@@ -328,8 +328,9 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // Вставка из библиотеки в редактор плана: <dialog data-picker="id textarea">. Источник — кнопка data-picker-source
-// (адрес его оглавления: сервер отдаёт кусок HTML); раздел — кнопка data-insert (строка плана). Строка встаёт
-// отдельной строкой после строки с курсором, а пока пользователь не ставил курсор в поле — в конец плана.
+// (адрес его оглавления: сервер отдаёт кусок HTML); раздел — кнопка data-insert (строка плана). Материал встаёт к
+// пункту плана (insertMaterial): новой строкой внутри пункта с курсором; иначе — отдельной строкой после строки с
+// курсором, а пока пользователь не ставил курсор в поле — в конец плана.
 // Окно помнит открытый источник и прокрутку: следующий раздел того же источника — без повторного выбора. Поле
 // «Найти раздел…» оставляет строки, в названии которых (или у вложенных) есть набранный текст.
 document.addEventListener('DOMContentLoaded', () => {
@@ -346,13 +347,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 dialog.showModal();
                 tree.scrollTop = scrolled;
             }));
+        // Поиск: строки без совпадения (у себя и во вложенных) скрываются, у остальных вложенные раскрываются (found).
         filter.addEventListener('input', () => {
             const query = filter.value.trim().toLowerCase();
-            outline.querySelectorAll('.picker-tree li').forEach(item =>
-                item.hidden = query !== '' && !item.textContent.toLowerCase().includes(query));
+            outline.querySelectorAll('.picker-tree li').forEach(item => {
+                item.hidden = query !== '' && !item.textContent.toLowerCase().includes(query);
+                item.classList.toggle('found', query !== '' && !item.hidden);
+            });
         });
-        // Курсор поставлен пользователем (щелчок или клавиши в поле): до этого selectionStart — 0, начало плана.
-        ['mouseup', 'keyup'].forEach(name => editor.addEventListener(name, () => editor.dataset.cursorPlaced = 'true'));
+        // Курсор поставлен пользователем (щелчок или клавиши в поле): до этого selectionStart — 0, начало плана, и
+        // кнопка «Вставить из библиотеки» недоступна — иначе материал ушёл бы в конец плана, вне экрана (§107).
+        const openers = document.querySelectorAll('[data-picker-open="' + dialog.id + '"]');
+        openers.forEach(opener => opener.disabled = !editor.dataset.cursorPlaced);
+        ['mouseup', 'keyup'].forEach(name => editor.addEventListener(name, () => {
+            editor.dataset.cursorPlaced = 'true';
+            openers.forEach(opener => opener.disabled = false);
+        }));
         const showSources = () => {
             sources.hidden = false;
             outline.hidden = true;
@@ -360,7 +370,10 @@ document.addEventListener('DOMContentLoaded', () => {
         dialog.addEventListener('click', event => {
             const source = event.target.closest('[data-picker-source]');
             const choice = event.target.closest('[data-insert]');
-            if (source) {
+            const toggle = event.target.closest('.picker-toggle');
+            if (toggle) {
+                toggle.parentElement.classList.toggle('open');
+            } else if (source) {
                 // Ошибка сервера (источник удалён) или сети — сообщение вместо оглавления, а не страница ошибки.
                 filter.value = '';
                 scrolled = 0;
@@ -378,11 +391,71 @@ document.addEventListener('DOMContentLoaded', () => {
                 // Сначала закрыть окно: пока модальное окно открыто, поле плана за ним не получает фокус, и вставка
                 // ушла бы в поле «Найти раздел…».
                 dialog.close();
-                insertLine(editor, choice.dataset.insert);
+                insertMaterial(editor, choice.dataset.insert);
             }
         });
     });
 });
+
+/**
+ * Материал из библиотеки — в пункт плана с курсором, новой строкой внутри пункта (§103): пункт — тема урока, под ней
+ * строки материалов; новая строка внутри пункта — «\» в конце предыдущей (жёсткий перенос CommonMark) и отступ пункта.
+ * Выделен текст в пункте (например, «[Lauret, гл. 2](https://…)» или прежняя строка материала под темой) — он уходит
+ * вместе с разделителем « — » перед ним, ссылка встаёт на его место новой строкой; текст после выделения, если есть, —
+ * строкой ниже; выделение внутри маркера «- » не считается. Без выделения — новой
+ * строкой в конце пункта (строки с отступом под ним — его продолжение). Курсор не в пункте списка или не ставился —
+ * отдельной строкой, как раньше (insertLine).
+ *
+ * @param line строка плана с сервера: «- 📖 [Раздел](/sections/N) — Источник»
+ */
+function insertMaterial(editor, line) {
+    const text = editor.value;
+    const lines = text.split('\n');
+    const {selectionStart: start, selectionEnd: end} = editor;
+    const continuation = each => /^\s+\S/.test(each) && !LIST_ITEM.test(each);
+    let index = text.slice(0, start).split('\n').length - 1;
+    while (index > 0 && continuation(lines[index])) {
+        index--;
+    }
+    if (!editor.dataset.cursorPlaced || !LIST_ITEM.test(lines[index])) {
+        insertLine(editor, line);
+        return;
+    }
+    const marker = lines[index].match(LIST_ITEM)[1];
+    const indent = marker.replace(/./g, ' ');
+    const material = indent + line.replace(/^- /, '');
+    const lineEnd = position => {
+        const found = text.indexOf('\n', position);
+        return found < 0 ? text.length : found;
+    };
+    const breakAfter = before => before.replace(/\s+$/, '').endsWith('\\') ? '\n' : '\\\n';
+    const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+    const itemStart = index === 0 ? 0 : lines.slice(0, index).join('\n').length + 1;
+    const minimum = lineStart + (lineStart === itemStart ? marker.length : 0);   // маркер «- » не срезается
+    if (end > Math.max(start, minimum)) {
+        const before = text.slice(lineStart, start);
+        let cut = Math.max(minimum, start - before.match(/\s*(?:[—–-]\s*)?$/)[0].length);
+        // Выделение с начала строки-продолжения (прежний материал под темой): перенос — в конец строки над ней.
+        if (lineStart !== itemStart && !text.slice(lineStart, cut).trim()) {
+            cut = lineStart - 1;
+        }
+        const head = text.slice(text.lastIndexOf('\n', cut - 1) + 1, cut);
+        const tail = text.slice(end, lineEnd(end));
+        const rest = tail.trim() ? '\\\n' + indent + tail.trim() : '';
+        insertText(editor, cut, lineEnd(end), breakAfter(head) + material + rest);
+        return;
+    }
+    let last = index;
+    while (last + 1 < lines.length && continuation(lines[last + 1])) {
+        last++;
+    }
+    const itemEnd = lines.slice(0, last + 1).join('\n').length;
+    const trimmed = lines[last].replace(/\s+$/, '');
+    insertText(editor, itemEnd - lines[last].length + trimmed.length, itemEnd, breakAfter(trimmed) + material);
+}
+
+/** Строка пункта списка; группа 1 — отступ и маркер с пробелом (их ширина — отступ продолжения пункта). */
+const LIST_ITEM = /^(\s*[-*+] )\S/;
 
 function insertLine(editor, line) {
     const text = editor.value;
@@ -462,6 +535,28 @@ const ORIGINAL_MAX_PARAGRAPHS = 20;     // выше стольких абзац�
 const ORIGINAL_MIN_FRAME_PX = 8;        // рамка уже — случайный щелчок, а не выделение
 const ORIGINAL_STATUS_EVERY = 25;       // строка состояния и повтор поиска — после стольких прочитанных страниц
 const ORIGINAL_PAGE_KEY = 'mindry.original.page.';
+const BOOK_DATABASE = 'mindry-books';   // IndexedDB браузера: ссылка на файл книги каждого источника (§113)
+const BOOK_STORE = 'handles';
+
+// Ссылка на файл книги (§113). Браузер не отдаёт странице путь к файлу, но Chrome и Edge (File System Access API,
+// https://developer.mozilla.org/docs/Web/API/File_System_API) дают ссылку на выбранный файл (FileSystemFileHandle); она
+// хранится в IndexedDB браузера по номеру источника — книга в базу приложения не попадает. При следующем открытии
+// «Оригинала» книга открывается по ссылке; если браузер просит разрешение (после перезапуска) — одно нажатие на кнопку
+// с именем файла; файла на прежнем месте нет — выбор заново. В других браузерах — обычный выбор файла каждый раз.
+
+/** Запрос к хранилищу ссылок на книги; action получает хранилище и возвращает запрос IndexedDB. */
+function bookRequest(mode, action) {
+    return new Promise((resolve, reject) => {
+        const opening = indexedDB.open(BOOK_DATABASE, 1);
+        opening.onupgradeneeded = () => opening.result.createObjectStore(BOOK_STORE);
+        opening.onerror = () => reject(opening.error);
+        opening.onsuccess = () => {
+            const request = action(opening.result.transaction(BOOK_STORE, mode).objectStore(BOOK_STORE));
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        };
+    });
+}
 
 /** Текст для поиска: буквы и цифры в нижнем регистре, слова через пробел; лигатуры («ﬁ») — обычными буквами. */
 function searchText(text) {
@@ -532,7 +627,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const [file, name, prev, next, pageField, count, status, view, sheet, canvas, mark, frame, insert] =
             ['file', 'name', 'prev', 'next', 'page', 'count', 'status', 'view', 'sheet', 'canvas', 'mark',
                 'frame', 'insert'].map(key => pane.querySelector('[data-original-' + key + ']'));
-        const fileLabel = name.textContent;
+        const [fileLabel, fileTitle] = [name.textContent, name.parentElement.title];
         const pageKey = ORIGINAL_PAGE_KEY + pane.dataset.sourceId;
         let pdfjs;
         let doc = null;
@@ -724,14 +819,13 @@ document.addEventListener('DOMContentLoaded', () => {
             if (original && doc) {
                 lastProbe = null;   // ширина колонки могла смениться — страница рисуется заново, затем синхронизация
                 show(current).then(syncNow);
+            } else if (original && linkable) {
+                openLinked(false);  // книга этого источника уже выбиралась — открыть без выбора файла
             }
         });
 
-        file.addEventListener('change', async () => {
-            const chosen = file.files[0];
-            if (!chosen) {
-                return;
-            }
+        /** Открывает файл книги в колонке; ошибка — сообщение, кнопка снова «Открыть PDF книги…». */
+        async function openBook(chosen) {
             name.textContent = chosen.name;
             name.parentElement.title = chosen.name;
             status.textContent = 'Открывается…';
@@ -745,6 +839,7 @@ document.addEventListener('DOMContentLoaded', () => {
             } catch (error) {
                 doc = null;
                 name.textContent = fileLabel;
+                name.parentElement.title = fileTitle;
                 status.textContent = 'Файл не открылся: ' + error.message;
                 return;
             }
@@ -757,7 +852,56 @@ document.addEventListener('DOMContentLoaded', () => {
             status.textContent = 'Книга открыта: текст страниц читается для синхронизации.';
             readTexts(reading);
             syncNow();
-        });
+        }
+
+        file.addEventListener('change', () => file.files[0] && openBook(file.files[0]));
+
+        // Ссылка на файл книги (Chrome, Edge): кнопка выбирает файл через showOpenFilePicker и запоминает ссылку.
+        const linkable = 'showOpenFilePicker' in window && 'indexedDB' in window;
+        let linked = null;          // ссылка на файл этого источника, если запомнена
+        /** Открывает книгу по запомненной ссылке; ask — можно спросить разрешение (только по нажатию). */
+        async function openLinked(ask) {
+            linked ??= await bookRequest('readonly', store => store.get(pane.dataset.sourceId)).catch(() => null);
+            if (!linked) {
+                return;
+            }
+            let permission = await linked.queryPermission({mode: 'read'});
+            if (permission === 'prompt' && ask) {
+                permission = await linked.requestPermission({mode: 'read'});
+            }
+            if (permission !== 'granted') {
+                name.textContent = 'Открыть «' + linked.name + '»';
+                name.parentElement.title = 'Книга этого источника — нажмите, чтобы открыть';
+                return;
+            }
+            try {
+                await openBook(await linked.getFile());
+            } catch (error) {
+                status.textContent = 'Файл «' + linked.name + '» не найден на прежнем месте — выберите его.';
+                [name.textContent, name.parentElement.title] = [fileLabel, fileTitle];
+                linked = null;
+            }
+        }
+        if (linkable) {
+            name.parentElement.addEventListener('click', async event => {
+                event.preventDefault();
+                if (linked && !doc) {
+                    await openLinked(true);
+                    return;
+                }
+                try {
+                    const [handle] = await window.showOpenFilePicker({
+                        types: [{description: 'PDF', accept: {'application/pdf': ['.pdf']}}]});
+                    linked = handle;
+                    await bookRequest('readwrite', store => store.put(handle, pane.dataset.sourceId)).catch(() => null);
+                    await openBook(await handle.getFile());
+                } catch (error) {
+                    if (error.name !== 'AbortError') {      // AbortError — выбор файла отменён
+                        status.textContent = 'Файл не открылся: ' + error.message;
+                    }
+                }
+            });
+        }
 
         // Листание вручную: следующее движение курсора в тексте снова синхронизирует, даже в том же абзаце.
         const manual = number => {
@@ -769,14 +913,14 @@ document.addEventListener('DOMContentLoaded', () => {
         prev.addEventListener('click', () => manual(current - 1));
         next.addEventListener('click', () => manual(current + 1));
         pageField.addEventListener('change', () => manual(Number(pageField.value)));
-        // Enter в полях колонки не отправляет форму редактора.
+        // Enter в поле номера страницы не отправляет форму редактора.
         pageField.addEventListener('keydown', event => {
             if (event.key === 'Enter') {
                 event.preventDefault();
                 manual(Number(pageField.value));
             }
         });
-        ['keyup', 'mouseup', 'input'].forEach(name => editor.addEventListener(name, scheduleSync));
+        ['keyup', 'mouseup', 'input'].forEach(eventName => editor.addEventListener(eventName, scheduleSync));
 
         // Рамка мышью. Нажатие не уводит фокус из поля текста: курсор и выделение там остаются местом вставки.
         sheet.addEventListener('mousedown', event => {
@@ -956,7 +1100,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
 
-// Правка с места чтения (§96): двойной щелчок по слову на странице узла (<article data-edit-dialog="…">) открывает окно
+// Правка с места чтения (§96, с ⌥ — §106): ⌥ + двойной щелчок по слову на странице узла (<article data-edit-dialog="…">) открывает окно
 // «Изменить» с этим словом, выделенным в тексте Markdown. Страница показывает сохранённый HTML без номеров строк, а
 // предпросмотр окна — тот же текст с номерами строк блоков (data-line). Блок страницы, по которому щёлкнули, находится в
 // предпросмотре по совпадающему тексту (при одинаковых блоках — по их порядку), его строки — от data-line до начала
@@ -965,6 +1109,8 @@ document.addEventListener('DOMContentLoaded', () => {
 const normalized = text => text.replace(/\s+/g, ' ').trim();
 /** Сколько держится подсветка блока, к которому страница вернулась после сохранения. */
 const RETURN_MARK_MS = 2000;
+/** Сколько первых знаков текста блока сверяется, если равного блока нет (текст поменялся в конце). */
+const MATCH_PREFIX = 60;
 
 /** Блок страницы под элементом: прямой потомок article или section.part (абзац, список, код, таблица, заголовок). */
 function readingBlock(node, article) {
@@ -1002,7 +1148,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         const preview = document.getElementById(editor.dataset.preview);
         article.addEventListener('dblclick', event => {
-            if (event.target.closest('a, button, img')) {
+            // Только с ⌥ (Alt): обычный двойной щелчок выделяет слово для копирования (решение владельца по аудиту §104).
+            if (!event.altKey || event.target.closest('a, button, img')) {
                 return;
             }
             const block = readingBlock(event.target, article);
@@ -1024,12 +1171,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const lined = Array.from(preview.querySelectorAll('[data-line]')).filter(each => !each.closest('.footnotes'));
             const same = lined.filter(each => normalized(each.textContent) === text);
             const target = same[Math.max(order, 0)] ?? same[0]
-                ?? lined.find(each => text.length > 0 && normalized(each.textContent).includes(text.slice(0, 60)));
+                ?? lined.find(each => text.length > 0 && normalized(each.textContent).includes(text.slice(0, MATCH_PREFIX)));
             if (!target) {
                 return;
             }
             const first = Number(target.dataset.line);
-            const next = lined.map(each => Number(each.dataset.line)).filter(line => line > first).sort((a, b) => a - b)[0];
+            const next = lined.map(each => Number(each.dataset.line)).filter(line => line > first).sort((lower, higher) => lower - higher)[0];
             const lines = editor.value.split('\n');
             const start = lines.slice(0, first).reduce((sum, line) => sum + line.length + 1, 0);
             const end = next === undefined ? editor.value.length
@@ -1069,7 +1216,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const line = editor.value.slice(0, editor.selectionStart).split('\n').length - 1;
             const lined = Array.from(preview.querySelectorAll('[data-line]')).filter(each => !each.closest('.footnotes'));
             const at = lined.filter(each => Number(each.dataset.line) <= line)
-                .sort((a, b) => Number(b.dataset.line) - Number(a.dataset.line))[0];
+                .sort((upper, lower) => Number(lower.dataset.line) - Number(upper.dataset.line))[0];
             const text = at ? normalized(at.textContent) : '';
             const order = lined.filter(each => normalized(each.textContent) === text).indexOf(at);
             try {
@@ -1091,7 +1238,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const blocks = readingBlocks(article);
         const same = blocks.filter(each => normalized(each.textContent) === saved.text);
         const found = same[Math.max(saved.order, 0)] ?? same[0]
-            ?? blocks.find(each => saved.text && normalized(each.textContent).startsWith(saved.text.slice(0, 60)));
+            ?? blocks.find(each => saved.text && normalized(each.textContent).startsWith(saved.text.slice(0, MATCH_PREFIX)));
         if (found) {
             found.scrollIntoView({block: 'center'});
             found.classList.add('edited');
@@ -1100,6 +1247,52 @@ document.addEventListener('DOMContentLoaded', () => {
             window.scrollTo(0, saved.scroll || 0);
         }
     });
+});
+
+// Esc в окне редактора (dialog.fit, §109) не закрывает его сразу, если правки пропадут: текст или флажки изменены, а у
+// «Проверьте текст» (data-confirm-close="always") — всегда: загруженный текст ещё не сохранён. Окно подтверждения —
+// поверх редактора; Esc в нём — назад к правке.
+function unsaved(dialog) {
+    return dialog.dataset.confirmClose === 'always'
+        || Array.from(dialog.querySelectorAll('textarea')).some(field => field.value !== field.defaultValue)
+        || Array.from(dialog.querySelectorAll('input[type="checkbox"]')).some(box => box.checked !== box.defaultChecked);
+}
+
+function confirmClose(editorDialog) {
+    const question = element('dialog', 'confirm-close');
+    const close = element('button', 'danger', 'Закрыть без сохранения');
+    const back = element('button', 'secondary', 'Вернуться к правке');
+    [close, back].forEach(button => button.type = 'button');
+    const actions = element('div', 'actions');
+    actions.append(close, back);
+    question.append(element('h2', '', 'Закрыть без сохранения?'), element('p', '', 'Правки в этом окне пропадут.'), actions);
+    close.addEventListener('click', () => {
+        question.close();
+        editorDialog.close();
+    });
+    back.addEventListener('click', () => question.close());
+    question.addEventListener('close', () => question.remove());
+    document.body.append(question);
+    question.showModal();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('dialog.fit').forEach(dialog => dialog.addEventListener('cancel', event => {
+        if (unsaved(dialog)) {
+            event.preventDefault();
+            confirmClose(dialog);
+        }
+    }));
+});
+
+// Ссылки на другие сайты — в новой вкладке (§108): в тексте разделов, плане, предпросмотре, карточке источника. Сохранённый
+// HTML не меняется — вкладка выбирается при щелчке: адрес ссылки с другим сервером, чем у приложения.
+document.addEventListener('click', event => {
+    const link = event.target.closest('a[href]');
+    if (link && link.origin !== location.origin && /^https?:$/.test(link.protocol)) {
+        link.target = '_blank';
+        link.rel = 'noopener';
+    }
 });
 
 // Возврат из раздела в план: адрес страницы темы с #from-45 — раскрыть узлы плана, где стоит материал-ссылка на

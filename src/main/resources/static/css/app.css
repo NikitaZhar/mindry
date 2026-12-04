@@ -66,6 +66,7 @@ button {
 }
 button.secondary { background: #fff; color: var(--text); border-color: var(--line); }
 button.danger { background: #fff; color: var(--danger); border-color: var(--danger); }
+button:disabled { opacity: 0.5; cursor: default; }
 
 dialog {
     width: min(520px, 92vw);
@@ -136,25 +137,24 @@ dialog.loading::backdrop { background: rgba(0, 0, 0, 0.5); }
 .mode-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
 .mode-label { flex: 0 0 130px; color: var(--muted); font-size: 14px; }
 .mode-switch label.checkbox { white-space: nowrap; margin: 0; }
-.source-form .result { margin: 12px 0 0; font-weight: 600; }
 dialog.wide { width: min(1200px, 96vw); }
-/* Окно редактора во весь экран без прокрутки (§98): строка заголовка, под ней редактор на всю оставшуюся высоту. */
+/* Окно редактора во весь экран без прокрутки (§98): строка заголовка, под ней редактор на всю оставшуюся высоту;
+   поле текста, предпросмотр и «Оригинал» — на всю высоту редактора (.editor). */
 dialog.fit[open] { display: flex; flex-direction: column; height: 94vh; max-height: 94vh; }
 dialog.fit form { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dialog-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
 .dialog-head h2 { margin: 0; }
 .dialog-head .checkbox, .dialog-head .hint { margin: 0; }
-.dialog-head .pane-toggle { flex: 1; margin: 0; align-items: center; }
+.dialog-head .pane-toggle { flex: 1; }
 dialog.fit .editor { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
-dialog.fit .editor textarea, dialog.fit .editor .preview, dialog.fit .original { height: 100%; resize: none; }
 dialog.fit .actions { margin-top: 12px; }
 .editor { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
 .editor textarea {
-    width: 100%; height: 60vh; padding: 8px; resize: vertical;
+    width: 100%; height: 100%; padding: 8px; resize: none;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.5;
     border: 1px solid var(--line); border-radius: 6px;
 }
-.editor .preview { height: 60vh; overflow: auto; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; }
+.editor .preview { height: 100%; overflow: auto; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; }
 .pages { display: flex; gap: 12px; }
 .pages label { flex: 1; }
 
@@ -170,17 +170,16 @@ dialog.fit .actions { margin-top: 12px; }
 .editor .preview { position: relative; }
 
 /* Колонка «Оригинал» редактора (§86): страница PDF по ширине колонки, рамка выделения и подсветка строки поверх. */
-.pane-toggle { display: flex; justify-content: flex-end; align-items: flex-start; gap: 4px; margin-top: 8px; }
+.pane-toggle { display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
 /* Пометки «проверить» (§90, §92): число и «Следующая» над редактором — к месту в тексте и странице оригинала. */
 .doubts { display: flex; align-items: center; gap: 8px; margin-right: auto; font-size: 13px; }
 .doubts[hidden] { display: none; }
 .doubts .doubts-title { font-weight: 600; color: var(--danger); align-self: center; }
 .doubts button { padding: 2px 8px; font-size: 13px; }
 .pane-toggle button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-.original { display: flex; flex-direction: column; height: 60vh; border: 1px solid var(--line); border-radius: 6px; }
+.original { display: flex; flex-direction: column; height: 100%; border: 1px solid var(--line); border-radius: 6px; }
 .original[hidden] { display: none; }
 .original-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; border-bottom: 1px solid var(--line); font-size: 14px; }
-.original-bar input[type="number"] { width: 5em; }
 /* Панель «Оригинал» внутри формы: поля и подписи — в строку, а не по правилам формы (.source-form: блоком на всю ширину). */
 .source-form .original-bar label { display: inline-flex; align-items: center; gap: 4px; margin: 0; color: var(--text); font-size: 14px; }
 .source-form .original-bar input { display: inline-block; width: auto; margin: 0; padding: 4px 6px; }
@@ -188,7 +187,7 @@ dialog.fit .actions { margin-top: 12px; }
 .source-form .original-bar input[type="number"] { width: 5em; }
 .original-file { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer;
     max-width: 18em; white-space: nowrap; overflow: hidden; }
-.original-file span { overflow: hidden; text-overflow: ellipsis; }
+.original-file span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .original-status { margin: 0; padding: 2px 6px; min-height: 1.6em; font-size: 13px; color: var(--muted);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .original-view { flex: 1; overflow-x: auto; overflow-y: scroll; }
@@ -243,6 +242,9 @@ dialog.quiz header h2 { margin: 0; font-size: 20px; }
 .plan-text { margin: 4px 0 8px 20px; }
 .plan-text ul { margin: 0; padding-left: 20px; }
 .plan-text > :first-child { margin-top: 0; }
+/* Метка материала из библиотеки в плане (§110): видно, что материал — из Библиотеки, а не просто книга. */
+.library-mark { display: inline-block; margin-right: 4px; padding: 0 6px; border-radius: 4px; font-size: 0.8em;
+    line-height: 1.6; background: #ddf4ff; color: var(--accent); }
 
 /* Окно «Вставить из библиотеки»: источники и оглавление — кнопки, похожие на ссылки; список прокручивается. */
 dialog.picker { width: min(720px, 96vw); }
@@ -251,7 +253,12 @@ dialog.picker { width: min(720px, 96vw); }
 .picker-bar { display: flex; gap: 12px; align-items: center; }
 .picker-filter { flex: 1; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
 .picker-list { list-style: none; margin: 0; padding-left: 0; }
-.picker-list .picker-list { padding-left: 20px; }
+.picker-list .picker-list { display: none; padding-left: 20px; }
+/* Свёрнутое дерево (§111): вложенные видны у раскрытого раздела (open) или у раздела с совпадением поиска (found). */
+.picker-list li.open > .picker-list, .picker-list li.found > .picker-list { display: block; }
+.picker-list li:not(:has(> .picker-toggle)) { padding-left: 20px; }
+.picker-toggle { width: 20px; padding: 0; border: none; background: none; color: var(--muted); cursor: pointer; font: inherit; }
+.picker-list li.open > .picker-toggle, .picker-list li.found > .picker-toggle { transform: rotate(90deg); }
 button.link { background: none; border: none; padding: 2px 0; color: var(--accent); text-align: left; cursor: pointer; font: inherit; }
 button.link:hover { text-decoration: underline; }
 

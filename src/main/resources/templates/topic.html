@@ -34,14 +34,14 @@
     <form th:replace="~{fragments/topic-form :: form(@{/study/topics/{id}(id=${topic.id()})}, 'Сохранить')}"></form>
 </dialog>
 
-<dialog id="plan-editor" class="wide">
-    <h2>План</h2>
+<!-- Редактор плана — как «Изменить» у узла (§98, §102): во весь экран без прокрутки, без пояснительного текста. -->
+<dialog id="plan-editor" class="wide fit">
     <form method="post" th:action="@{/study/topics/{id}/plan(id=${topic.id()})}" class="source-form">
-        <p class="hint">Заголовки — узлы плана: <code>#</code> — верхний уровень (блок или этап), <code>##</code> и
-            мельче — вложенные. Под заголовком — материалы строками списка <code>- 📘 [Название](ссылка)</code>;
-            всё, что написано под заголовком, показывается в плане как есть. Строки и целые части переставляются
-            вырезанием и вставкой.</p>
-        <p><button type="button" class="secondary" data-picker-open="plan-picker">Вставить из библиотеки</button></p>
+        <div class="dialog-head">
+            <h2>План</h2>
+            <button type="button" class="secondary" data-picker-open="plan-picker"
+                    title="Поставьте курсор в пункт плана — материал встанет в него">Вставить из библиотеки</button>
+        </div>
         <div class="editor">
             <textarea id="plan-markdown" name="markdown" th:text="${planText}" spellcheck="false" data-preview="plan-preview"
                       th:attr="data-preview-url=@{/markdown/preview}"></textarea>
@@ -82,15 +82,10 @@
 </dialog>
 
 <dialog id="plan-dialog">
-    <h2>Загрузить из файла</h2>
-    <p>Файл Markdown (<code>.md</code>). Первым узлом «Источники» — рекомендованные источники из части файла до
-        заголовка «… Учебный план» (название и ссылка, без оценок) и строка «Обозначения»; дальше план: заголовки —
-        блоки, этапы и разделы, строки со ссылками и пункты списка — материалы; остальной текст не берётся. Результат
-        откроется в редакторе; план заменится только по «Сохранить».</p>
-    <p th:unless="${plan.isEmpty()}" class="error">Текущий план — вместе со вставками из библиотеки и правками —
-        будет заменён текстом из файла.</p>
+    <h2>Загрузить план из файла</h2>
+    <p th:unless="${plan.isEmpty()}" class="error">План откроется в редакторе; текущий план заменится им по «Сохранить».</p>
     <form method="post" enctype="multipart/form-data" th:action="@{/study/topics/{id}/plan/file(id=${topic.id()})}" class="source-form">
-        <input type="file" name="file" accept=".md,text/markdown" required>
+        <label>Файл учебного плана (.md) <input type="file" name="file" accept=".md,text/markdown" required></label>
         <p class="error" th:if="${planProblem}" th:text="${planProblem}"></p>
         <div class="actions">
             <button type="submit">Загрузить</button>

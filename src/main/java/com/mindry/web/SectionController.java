@@ -60,8 +60,8 @@ public class SectionController {
      *
      * @param id   номер раздела
      * @param plan тема учебного плана, из которого открыт раздел, или {@code null} — открыт из библиотеки; тогда
-     *             листание только внутри {@code from}, крошки — «План «…»» и разделы от {@code from}, за последней
-     *             страницей — «Вернуться в план»; неизвестная тема — 404
+     *             листание только внутри {@code from}, вверху — «← Вернуться в план …» и разделы от {@code from},
+     *             за последней страницей — «Вернуться в план … →»; неизвестная тема — 404
      * @param from раздел, на который ссылается план; {@code null} — сам {@code id}
      */
     @GetMapping("/sections/{id}")
@@ -69,7 +69,7 @@ public class SectionController {
                        @RequestParam(required = false) Long from, Model model) {
         // Открыт из учебного плана (?plan=тема&from=раздел из плана): листание только внутри раздела из плана,
         // ссылки страницы несут ту же пометку, за последней страницей — «Вернуться в план».
-        String planQuery = plan == null ? "" : "?plan=" + plan + "&from=" + (from == null ? id : from);
+        String planQuery = planQuery(plan, from, id);
         long page = sections.pageOf(id);
         if (page != id) {
             return "redirect:/sections/" + page + planQuery + "#section-" + id;
@@ -90,7 +90,8 @@ public class SectionController {
     /**
      * Сохраняет узел из окна «Изменить»: название, текст и заголовки внутри текста вместе с флажком «Вопросы» — одной
      * транзакцией ({@link QuizService#saveNode}). Отказ (текст без заголовка узла, правила флажка) — окно открывается
-     * снова с текстом пользователя и ошибкой; не сохраняется ничего.
+     * снова с текстом пользователя и ошибкой; не сохраняется ничего. Страница, открытая из учебного плана, после
+     * сохранения открывается снова в плане: пометка плана приходит в адресе формы ({@link SectionForm#getPlan}).
      *
      * @return страница раздела или она же с открытым окном и ошибкой
      */
@@ -99,14 +100,22 @@ public class SectionController {
                          BindingResult binding, Model model) {
         try {
             quiz.saveNode(id, form.getMarkdown(), form.isQuiz());
-            return "redirect:/sections/" + id;
+            return "redirect:/sections/" + id + planQuery(form.getPlan(), form.getFrom(), id);
         } catch (QuizException refused) {
             binding.rejectValue("quiz", "refused", String.join(" ", refused.problems()));
-            return render(model, sections.reading(id), EDIT_DIALOG);
         } catch (ImportException refused) {
             binding.rejectValue("markdown", "refused", refused.getMessage());
-            return render(model, sections.reading(id), EDIT_DIALOG);
         }
+        model.addAttribute("planQuery", planQuery(form.getPlan(), form.getFrom(), id));
+        return render(model, sections.reading(id), EDIT_DIALOG);
+    }
+
+    /**
+     * @return пометка учебного плана для адреса страницы раздела {@code ?plan=…&from=…}; без темы — пустая строка
+     *         ({@code from} не задан — сам раздел)
+     */
+    private static String planQuery(Long plan, Long from, long id) {
+        return plan == null ? "" : "?plan=" + plan + "&from=" + (from == null ? id : from);
     }
 
     /**

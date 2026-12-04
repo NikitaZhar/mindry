@@ -1,8 +1,13 @@
 package com.mindry.study;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+import org.jsoup.nodes.TextNode;
 import org.springframework.stereotype.Service;
 
 import com.mindry.library.OutlineNode;
@@ -18,6 +23,12 @@ public class PlanService {
 
     /** Знак порядка байтов UTF-8 в начале файла, который ставят некоторые редакторы. */
     private static final String BYTE_ORDER_MARK = "﻿";
+    /** Класс метки материала из библиотеки в HTML плана — для оформления. */
+    private static final String LIBRARY_MARK_CLASS = "library-mark";
+    /** Метка вместо значка при показе плана: видно, что материал — из Библиотеки, а не просто книга (§110). */
+    private static final String LIBRARY_MARK_LABEL = "Библиотека";
+    /** Значок как разделитель текста ({@link String#split}): без особых знаков регулярного выражения. */
+    private static final String LIBRARY_MARK_SPLIT = java.util.regex.Pattern.quote(PlanText.LIBRARY_MARK);
 
     private final PlanRepository repository;
     private final SectionService sections;
@@ -109,9 +120,49 @@ public class PlanService {
                 .toList();
     }
 
-    /** @return HTML текста; ссылки на разделы библиотеки — с пометкой плана ({@link PlanText#withPlanContext}) */
+    /**
+     * @return HTML текста; ссылки на разделы библиотеки — с пометкой плана ({@link PlanText#withPlanContext}); значок
+     *         материала из библиотеки — метка «Библиотека» ({@code span.library-mark}, §103, §110)
+     */
     private static String html(String markdown, long topicId, java.util.Set<Long> existing) {
         return markdown.isEmpty() ? ""
-                : Markdown.toHtml(PlanText.withPlanContext(PlanText.withDeletedMarked(markdown, existing), topicId));
+                : withLibraryMarks(Markdown.toHtml(PlanText.withPlanContext(PlanText.withDeletedMarked(markdown, existing), topicId)));
+    }
+
+    /**
+     * Значок материала из библиотеки в тексте заменяется меткой «Библиотека» ({@code span.library-mark}); в значениях
+     * атрибутов (адрес, подпись ссылки) значок остаётся как есть — замена строки по всему HTML разорвала бы атрибут.
+     * В сохранённом тексте плана значок не меняется.
+     *
+     * @param html очищенный HTML ({@link Markdown#toHtml})
+     * @return тот же HTML; без значка — без изменений
+     */
+    private static String withLibraryMarks(String html) {
+        if (!html.contains(PlanText.LIBRARY_MARK)) {
+            return html;
+        }
+        Document document = Jsoup.parseBodyFragment(html);
+        document.outputSettings().prettyPrint(false);
+        List<TextNode> texts = new ArrayList<>();
+        document.body().traverse((node, depth) -> {
+            if (node instanceof TextNode text && text.getWholeText().contains(PlanText.LIBRARY_MARK)) {
+                texts.add(text);
+            }
+        });
+        // Текст с значком заменяется кусками: текст — метка в span — текст …; значок в начале или в конце узла —
+        // пустой кусок не вставляется.
+        for (TextNode text : texts) {
+            String[] pieces = text.getWholeText().split(LIBRARY_MARK_SPLIT, -1);
+            for (int index = 0; index < pieces.length; index++) {
+                if (index > 0) {
+                    text.before(new Element("span").addClass(LIBRARY_MARK_CLASS).text(LIBRARY_MARK_LABEL));
+                }
+                if (!pieces[index].isEmpty()) {
+                    text.before(new TextNode(pieces[index]));
+                }
+            }
+            text.remove();
+        }
+        return document.body().html();
     }
 }

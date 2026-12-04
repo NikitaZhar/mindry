@@ -127,6 +127,13 @@ class MarkdownTest {
     }
 
     @Test
+    void calloutMarkWithHardBreakKeepsKindTitle() {
+        String html = Markdown.toHtml("> [!NOTE]\\\n> Body text.\n");
+
+        assertThat(html).contains("<p class=\"callout-title\">Note</p>", "Body text.").doesNotContain("<br");
+    }
+
+    @Test
     void previewMarksTopBlocksWithTheirFirstLine() {
         String html = Markdown.previewHtml("# Title\n\nText\n\n```java\nint a;\n```\n");
 

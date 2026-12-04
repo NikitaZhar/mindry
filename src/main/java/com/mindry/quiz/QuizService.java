@@ -83,11 +83,11 @@ public class QuizService {
         Section node = sections.section(nodeId);
         String title = node.heading().title();
         if (!node.page()) {
-            throw new QuizException(List.of("«" + title + "» — заголовок внутри текста: флажок ставится на узел со своей страницей."));
+            throw new QuizException(List.of("«" + title + "» — заголовок внутри текста: блок вопросов вставляется в узел со своей страницей."));
         }
         sections.blockOf(nodeId).ifPresent(owner -> {
             throw new QuizException(List.of(owner.id() == nodeId
-                    ? "У «" + title + "» уже есть флажок «Вопросы»."
+                    ? "У «" + title + "» уже есть блок вопросов."
                     : "«" + title + "» уже в блоке вопросов «" + owner.heading().title()
                       + "»; вложенных блоков нет — сначала разделите тот блок по разделам или уберите его вопросы."));
         });
@@ -323,7 +323,7 @@ public class QuizService {
     private Section requireBlock(long nodeId) {
         Section section = sections.section(nodeId);
         if (!section.quiz()) {
-            throw new QuizException(List.of("У «" + section.heading().title() + "» нет флажка «Вопросы»."));
+            throw new QuizException(List.of("У «" + section.heading().title() + "» нет блока вопросов."));
         }
         return section;
     }

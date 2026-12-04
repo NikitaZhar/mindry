@@ -43,7 +43,12 @@ final class Callouts {
             String whole = text.getWholeText();
             // Строка метки продолжается разметкой («… not *The Design*. The book …»): заголовок — вся строка до переноса,
             // а не только текст до первого выделения, иначе выделение с остатком строки уходило в следующий абзац.
-            boolean lineGoesOn = mark.end() == whole.length() && !whole.endsWith("\n") && text.nextSibling() != null;
+            Node after = text.nextSibling();
+            boolean lineBreak = after instanceof Element element && element.tagName().equals("br");
+            if (lineBreak && mark.end() == whole.length()) {
+                after.remove();   // «[!NOTE]» и жёсткий перенос: строка метки кончилась, заголовок — по виду врезки
+            }
+            boolean lineGoesOn = mark.end() == whole.length() && !whole.endsWith("\n") && !lineBreak && after != null;
             Element heading = new Element("p").addClass("callout-title");
             heading.appendText(mark.group(2).isBlank() && !lineGoesOn ? capitalized(kind)
                     : lineGoesOn ? mark.group(2).stripLeading() : mark.group(2).strip());

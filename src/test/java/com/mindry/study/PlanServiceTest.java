@@ -71,9 +71,26 @@ class PlanServiceTest {
         assertThat(plan.leadingHtml()).contains("Вступление");
         assertThat(plan.items()).extracting(PlanItem::title).containsExactly("Этап 1");
         PlanItem stage = plan.items().get(0);
-        assertThat(stage.html()).contains("/sections/45?plan=7", "from=45");
+        assertThat(stage.html()).contains("/sections/45?plan=7", "from=45", "<span class=\"library-mark\">Библиотека</span>");
         assertThat(stage.children()).singleElement().satisfies(section -> assertThat(section.html()).isEmpty());
         assertThat(service.plan(7, "").isEmpty()).isTrue();
+    }
+
+    @Test
+    void libraryMarkAtEndOfTextIsWrappedToo() {
+        when(sections.existing(java.util.Set.of(45L))).thenReturn(java.util.Set.of(45L));
+        Plan plan = service.plan(7, "# Этап\n- 📖[Глава](/sections/45)\n- **📖**\n- Обозначения: 📘 · 📖\n");
+
+        assertThat(plan.items().get(0).html()).contains("<span class=\"library-mark\">Библиотека</span><a",
+                "<strong><span class=\"library-mark\">Библиотека</span></strong>", "📘 · <span class=\"library-mark\">Библиотека</span>");
+    }
+
+    @Test
+    void libraryMarkInLinkTitleStaysInsideAttribute() {
+        Plan plan = service.plan(7, "# Этап\n- Тема — [сайт](https://site.org/ \"📖 подпись\")\n");
+
+        assertThat(plan.items().get(0).html()).contains("title=\"📖 подпись\"", ">сайт</a>")
+                .doesNotContain("library-mark");
     }
 
     @Test
