@@ -72,8 +72,10 @@
         </span>
     </nav>
 
-    <!-- HTML очищен при сохранении (SafeHtml, разрешённые теги jsoup), поэтому выводится без экранирования. -->
-    <article class="unit" th:if="${ownText or !reading.parts().isEmpty()}">
+    <!-- HTML очищен при сохранении (SafeHtml, разрешённые теги jsoup), поэтому выводится без экранирования.
+         data-edit-dialog — двойной щелчок по тексту открывает окно «Изменить» на этом месте (app.js); из плана правки нет. -->
+    <article class="unit" th:if="${ownText or !reading.parts().isEmpty()}"
+             th:attr="data-edit-dialog=${planTopic == null ? 'edit-dialog' : null}">
         <th:block th:if="${ownText}" th:utext="${reading.html()}"></th:block>
         <section th:each="part : ${reading.parts()}" th:id="'section-' + ${part.section().id()}" class="part">
             <h2 th:if="${part.level() == 2}" th:text="${part.section().heading().title()}">Подраздел</h2>
@@ -102,34 +104,26 @@
     </nav>
 </main>
 
-<dialog id="edit-dialog" class="wide">
-    <h2>Изменить</h2>
+<!-- Окно «Изменить» помещается в экран без прокрутки (класс fit, §98): название, флажок «Вопросы» и переключатель
+     правой колонки — одной строкой; пояснения к флажку — подсказкой при наведении (title), на виду только
+     предупреждение об удалении вопросов. -->
+<dialog id="edit-dialog" class="wide fit">
     <form method="post" th:action="@{/sections/{id}(id=${reading.section().id()})}" th:object="${editForm}" class="source-form">
-        <p class="hint">Текст узла с заголовками внутри: первый заголовок <code>#</code> — название узла,
-            <code>##</code> и глубже — заголовки внутри его текста; добавленный заголовок появится, удалённый — удалится
-            вместе с вопросами к нему. Отдельные узлы под ним правятся на своих страницах. Рисунок без ссылки в тексте
-            удаляется. Повторный импорт с сайта заменит правки. Картинка из буфера (⌘V) встаёт на место курсора или
-            вместо выделенного текста — так неверно распознанная схема или таблица заменяется снимком оригинала. Справа —
-            предпросмотр или «Оригинал»: страница книги рядом с текстом, область обводится мышью и вставляется.
-            «Проверить: N» над текстом — места, где разбор PDF, вероятно, ошибся: «Следующая» выделяет пометку и
-            открывает страницу оригинала; «Исправить» ставит вместо неё текст книги (⌘Z отменяет), или поправьте руками и
-            удалите пометку.</p>
-        <!-- Флажок «Вопросы» (§0б, п. 11–15): блок вопросов — текст узла и всё под ним; вложенных блоков нет. -->
-        <label class="checkbox"><input type="checkbox" th:field="*{quiz}"
-               th:disabled="${!reading.ownBlock() and !reading.canAddBlock()}"> Вопросы</label>
+        <div class="dialog-head">
+            <h2>Изменить</h2>
+            <!-- Флажок «Вопросы» (§0б, п. 11–15): блок вопросов — текст узла и всё под ним; вложенных блоков нет. -->
+            <label class="checkbox"
+                   th:title="${reading.ownBlock()} ? 'Блок вопросов — текст узла и всё под ним'
+                           : (${reading.canAddBlock()} ? (${reading.block().below().isEmpty()} ? 'Блок вопросов — текст узла и всё под ним'
+                               : 'Блоки ниже (' + ${#strings.listJoin(reading.block().below().![heading().title()], ', ')} + ') соберутся в этот, их вопросы и история ответов сохранятся')
+                           : (${reading.block().owner() != null} ? 'Узел внутри блока вопросов «' + ${reading.block().owner().heading().title()} + '» — вложенных блоков нет'
+                               : 'Ни у узла, ни под ним нет текста для вопросов'))"><input type="checkbox" th:field="*{quiz}"
+                   th:disabled="${!reading.ownBlock() and !reading.canAddBlock()}"> Вопросы</label>
+            <span class="hint" th:if="${reading.ownBlock()}">снять — вопросы
+                (<span th:text="${quiz != null ? quiz.total() : 0}">0</span>) и история ответов удалятся</span>
+            <div th:replace="~{fragments/original :: toggle}"></div>
+        </div>
         <p class="error" th:if="${#fields.hasErrors('quiz')}" th:errors="*{quiz}"></p>
-        <p class="hint" th:if="${reading.ownBlock()}">Снять флажок — вопросы блока
-            (<span th:text="${quiz != null ? quiz.total() : 0}">0</span>) и история ответов удалятся.</p>
-        <p class="hint" th:if="${reading.canAddBlock() and reading.block().below().isEmpty()}">Блок вопросов — текст
-            узла и всё под ним.</p>
-        <p class="hint" th:if="${reading.canAddBlock() and !reading.block().below().isEmpty()}">Блок вопросов — текст
-            узла и всё под ним; блоки ниже (<span th:text="${#strings.listJoin(reading.block().below().![heading().title()], ', ')}">…</span>)
-            соберутся в него, их вопросы и история ответов сохранятся.</p>
-        <p class="hint" th:if="${reading.block().owner() != null and !reading.ownBlock()}">Узел внутри блока вопросов
-            «<span th:text="${reading.block().owner().heading().title()}">…</span>» — вложенных блоков нет.</p>
-        <p class="hint" th:if="${reading.block().owner() == null and !reading.canAddBlock()}">Ни у узла, ни под ним нет
-            текста для вопросов.</p>
-        <div th:replace="~{fragments/original :: toggle}"></div>
         <div class="editor">
             <textarea th:field="*{markdown}" spellcheck="false" data-preview="edit-preview"
                       th:attr="data-preview-url=@{/markdown/preview},

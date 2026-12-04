@@ -448,10 +448,10 @@ function uploadImage(editor, image, start, end) {
 // Колонка «Оригинал» редактора текста (<section class="original"> в .editor, §86). Текст всегда слева; переключатель
 // .pane-toggle над редактором показывает справа предпросмотр или оригинал. Файл книги выбирает пользователь: pdf.js
 // (Mozilla, WebJar) читает его в браузере, на сервер файл не уходит. Видна одна страница по ширине колонки.
-// Синхронно: курсор переходит в другой абзац — в тексте книги ищутся первые слова абзаца (короткий абзац или рисунок —
+// Синхронно всегда (флажка нет, §100): курсор переходит в другой абзац — в тексте книги ищутся первые слова абзаца (короткий абзац или рисунок —
 // абзац выше), открывается ближайшая к открытой страница, где они есть, найденная строка подсвечивается. Текст страниц
 // читается в фоне от открытой страницы в обе стороны; пока книга не прочитана, поиск идёт по прочитанным страницам и
-// повторяется по мере чтения. Поле «Найти в книге…» — Enter: следующая страница с набранным текстом. Рамка мышью на
+// повторяется по мере чтения; не нашлось — страницу листают ◀ ▶ или номером. Рамка мышью на
 // странице → «Вставить»: область рисуется заново крупнее (ORIGINAL_CROP_SCALE) и уходит на сервер как картинка из
 // буфера (uploadImage) — встаёт в текст на место курсора или вместо выделенного текста.
 const ORIGINAL_CROP_SCALE = 2;          // вырезка — 2 точки картинки на точку PDF (144 на дюйм): чётко и на Retina
@@ -529,9 +529,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const editor = pane.closest('.editor').querySelector('textarea');
         const preview = pane.closest('.editor').querySelector('.preview');
         const toggle = pane.closest('form').querySelector('.pane-toggle');
-        const [file, prev, next, pageField, count, search, sync, status, view, sheet, canvas, mark, frame, insert] =
-            ['file', 'prev', 'next', 'page', 'count', 'search', 'sync', 'status', 'view', 'sheet', 'canvas', 'mark',
-                'frame', 'insert'].map(name => pane.querySelector('[data-original-' + name + ']'));
+        const [file, name, prev, next, pageField, count, status, view, sheet, canvas, mark, frame, insert] =
+            ['file', 'name', 'prev', 'next', 'page', 'count', 'status', 'view', 'sheet', 'canvas', 'mark',
+                'frame', 'insert'].map(key => pane.querySelector('[data-original-' + key + ']'));
+        const fileLabel = name.textContent;
         const pageKey = ORIGINAL_PAGE_KEY + pane.dataset.sourceId;
         let pdfjs;
         let doc = null;
@@ -651,7 +652,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         async function syncNow() {
-            if (!doc || pane.hidden || !sync.checked) {
+            if (!doc || pane.hidden) {
                 return;
             }
             const probe = probeAt(editor.value, editor.selectionStart);
@@ -663,7 +664,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (missed) {
                 status.textContent = read < doc.numPages
                     ? 'Абзац у курсора пока не найден' + readNote() + '.'
-                    : 'Абзац у курсора в книге не найден — найдите место поиском.';
+                    : 'Абзац у курсора в книге не найден — найдите страницу листанием или номером.';
                 return;
             }
             lastProbe = probe;
@@ -705,7 +706,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (missed) {
                         await syncNow();
                     } else if (read === total) {
-                        status.textContent = 'Книга прочитана: синхронизация и поиск — по всем ' + total + ' стр.';
+                        status.textContent = 'Книга прочитана: синхронизация — по всем ' + total + ' стр.';
                     }
                 }
             }
@@ -731,7 +732,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!chosen) {
                 return;
             }
-            status.textContent = 'Открывается «' + chosen.name + '»…';
+            name.textContent = chosen.name;
+            name.parentElement.title = chosen.name;
+            status.textContent = 'Открывается…';
             reading++;
             try {
                 pdfjs ??= await import(pane.dataset.pdfjsUrl);
@@ -741,6 +744,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 doc = await pdfjs.getDocument({data: new Uint8Array(await chosen.arrayBuffer()), isEvalSupported: false}).promise;
             } catch (error) {
                 doc = null;
+                name.textContent = fileLabel;
                 status.textContent = 'Файл не открылся: ' + error.message;
                 return;
             }
@@ -750,7 +754,7 @@ document.addEventListener('DOMContentLoaded', () => {
             read = 0;
             lastProbe = null;
             await show(Number(pane.dataset.startPage) || storedPage() || 1);
-            status.textContent = 'Книга открыта: текст страниц читается для синхронизации и поиска.';
+            status.textContent = 'Книга открыта: текст страниц читается для синхронизации.';
             readTexts(reading);
             syncNow();
         });
@@ -771,25 +775,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 event.preventDefault();
                 manual(Number(pageField.value));
             }
-        });
-        search.addEventListener('keydown', event => {
-            if (event.key !== 'Enter') {
-                return;
-            }
-            event.preventDefault();
-            const needle = searchText(search.value);
-            if (!doc || !needle) {
-                return;
-            }
-            const pages = pagesWith(needle);
-            const found = pages.find(number => number > current) ?? pages[0];
-            if (found === undefined) {
-                status.textContent = '«' + search.value + '» не найдено' + readNote() + '.';
-                return;
-            }
-            lastProbe = null;
-            status.textContent = '«' + search.value + '»: стр. ' + found + ' (страниц с ним — ' + pages.length + ')' + readNote() + '.';
-            goTo(found, needle);
         });
         ['keyup', 'mouseup', 'input'].forEach(name => editor.addEventListener(name, scheduleSync));
 
@@ -968,6 +953,152 @@ document.addEventListener('DOMContentLoaded', () => {
             timer = setTimeout(render, DOUBT_DELAY_MS);
         });
         render();
+    });
+});
+
+// Правка с места чтения (§96): двойной щелчок по слову на странице узла (<article data-edit-dialog="…">) открывает окно
+// «Изменить» с этим словом, выделенным в тексте Markdown. Страница показывает сохранённый HTML без номеров строк, а
+// предпросмотр окна — тот же текст с номерами строк блоков (data-line). Блок страницы, по которому щёлкнули, находится в
+// предпросмотре по совпадающему тексту (при одинаковых блоках — по их порядку), его строки — от data-line до начала
+// следующего блока; слово ищется в этих строках тем же по счёту, что на странице. Не нашлось слово — курсор в начале
+// блока; не нашёлся блок — окно открывается как кнопкой «Изменить».
+const normalized = text => text.replace(/\s+/g, ' ').trim();
+/** Сколько держится подсветка блока, к которому страница вернулась после сохранения. */
+const RETURN_MARK_MS = 2000;
+
+/** Блок страницы под элементом: прямой потомок article или section.part (абзац, список, код, таблица, заголовок). */
+function readingBlock(node, article) {
+    for (let element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement; element && element !== article;
+         element = element.parentElement) {
+        const parent = element.parentElement;
+        if (parent === article || (parent.matches('section.part') && parent.parentElement === article)) {
+            return element.matches('section.part, form') ? null : element;
+        }
+    }
+    return null;
+}
+
+/** Блоки страницы по порядку — как в предпросмотре: без обёрток section.part и кнопок «Выделить». */
+function readingBlocks(article) {
+    return Array.from(article.querySelectorAll(':scope > *, :scope > section.part > *'))
+        .filter(element => !element.matches('section.part, form'));
+}
+
+/** Сколько раз word встречается в text (без наложений). */
+function occurrences(text, word) {
+    let count = 0;
+    for (let index = text.indexOf(word); index >= 0; index = text.indexOf(word, index + word.length)) {
+        count++;
+    }
+    return count;
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('article[data-edit-dialog]').forEach(article => {
+        const dialog = document.getElementById(article.dataset.editDialog);
+        const editor = dialog && dialog.querySelector('textarea[data-preview]');
+        if (!editor) {
+            return;
+        }
+        const preview = document.getElementById(editor.dataset.preview);
+        article.addEventListener('dblclick', event => {
+            if (event.target.closest('a, button, img')) {
+                return;
+            }
+            const block = readingBlock(event.target, article);
+            const selection = window.getSelection();
+            const word = selection.rangeCount ? selection.toString().trim() : '';
+            let before = '';
+            if (block && selection.rangeCount) {
+                const range = document.createRange();
+                range.setStart(block, 0);
+                range.setEnd(selection.getRangeAt(0).startContainer, selection.getRangeAt(0).startOffset);
+                before = range.toString();
+            }
+            dialog.showModal();
+            if (!block) {
+                return;
+            }
+            const text = normalized(block.textContent);
+            const order = readingBlocks(article).filter(each => normalized(each.textContent) === text).indexOf(block);
+            const lined = Array.from(preview.querySelectorAll('[data-line]')).filter(each => !each.closest('.footnotes'));
+            const same = lined.filter(each => normalized(each.textContent) === text);
+            const target = same[Math.max(order, 0)] ?? same[0]
+                ?? lined.find(each => text.length > 0 && normalized(each.textContent).includes(text.slice(0, 60)));
+            if (!target) {
+                return;
+            }
+            const first = Number(target.dataset.line);
+            const next = lined.map(each => Number(each.dataset.line)).filter(line => line > first).sort((a, b) => a - b)[0];
+            const lines = editor.value.split('\n');
+            const start = lines.slice(0, first).reduce((sum, line) => sum + line.length + 1, 0);
+            const end = next === undefined ? editor.value.length
+                : lines.slice(0, next).reduce((sum, line) => sum + line.length + 1, 0);
+            let from = start;
+            let to = start;
+            if (word) {
+                const chunk = editor.value.slice(start, end);
+                let index = -1;
+                for (let skip = occurrences(before, word); skip >= 0; skip--) {
+                    index = chunk.indexOf(word, index + 1);
+                    if (index < 0) {
+                        break;
+                    }
+                }
+                if (index < 0) {
+                    index = chunk.indexOf(word);
+                }
+                if (index >= 0) {
+                    from = start + index;
+                    to = from + word.length;
+                }
+            }
+            editor.focus();
+            editor.setSelectionRange(from, to);
+            editor.dataset.cursorPlaced = 'true';
+            const line = editor.value.slice(0, from).split('\n').length - 1;
+            editor.scrollTop = Math.max(0, (lineOffsets(editor)[line] || 0) - editor.clientHeight / 3);
+            editor.dispatchEvent(new Event('scroll'));
+        });
+        // Возврат к месту правки (§97). При «Сохранить» запоминается блок предпросмотра у курсора (его текст и порядок
+        // среди блоков с тем же текстом) и прокрутка страницы; после сохранения страница открывается заново, блок
+        // ищется среди блоков страницы — показывается посреди экрана с подсветкой; не нашёлся — прежняя прокрутка.
+        // Хранилище вкладки (sessionStorage) — только до следующей загрузки этой страницы; недоступно — без возврата.
+        const key = 'mindry-return:' + location.pathname;
+        editor.form.addEventListener('submit', () => {
+            const line = editor.value.slice(0, editor.selectionStart).split('\n').length - 1;
+            const lined = Array.from(preview.querySelectorAll('[data-line]')).filter(each => !each.closest('.footnotes'));
+            const at = lined.filter(each => Number(each.dataset.line) <= line)
+                .sort((a, b) => Number(b.dataset.line) - Number(a.dataset.line))[0];
+            const text = at ? normalized(at.textContent) : '';
+            const order = lined.filter(each => normalized(each.textContent) === text).indexOf(at);
+            try {
+                sessionStorage.setItem(key, JSON.stringify({text, order, scroll: window.scrollY}));
+            } catch (ignored) {
+                // хранилище недоступно — после сохранения страница откроется с начала
+            }
+        });
+        let saved = null;
+        try {
+            saved = JSON.parse(sessionStorage.getItem(key));
+            sessionStorage.removeItem(key);
+        } catch (ignored) {
+            // нет записи или хранилище недоступно
+        }
+        if (!saved || dialog.open) {
+            return;
+        }
+        const blocks = readingBlocks(article);
+        const same = blocks.filter(each => normalized(each.textContent) === saved.text);
+        const found = same[Math.max(saved.order, 0)] ?? same[0]
+            ?? blocks.find(each => saved.text && normalized(each.textContent).startsWith(saved.text.slice(0, 60)));
+        if (found) {
+            found.scrollIntoView({block: 'center'});
+            found.classList.add('edited');
+            setTimeout(() => found.classList.remove('edited'), RETURN_MARK_MS);
+        } else {
+            window.scrollTo(0, saved.scroll || 0);
+        }
     });
 });
 

@@ -6,6 +6,8 @@
     --accent: #0969da;
     --danger: #cf222e;
     --surface: #f6f8fa;
+    --reading: #4b6479;     /* текст для чтения (страница узла, предпросмотр) — кроме кода и врезок */
+    --code-inline: #e8ecf0; /* фон `кода` в строке — заметнее, чем --surface */
 }
 
 * { box-sizing: border-box; }
@@ -97,11 +99,14 @@ dialog h2 { margin-top: 0; }
 
 /* Страница фрагмента */
 .source-link { margin: -8px 0 16px; font-size: 14px; }
-.unit { line-height: 1.6; }
+.unit { line-height: 1.6; color: var(--reading); }
+/* Блок, к которому страница вернулась после сохранения правки (app.js, §97): подсветка гаснет. */
+.unit > *, .unit .part > * { transition: background-color 1s; }
+.unit .edited { background-color: #fff8c5; }
 .unit img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 4px; }
 .unit pre { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 12px; overflow-x: auto; }
 .unit code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; }
-.unit :not(pre) > code { background: var(--surface); padding: 1px 4px; border-radius: 4px; }
+.unit :not(pre) > code { background: var(--code-inline); padding: 1px 4px; border-radius: 4px; }
 .unit table { border-collapse: collapse; margin: 12px 0; }
 .unit th, .unit td { border: 1px solid var(--line); padding: 6px 10px; vertical-align: top; text-align: left; }
 .unit .NOTE, .unit .TIP, .unit .IMPORTANT, .unit .WARNING, .unit .CAUTION {
@@ -109,7 +114,7 @@ dialog h2 { margin-top: 0; }
 }
 .unit .WARNING, .unit .CAUTION { border-left-color: var(--danger); background: #fff5f5; }
 .unit .NOTE > p:first-child, .unit .TIP > p:first-child, .unit .IMPORTANT > p:first-child,
-.unit .WARNING > p:first-child, .unit .CAUTION > p:first-child { font-weight: 600; margin-bottom: 4px; }
+.unit .WARNING > p:first-child, .unit .CAUTION > p:first-child { margin-bottom: 4px; }
 .unit .variant { border: 1px solid var(--line); border-radius: 6px; padding: 4px 14px; margin: 12px 0; }
 .unit .variant-label { font-weight: 600; color: var(--accent); margin: 8px 0 4px; }
 .pager { display: flex; justify-content: space-between; gap: 16px; margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--line); }
@@ -133,6 +138,16 @@ dialog.loading::backdrop { background: rgba(0, 0, 0, 0.5); }
 .mode-switch label.checkbox { white-space: nowrap; margin: 0; }
 .source-form .result { margin: 12px 0 0; font-weight: 600; }
 dialog.wide { width: min(1200px, 96vw); }
+/* Окно редактора во весь экран без прокрутки (§98): строка заголовка, под ней редактор на всю оставшуюся высоту. */
+dialog.fit[open] { display: flex; flex-direction: column; height: 94vh; max-height: 94vh; }
+dialog.fit form { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.dialog-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.dialog-head h2 { margin: 0; }
+.dialog-head .checkbox, .dialog-head .hint { margin: 0; }
+.dialog-head .pane-toggle { flex: 1; margin: 0; align-items: center; }
+dialog.fit .editor { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+dialog.fit .editor textarea, dialog.fit .editor .preview, dialog.fit .original { height: 100%; resize: none; }
+dialog.fit .actions { margin-top: 12px; }
 .editor { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
 .editor textarea {
     width: 100%; height: 60vh; padding: 8px; resize: vertical;
@@ -144,11 +159,13 @@ dialog.wide { width: min(1200px, 96vw); }
 .pages label { flex: 1; }
 
 /* Врезки Obsidian (> [!NOTE] …): вид — по классу callout-<вид> */
+/* Код и врезки — основным цветом текста, не цветом чтения (--reading); текст врезок не жирный. */
+.unit pre, .unit code, .unit .callout, .unit .NOTE, .unit .TIP, .unit .IMPORTANT, .unit .WARNING, .unit .CAUTION { color: var(--text); }
 .unit .callout { border-left: 4px solid var(--accent); background: #f0f6ff; padding: 4px 14px; margin: 12px 0; border-radius: 4px; }
 .unit .callout-tip, .unit .callout-success, .unit .callout-hint { border-left-color: #1a7f37; background: #effbf1; }
 .unit .callout-warning, .unit .callout-caution, .unit .callout-attention { border-left-color: #bf8700; background: #fff8e5; }
 .unit .callout-danger, .unit .callout-error, .unit .callout-bug { border-left-color: var(--danger); background: #fff5f5; }
-.unit .callout-title { font-weight: 600; margin: 6px 0 4px; }
+.unit .callout-title { margin: 6px 0 4px; }
 .unit blockquote { border-left: 4px solid var(--line); margin: 12px 0; padding: 0 14px; color: var(--muted); }
 .editor .preview { position: relative; }
 
@@ -164,8 +181,16 @@ dialog.wide { width: min(1200px, 96vw); }
 .original[hidden] { display: none; }
 .original-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; border-bottom: 1px solid var(--line); font-size: 14px; }
 .original-bar input[type="number"] { width: 5em; }
-.original-bar input[type="search"] { flex: 1; min-width: 8em; }
-.original .hint { margin: 4px 6px; }
+/* Панель «Оригинал» внутри формы: поля и подписи — в строку, а не по правилам формы (.source-form: блоком на всю ширину). */
+.source-form .original-bar label { display: inline-flex; align-items: center; gap: 4px; margin: 0; color: var(--text); font-size: 14px; }
+.source-form .original-bar input { display: inline-block; width: auto; margin: 0; padding: 4px 6px; }
+.source-form .original-bar input[hidden] { display: none; }
+.source-form .original-bar input[type="number"] { width: 5em; }
+.original-file { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer;
+    max-width: 18em; white-space: nowrap; overflow: hidden; }
+.original-file span { overflow: hidden; text-overflow: ellipsis; }
+.original-status { margin: 0; padding: 2px 6px; min-height: 1.6em; font-size: 13px; color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .original-view { flex: 1; overflow-x: auto; overflow-y: scroll; }
 .original-sheet { position: relative; cursor: crosshair; user-select: none; }
 .original-sheet canvas { display: block; }

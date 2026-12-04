@@ -18,15 +18,20 @@
          th:attr="data-pdfjs-url=@{${pdfjs + 'pdf.min.mjs'}}, data-worker-url=@{${pdfjs + 'pdf.worker.min.mjs'}},
                   data-source-id=${sourceId}, data-start-page=${startPage}">
     <div class="original-bar">
-        <input type="file" accept="application/pdf" data-original-file aria-label="Файл книги">
-        <button type="button" class="secondary" data-original-prev aria-label="Предыдущая страница">◀</button>
-        <label>стр. <input type="number" min="1" data-original-page> <span data-original-count></span></label>
-        <button type="button" class="secondary" data-original-next aria-label="Следующая страница">▶</button>
-        <input type="search" placeholder="Найти в книге… (Enter)" data-original-search>
-        <label class="checkbox"><input type="checkbox" checked data-original-sync> Синхронно</label>
+        <!-- Выбор файла — кнопкой с понятной надписью вместо стандартного «Choose File / No file chosen»; после выбора
+             на кнопке — имя файла (app.js). Файл открывается в браузере, на сервер не загружается. -->
+        <label class="original-file" title="PDF этой книги — откроется здесь, на сервер не загружается">
+            <input type="file" accept="application/pdf" data-original-file hidden>
+            <span data-original-name>Открыть PDF книги…</span>
+        </label>
+        <!-- Страница книги идёт за курсором в тексте всегда (§100); не нашлась — листать или ввести номер. -->
+        <button type="button" class="secondary" data-original-prev title="Предыдущая страница книги">◀</button>
+        <label title="Номер страницы книги (Enter — перейти)">стр. <input type="number" min="1" data-original-page>
+            <span data-original-count></span></label>
+        <button type="button" class="secondary" data-original-next title="Следующая страница книги">▶</button>
     </div>
-    <p class="hint" data-original-status>Выберите файл книги — он откроется здесь, на сервер не загружается. Рамка
-        мышью на странице и «Вставить» — область встанет в текст на место курсора.</p>
+    <!-- Строка состояния: что происходит с книгой (открывается, прочитана, найдено). Высота постоянная — колонка не прыгает. -->
+    <p class="original-status" data-original-status></p>
     <div class="original-view" data-original-view>
         <div class="original-sheet" data-original-sheet>
             <canvas data-original-canvas></canvas>

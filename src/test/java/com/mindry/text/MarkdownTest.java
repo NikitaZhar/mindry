@@ -116,6 +116,17 @@ class MarkdownTest {
     }
 
     @Test
+    void calloutTitleLineWithEmphasisStaysOneLine() {
+        String html = Markdown.toHtml("""
+                > [!NOTE] AI is not *The Design of Web APIs with AI*. The book focuses on principles.
+                > Second line.
+                """);
+
+        assertThat(html).contains("<p class=\"callout-title\">AI is not <em>The Design of Web APIs with AI</em>. The book focuses on principles.</p>",
+                "Second line.");
+    }
+
+    @Test
     void previewMarksTopBlocksWithTheirFirstLine() {
         String html = Markdown.previewHtml("# Title\n\nText\n\n```java\nint a;\n```\n");
 

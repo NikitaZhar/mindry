@@ -40,8 +40,17 @@ final class Callouts {
                 continue;
             }
             String kind = mark.group(1).toLowerCase(Locale.ROOT);
-            String title = mark.group(2).isBlank() ? capitalized(kind) : mark.group(2).strip();
-            text.text(text.getWholeText().substring(mark.end()));
+            String whole = text.getWholeText();
+            // Строка метки продолжается разметкой («… not *The Design*. The book …»): заголовок — вся строка до переноса,
+            // а не только текст до первого выделения, иначе выделение с остатком строки уходило в следующий абзац.
+            boolean lineGoesOn = mark.end() == whole.length() && !whole.endsWith("\n") && text.nextSibling() != null;
+            Element heading = new Element("p").addClass("callout-title");
+            heading.appendText(mark.group(2).isBlank() && !lineGoesOn ? capitalized(kind)
+                    : lineGoesOn ? mark.group(2).stripLeading() : mark.group(2).strip());
+            text.text(whole.substring(mark.end()));
+            if (lineGoesOn) {
+                restOfLine(text, heading);
+            }
             if (first.text().isBlank() && first.children().isEmpty()) {
                 first.remove();
             }
@@ -49,13 +58,40 @@ final class Callouts {
             if (quote.hasAttr("data-line")) {
                 callout.attr("data-line", quote.attr("data-line"));
             }
-            callout.appendElement("p").addClass("callout-title").text(title);
+            callout.appendChild(heading);
             for (Node child : quote.childNodesCopy()) {
                 callout.appendChild(child);
             }
             quote.replaceWith(callout);
         }
         return document.body().html();
+    }
+
+    /**
+     * Переносит в заголовок врезки всё, что стоит после метки на той же строке: узлы после {@code start} до первого
+     * переноса строки (в тексте — {@code \n}, или {@code <br>}). Текст после переноса остаётся в абзаце.
+     *
+     * @param start   текст после метки (пустой — метка и начало строки уже в заголовке)
+     * @param heading заголовок врезки
+     */
+    private static void restOfLine(TextNode start, Element heading) {
+        Node node = start.nextSibling();
+        while (node != null) {
+            Node next = node.nextSibling();
+            if (node instanceof Element element && element.tagName().equals("br")) {
+                element.remove();
+                return;
+            }
+            if (node instanceof TextNode part && part.getWholeText().contains("\n")) {
+                String value = part.getWholeText();
+                int end = value.indexOf('\n');
+                heading.appendText(value.substring(0, end));
+                part.text(value.substring(end + 1));
+                return;
+            }
+            heading.appendChild(node);
+            node = next;
+        }
     }
 
     private static String capitalized(String kind) {
