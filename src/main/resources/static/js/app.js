@@ -537,6 +537,7 @@ const ORIGINAL_STATUS_EVERY = 25;       // строка состояния и п
 const ORIGINAL_PAGE_KEY = 'mindry.original.page.';
 const BOOK_DATABASE = 'mindry-books';   // IndexedDB браузера: ссылка на файл книги каждого источника (§113)
 const BOOK_STORE = 'handles';
+const BOOK_TYPES = [{description: 'PDF', accept: {'application/pdf': ['.pdf']}}];
 
 // Ссылка на файл книги (§113). Браузер не отдаёт странице путь к файлу, но Chrome и Edge (File System Access API,
 // https://developer.mozilla.org/docs/Web/API/File_System_API) дают ссылку на выбранный файл (FileSystemFileHandle); она
@@ -890,8 +891,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
                 try {
-                    const [handle] = await window.showOpenFilePicker({
-                        types: [{description: 'PDF', accept: {'application/pdf': ['.pdf']}}]});
+                    const [handle] = await window.showOpenFilePicker({types: BOOK_TYPES});
                     linked = handle;
                     await bookRequest('readwrite', store => store.put(handle, pane.dataset.sourceId)).catch(() => null);
                     await openBook(await handle.getFile());
@@ -992,6 +992,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (doc) {
                 lastProbe = null;
                 show(event.detail);
+            } else if (linkable) {
+                openLinked(false);  // книга источника уже выбиралась (в «Оригинале» или в окне «Добавить», §116)
             }
         });
 
@@ -1012,11 +1014,24 @@ document.addEventListener('DOMContentLoaded', () => {
 // индексом «2^31»; прерванный код — строкой в блоке, блоки склеиваются. Нет исправления — пометка остаётся, правка руками.
 const DOUBT = /<!-- проверить: (?:стр\. (\d+) — )?(.+?): «([^»\n]*)»(?: -->|\n([\s\S]*?)\n-->)/g;
 const DOUBT_DELAY_MS = 500;
+const DOUBT_MISSING = 'строки нет в тексте';   // PdfDoubts.MISSING
+
+/**
+ * Есть ли строка книги в тексте — по словам, без разметки Markdown: курсив и жирный внутри слова («balance*s*»), код
+ * (`…`) и экранирование слов не разрывают (§115: такая строка давала ложную пометку, «Исправить» вставляло дубль).
+ */
+function containsLine(text, line) {
+    const plain = value => searchText(value.replace(/[*`\\]/g, ''));
+    return plain(text).includes(plain(line));
+}
 
 /** Исправление пометки: {from, to, insert} — какой кусок текста чем заменить; null — исправления нет. */
 function doubtFix(text, match) {
     const [marker, , reason, quote, fix] = match;
     const end = match.index + marker.length;
+    if (fix !== undefined && reason.startsWith(DOUBT_MISSING) && containsLine(text.replace(DOUBT, ' '), fix)) {
+        return {from: match.index, to: end, insert: '', note: 'Строка уже есть в тексте — пометка снята, текст не менялся.'};
+    }
     if (fix !== undefined) {
         return {from: match.index, to: end, insert: fix};
     }
@@ -1051,9 +1066,15 @@ document.addEventListener('DOMContentLoaded', () => {
         const count = element('span', 'doubts-title');
         const next = element('button', 'secondary', 'Следующая →');
         const fix = element('button', 'secondary', 'Исправить');
+        const note = element('span', 'doubts-note');
         [next, fix].forEach(button => button.type = 'button');
-        list.append(count, next, fix);
+        list.append(count, next, fix, note);
         let timer;
+        // «Исправить» доступна только у пометки, выделенной «Следующей» (§115): после исправления — недоступна, к
+        // следующей пометке ведёт «Следующая».
+        const selected = () => Array.from(editor.value.matchAll(DOUBT)).find(each => each.index === editor.selectionStart
+            && each.index + each[0].length === editor.selectionEnd);
+        const refresh = () => fix.disabled = !selected();
         const render = () => {
             const total = Array.from(editor.value.matchAll(DOUBT)).length;
             list.hidden = total === 0;
@@ -1062,6 +1083,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const select = match => {
             editor.focus();
             editor.setSelectionRange(match.index, match.index + match[0].length);
+            note.textContent = '';
+            refresh();
             const line = editor.value.slice(0, match.index).split('\n').length - 1;
             editor.scrollTop = Math.max(0, (lineOffsets(editor)[line] || 0) - editor.clientHeight / 3);
             if (match[1] && pane) {
@@ -1078,24 +1101,30 @@ document.addEventListener('DOMContentLoaded', () => {
         };
         next.addEventListener('click', goNext);
         fix.addEventListener('click', () => {
-            const match = Array.from(editor.value.matchAll(DOUBT)).find(each => each.index === editor.selectionStart
-                && each.index + each[0].length === editor.selectionEnd);
+            const match = selected();
             if (!match) {
-                goNext();
+                refresh();
                 return;
             }
             const change = doubtFix(editor.value, match);
             if (!change) {
-                alert('У этой пометки нет готового исправления — поправьте по оригиналу и удалите пометку.');
+                note.textContent = 'Готового исправления нет — поправьте по оригиналу и удалите пометку.';
                 return;
             }
             insertText(editor, change.from, change.to, change.insert);
+            // Вставленное — выделено: видно, что встало в текст; страница книги уже открыта «Следующей».
+            editor.setSelectionRange(change.from, change.from + change.insert.length);
+            note.textContent = change.insert ? 'Вставлено и выделено — сверьте место с оригиналом.' : change.note;
+            refresh();
             render();
         });
+        ['select', 'keyup', 'mouseup'].forEach(eventName => editor.addEventListener(eventName, refresh));
         editor.addEventListener('input', () => {
+            refresh();
             clearTimeout(timer);
             timer = setTimeout(render, DOUBT_DELAY_MS);
         });
+        refresh();
         render();
     });
 });
@@ -1283,6 +1312,31 @@ document.addEventListener('DOMContentLoaded', () => {
             confirmClose(dialog);
         }
     }));
+});
+
+// Выбор PDF в окне «Добавить» (§116, Chrome и Edge): тот же файл уходит на сервер с формой, а ссылка на него
+// запоминается для «Оригинала» этого источника — окно «Проверьте текст» открывает книгу без повторного выбора.
+// В других браузерах — обычное поле файла.
+document.addEventListener('DOMContentLoaded', () => {
+    if (!('showOpenFilePicker' in window && 'indexedDB' in window)) {
+        return;
+    }
+    document.querySelectorAll('input[type="file"][data-book-source]').forEach(input =>
+        input.addEventListener('click', async event => {
+            event.preventDefault();
+            try {
+                const [handle] = await window.showOpenFilePicker({types: BOOK_TYPES});
+                const transfer = new DataTransfer();
+                transfer.items.add(await handle.getFile());
+                input.files = transfer.files;
+                input.dispatchEvent(new Event('change', {bubbles: true}));
+                await bookRequest('readwrite', store => store.put(handle, input.dataset.bookSource)).catch(() => null);
+            } catch (error) {
+                if (error.name !== 'AbortError') {      // AbortError — выбор файла отменён
+                    throw error;
+                }
+            }
+        }));
 });
 
 // Ссылки на другие сайты — в новой вкладке (§108): в тексте разделов, плане, предпросмотре, карточке источника. Сохранённый

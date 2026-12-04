@@ -50,7 +50,8 @@
 
         <div data-mode="fragment" th:hidden="${mode != 'fragment'}">
             <label>Файл PDF
-                <input type="file" name="file" accept="application/pdf,.pdf">
+                <!-- data-book-source — в Chrome и Edge выбор запоминает ссылку на файл для «Оригинала» (app.js, §116). -->
+                <input type="file" name="file" accept="application/pdf,.pdf" th:attr="data-book-source=${sourceId}">
             </label>
             <p class="error" th:if="${#fields.hasErrors('file')}" th:errors="*{file}"></p>
             <div class="pages" title="Страницы — как в просмотрщике PDF, не как напечатаны в книге">

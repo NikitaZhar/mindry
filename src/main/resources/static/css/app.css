@@ -176,6 +176,7 @@ dialog.fit .actions { margin-top: 12px; }
 .doubts[hidden] { display: none; }
 .doubts .doubts-title { font-weight: 600; color: var(--danger); align-self: center; }
 .doubts button { padding: 2px 8px; font-size: 13px; }
+.doubts .doubts-note { color: var(--muted); }
 .pane-toggle button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .original { display: flex; flex-direction: column; height: 100%; border: 1px solid var(--line); border-radius: 6px; }
 .original[hidden] { display: none; }
