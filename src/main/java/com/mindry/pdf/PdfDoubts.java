@@ -242,9 +242,10 @@ public final class PdfDoubts {
 
     /**
      * Слова строки — нормализованные ({@link #words(String)}), без номеров сносок (мелкие цифры: поднятые в тексте и в
-     * начале текста сноски — в собранном тексте они меткой {@code [^N]}). Между моноширинными буквами пробел — только
-     * символ пробела с просветом не уже {@link #MIN_SPACE_WIDTH}, как в собранном коде ({@code PdfMarkdown}, §77): в коде
-     * просвет у буквы бывает шире обычного и символ пробела без просвета бывает («-t rue» в PDF, «-true» в тексте).
+     * начале текста сноски — в собранном тексте они меткой {@code [^N]}). Между моноширинными буквами пробел — по тому
+     * же правилу, что в собранном коде ({@code PdfMarkdown}, §77, §117): просвет шире {@link #SPACE_GAP} размера буквы
+     * (Lauret: пробелы кода — просвет без символа пробела) или символ пробела с просветом не уже
+     * {@link #MIN_SPACE_WIDTH} (символ пробела без просвета — не пробел: «-t rue» в PDF, «-true» в тексте).
      */
     private static List<String> words(PdfMarkdown.Line line, PdfMarkdown.Body body) {
         StringBuilder text = new StringBuilder();
@@ -265,7 +266,7 @@ public final class PdfDoubts {
             if (previous != null) {
                 float gap = glyph.area().x0() - previous.area().x1();
                 boolean code = PdfMarkdown.isMono(previous.font()) && PdfMarkdown.isMono(glyph.font());
-                if (code ? blank && gap >= MIN_SPACE_WIDTH : blank || gap > SPACE_GAP * glyph.size()) {
+                if (code ? gap > SPACE_GAP * glyph.size() || blank && gap >= MIN_SPACE_WIDTH : blank || gap > SPACE_GAP * glyph.size()) {
                     text.append(' ');
                 }
             }

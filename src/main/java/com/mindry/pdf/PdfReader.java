@@ -142,10 +142,20 @@ public class PdfReader {
             }
             PDFRenderer renderer = new PDFRenderer(document);
             Map<Integer, List<Bookmark>> bookmarks = bookmarks(document);
-            List<PdfPage> pages = new ArrayList<>();
+            // Два прохода (§118): сначала буквы и нарисованное всех страниц — по ним основной шрифт фрагмента для поиска
+            // рисунков от подписи; затем рисунки, картинки и текст каждой страницы.
+            List<PageInput> inputs = new ArrayList<>();
+            Map<String, Integer> styles = new HashMap<>();
             for (int number = from; number <= last; number++) {
-                PdfPage read = page(document, renderer, number);
-                pages.add(new PdfPage(read.glyphs(), read.figures(), read.height(), bookmarks.getOrDefault(number, List.of()),
+                PageInput input = input(document, number);
+                inputs.add(input);
+                styleCounts(input.glyphs(), input.width()).forEach((style, count) -> styles.merge(style, count, Integer::sum));
+            }
+            BodyStyle fragmentBody = BodyStyle.of(topStyle(styles));
+            List<PdfPage> pages = new ArrayList<>();
+            for (PageInput input : inputs) {
+                PdfPage read = page(input, renderer, fragmentBody);
+                pages.add(new PdfPage(read.glyphs(), read.figures(), read.height(), bookmarks.getOrDefault(input.number(), List.of()),
                         read.marks()));
             }
             log.info("pdf read pages={}-{}", from, last);
@@ -257,7 +267,16 @@ public class PdfReader {
                                 Map<Integer, List<Bookmark>> pages) {
     }
 
-    private PdfPage page(PDDocument document, PDFRenderer renderer, int number) throws IOException {
+    /**
+     * Первый проход по странице: размеры, как страница видна, нарисованное и буквы (строки кода по фону помечены
+     * моноширинными, {@link #onStripes}).
+     *
+     * @param document документ
+     * @param number   номер страницы, с 1
+     * @return то, что нужно второму проходу ({@link #page})
+     * @throws IOException если страница не читается
+     */
+    private static PageInput input(PDDocument document, int number) throws IOException {
         PDPage page = document.getPage(number - 1);
         PDRectangle box = page.getCropBox();
         // Страница с /Rotate показывается повёрнутой: всё считается так, как страница видна (и как её рисует PDFRenderer).
@@ -271,6 +290,27 @@ public class PdfReader {
         List<Area> filled = new ArrayList<>(shapes.rectangles);
         filled.addAll(shapes.drawings);
         List<Glyph> glyphs = onStripes(collected.glyphs, filled, shapes.images, width);
+        return new PageInput(number, width, height, shapes, collected, glyphs);
+    }
+
+    /**
+     * Второй проход по странице: таблицы, рисунки, картинки, пояснения к коду и сомнения разбора.
+     *
+     * @param input        первый проход ({@link #input})
+     * @param fragmentBody основной текст всего фрагмента — для рисунков от подписи ({@link #diagrams}, §118) и сомнений
+     *                     ({@link #doubts}, §119): на
+     *                     странице почти без текста основной шрифт страницы — шрифт подписи или кода рисунка (Lauret,
+     *                     стр. 404 и 439)
+     * @return страница без закладок
+     * @throws IOException если страница не рисуется картинкой
+     */
+    private PdfPage page(PageInput input, PDFRenderer renderer, BodyStyle fragmentBody) throws IOException {
+        int number = input.number();
+        float width = input.width();
+        float height = input.height();
+        Shapes shapes = input.shapes();
+        GlyphCollector collected = input.collected();
+        List<Glyph> glyphs = input.glyphs();
         // Выноски пояснений сбоку листинга (§87) — не схема: в поиск рисунков без подписи ({@link #regions}) не идут,
         // иначе листинг со стрелками к строкам становится картинкой (Lauret, листинги 6.3, 6.8, 7.1, 7.2). Рисунки от
         // подписи «Figure N» ищутся по всему нарисованному: подписи колонок кода на рисунке — часть рисунка.
@@ -295,7 +335,7 @@ public class PdfReader {
         int tableCount = tables.size();
         // Сначала рисунки от подписи «Figure N» (сверху и снизу), затем остальные области нарисованного (подпись сбоку,
         // схема без подписи), не задевающие уже найденные.
-        List<Area> captioned = diagrams(view, drawn, taken, pictures);
+        List<Area> captioned = diagrams(new PageView(glyphs, width, height, fragmentBody), drawn, taken, pictures);
         tables.addAll(captioned);
         List<Area> found = new ArrayList<>(taken);
         found.addAll(captioned);
@@ -338,7 +378,7 @@ public class PdfReader {
         }
         // Сомнения разбора (§90): строка основного текста, часть букв которой ушла в картинку, и картинка без подписи
         // со строками основного текста — пометки «проверить» в собранном тексте (PdfDoubts).
-        List<Doubt> doubts = doubts(glyphs, tables, body);
+        List<Doubt> doubts = doubts(glyphs, tables, fragmentBody);
         List<Figure> figures = new ArrayList<>();
         BufferedImage rendered = null;
         for (int index = 0; index < tables.size(); index++) {
@@ -760,6 +800,19 @@ public class PdfReader {
     }
 
     /**
+     * Страница после первого прохода ({@link #input}).
+     *
+     * @param number    номер страницы, с 1
+     * @param width     ширина, как страница видна
+     * @param height    высота, как страница видна
+     * @param shapes    нарисованное и картинки страницы
+     * @param collected буквы страницы как они прочитаны (с повёрнутыми)
+     * @param glyphs    буквы страницы, строки кода по фону — моноширинные
+     */
+    private record PageInput(int number, float width, float height, Shapes shapes, GlyphCollector collected, List<Glyph> glyphs) {
+    }
+
+    /**
      * Основной текст страницы.
      *
      * @param family семейство основного шрифта ({@link PdfMarkdown#familyOf})
@@ -769,7 +822,11 @@ public class PdfReader {
 
         /** @return основной текст страницы ({@link #mainStyle}) */
         static BodyStyle of(List<Glyph> glyphs, float width) {
-            String style = mainStyle(glyphs, width);
+            return of(mainStyle(glyphs, width));
+        }
+
+        /** @param style {@code «семейство|размер»} ({@link #mainStyle}) */
+        static BodyStyle of(String style) {
             return new BodyStyle(style.substring(0, style.lastIndexOf('|')),
                     Float.parseFloat(style.substring(style.lastIndexOf('|') + 1)));
         }
@@ -801,6 +858,14 @@ public class PdfReader {
      *         больше, чем букв текста
      */
     private static String mainStyle(List<Glyph> glyphs, float width) {
+        return topStyle(styleCounts(glyphs, width));
+    }
+
+    /**
+     * @return {@code «семейство|размер»} → сколько букв им набрано в длинных строках страницы; нет длинных строк — во
+     *         всех буквах ({@link #mainStyle})
+     */
+    private static Map<String, Integer> styleCounts(List<Glyph> glyphs, float width) {
         List<Glyph> letters = glyphs.stream().filter(glyph -> !glyph.text().isBlank()).toList();
         List<Glyph> inLong = PdfMarkdown.lines(letters).stream()
                 .filter(line -> line.glyphs().getLast().area().x1() - line.glyphs().getFirst().area().x0() >= LONG_LINE_SHARE * width
@@ -809,6 +874,11 @@ public class PdfReader {
         Map<String, Integer> styles = new HashMap<>();
         (inLong.isEmpty() ? letters : inLong)
                 .forEach(glyph -> styles.merge(PdfMarkdown.familyOf(glyph.font()) + "|" + PdfMarkdown.rounded(glyph.size()), 1, Integer::sum));
+        return styles;
+    }
+
+    /** @return стиль, которым набрано больше всего букв; букв нет — {@code «|0»} */
+    private static String topStyle(Map<String, Integer> styles) {
         return styles.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse("|0");
     }
 
@@ -942,7 +1012,7 @@ public class PdfReader {
     }
 
     /**
-     * Сомнения разбора страницы (§90, {@link Doubt}): строка основного шрифта страницы (не короче {@link #DOUBT_LETTERS}
+     * Сомнения разбора страницы (§90, {@link Doubt}): строка основного шрифта фрагмента (не короче {@link #DOUBT_LETTERS}
      * букв), у которой не меньше {@link #CUT_LETTERS} букв в картинке и столько же вне её, — «рисунок режет строку»
      * (ложный рисунок из подложек кода посреди абзаца, Mughal стр. 41); картинка без подписи, куда целиком ушли не меньше
      * {@link #PICTURED_LINES} длинных строк текста (любым шрифтом, кроме моноширинного: врезка набрана своим), —
@@ -951,6 +1021,9 @@ public class PdfReader {
      * (Р6, Р7), не сомнение; рамка врезки, принятая за таблицу (Dynowski стр. 62), подписи не имеет.
      *
      * @param pictures области картинок страницы
+     * @param body     основной текст фрагмента (§119): подпись и строка основного текста — как при поиске рисунков
+     *                 ({@link #diagrams}); по шрифту страницы почти без текста подпись рисунка — «основной текст»
+     *                 (Lauret, стр. 404: рисунок 15.3 с подписью — «текст картинкой»)
      */
     private static List<Doubt> doubts(List<Glyph> glyphs, List<Area> pictures, BodyStyle body) {
         List<Doubt> doubts = new ArrayList<>();

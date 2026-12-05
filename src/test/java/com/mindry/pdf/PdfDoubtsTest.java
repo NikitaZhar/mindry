@@ -121,6 +121,26 @@ class PdfDoubtsTest {
         assertThat(marked).isEqualTo(markdown);
     }
 
+    @Test
+    void codeSpaceAsGapWithoutSpaceCharacterDoesNotMarkPresentLine() {
+        // Lauret, стр. 530 (§117): пробелы кода — просвет в ширину буквы без символа пробела; в собранном коде — пробел.
+        List<Glyph> glyphs = new ArrayList<>(word(PROSE, 200));
+        String code = "summary: A trail's segments";
+        float charWidth = 4.8f;
+        for (int index = 0; index < code.length(); index++) {
+            String letter = String.valueOf(code.charAt(index));
+            float left = LEFT + index * charWidth;
+            if (!letter.equals(" ")) {
+                glyphs.add(new Glyph(letter, new Area(left, 212, left + charWidth, 220), 8, "CourierStd"));
+            }
+        }
+        String markdown = PROSE + "\n\n```\n" + code + "\n```\n";
+
+        String marked = PdfDoubts.mark(markdown, List.of(new PdfPage(glyphs, List.of(), HEIGHT)), 1, List.of());
+
+        assertThat(marked).isEqualTo(markdown);
+    }
+
     /** Буквы строки шрифтом {@link #FONT} 10 pt; пробел — место без буквы. */
     private static List<Glyph> word(String text, float bottom) {
         List<Glyph> glyphs = new ArrayList<>();
