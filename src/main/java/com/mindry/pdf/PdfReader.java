@@ -1,6 +1,7 @@
 package com.mindry.pdf;
 
 import java.awt.Graphics2D;
+import java.awt.geom.GeneralPath;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -1199,6 +1200,11 @@ public class PdfReader {
         /** Прямоугольники текущего пути — станут ячейками или линейками, если путь рисуется или обрезает рисунок. */
         private final List<Area> pendingRectangles = new ArrayList<>();
         private final Point2D.Float current = new Point2D.Float();
+        /**
+         * Текущий путь в координатах PDF — для обрезки ({@link #clip}): {@code PDFGraphicsStreamEngine} обрезку в
+         * состоянии рисования не ведёт, это делает подкласс (§121).
+         */
+        private final GeneralPath path = new GeneralPath();
 
         Shapes(PDPage page, PDRectangle box, int rotation) {
             super(page);
@@ -1212,6 +1218,11 @@ public class PdfReader {
                     visible(p2.getX(), p2.getY()), visible(p3.getX(), p3.getY())));
             pendingRectangles.add(rectangle);
             extend(rectangle);
+            path.moveTo(p0.getX(), p0.getY());
+            path.lineTo(p1.getX(), p1.getY());
+            path.lineTo(p2.getX(), p2.getY());
+            path.lineTo(p3.getX(), p3.getY());
+            path.closePath();
         }
 
         private void extend(Area part) {
@@ -1221,7 +1232,7 @@ public class PdfReader {
         /** Путь нарисован — его рамка в {@link #drawings}. */
         private void painted() {
             if (pathBox != null) {
-                drawings.add(pathBox);
+                addVisible(drawings, pathBox);
             }
             pathBox = null;
         }
@@ -1229,11 +1240,7 @@ public class PdfReader {
         /** Прямоугольники нарисованного или обрезающего пути: низкие — линейки, остальные — ячейки. */
         private void paintRectangles() {
             for (Area rectangle : pendingRectangles) {
-                if (rectangle.height() < RULE_HEIGHT) {
-                    segments.add(rectangle);
-                } else {
-                    rectangles.add(rectangle);
-                }
+                addVisible(rectangle.height() < RULE_HEIGHT ? segments : rectangles, rectangle);
             }
             pendingRectangles.clear();
         }
@@ -1243,7 +1250,30 @@ public class PdfReader {
             Matrix ctm = getGraphicsState().getCurrentTransformationMatrix();
             double x = ctm.getTranslateX();
             double y = ctm.getTranslateY();
-            images.add(area(List.of(visible(x, y), visible(x + ctm.getScalingFactorX(), y + ctm.getScalingFactorY()))));
+            addVisible(images, area(List.of(visible(x, y), visible(x + ctm.getScalingFactorX(), y + ctm.getScalingFactorY()))));
+        }
+
+        /**
+         * Нарисованное, видимое хотя бы частью — внутри текущей обрезки ({@code W n}), — учитывается целиком, как
+         * нарисовано; целиком за обрезкой (или срезанное ею до линии без ширины или высоты) — не учитывается: его на
+         * странице не видно (§121, Dynowski стр. 62 и 69 — продолжение серой врезки с прошлой страницы нарисовано
+         * прямоугольником выше страницы, за обрезкой поля текста, и склеивалось с врезкой в рисунок). Видимое не
+         * обрезается: фон больше страницы, обрезанный до поля текста, перестал бы быть фоном
+         * ({@link #BACKGROUND_SHARE}) и вошёл бы в таблицы (Boyarsky 830, Pluta — первая регрессия §121).
+         *
+         * @param target список нарисованного
+         * @param part   рамка нарисованного на видимой странице
+         */
+        private void addVisible(List<Area> target, Area part) {
+            java.awt.geom.Rectangle2D clip = getGraphicsState().getCurrentClippingPath().getBounds2D();
+            Area bounds = area(List.of(visible(clip.getMinX(), clip.getMinY()), visible(clip.getMaxX(), clip.getMaxY())));
+            float seenWidth = Math.min(part.x1(), bounds.x1()) - Math.max(part.x0(), bounds.x0());
+            float seenHeight = Math.min(part.bottom(), bounds.bottom()) - Math.max(part.top(), bounds.top());
+            boolean hidden = seenWidth < 0 || seenHeight < 0
+                    || seenWidth == 0 && part.width() > 0 || seenHeight == 0 && part.height() > 0;
+            if (!hidden) {
+                target.add(part);
+            }
         }
 
         /**
@@ -1275,11 +1305,15 @@ public class PdfReader {
             pendingRectangles.removeIf(rectangle -> rectangle.width() > LAYOUT_CLIP_SHARE * width
                     && rectangle.height() > LAYOUT_CLIP_SHARE * height);
             paintRectangles();
+            // Обрезка действует до восстановления состояния (Q): дальше видно только внутри неё (§121).
+            path.setWindingRule(windingRule);
+            getGraphicsState().intersectClippingPath(path);
         }
 
         @Override
         public void moveTo(float x, float y) {
             current.setLocation(x, y);
+            path.moveTo(x, y);
             extend(area(List.of(visible(x, y))));
         }
 
@@ -1293,13 +1327,24 @@ public class PdfReader {
                 pending.add(area(List.of(from, new Point2D.Float(to.x, from.y))));
             }
             extend(area(List.of(from, to)));
+            startIfEmpty();
+            path.lineTo(x, y);
             current.setLocation(x, y);
         }
 
         @Override
         public void curveTo(float x1, float y1, float x2, float y2, float x3, float y3) {
             extend(area(List.of(visible(current.x, current.y), visible(x1, y1), visible(x2, y2), visible(x3, y3))));
+            startIfEmpty();
+            path.curveTo(x1, y1, x2, y2, x3, y3);
             current.setLocation(x3, y3);
+        }
+
+        /** Путь без начальной точки (испорченный PDF: линия без {@code m}) — начинается с текущей точки. */
+        private void startIfEmpty() {
+            if (path.getCurrentPoint() == null) {
+                path.moveTo(current.x, current.y);
+            }
         }
 
         @Override
@@ -1309,6 +1354,9 @@ public class PdfReader {
 
         @Override
         public void closePath() {
+            if (path.getCurrentPoint() != null) {
+                path.closePath();
+            }
         }
 
         @Override
@@ -1316,14 +1364,16 @@ public class PdfReader {
             pending.clear();
             pendingRectangles.clear();
             pathBox = null;
+            path.reset();
         }
 
         @Override
         public void strokePath() {
-            segments.addAll(pending);
+            pending.forEach(segment -> addVisible(segments, segment));
             pending.clear();
             paintRectangles();
             painted();
+            path.reset();
         }
 
         @Override
@@ -1331,6 +1381,7 @@ public class PdfReader {
             pending.clear();
             paintRectangles();
             painted();
+            path.reset();
         }
 
         @Override

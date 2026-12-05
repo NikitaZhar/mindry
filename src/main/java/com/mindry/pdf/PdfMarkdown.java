@@ -683,6 +683,13 @@ public final class PdfMarkdown {
         private float textLeft;
         private final List<String> footnotes = new ArrayList<>();
         private boolean inFootnote;
+        /**
+         * Номера ссылок {@code [^N]}, у которых ещё нет текста сноски: строка с этим мелким номером в начале — текст
+         * сноски на любой высоте страницы (примечания в конце главы, Dynowski стр. 95; §120).
+         */
+        private final Set<String> unanswered = new HashSet<>();
+        /** Текущая сноска — примечание выше нижней части страницы: её продолжение тоже на любой высоте. */
+        private boolean inEndnote;
         private Float previousBottom;
         private Line previousText;
         private int lastHeadingLevel;
@@ -810,15 +817,18 @@ public final class PdfMarkdown {
         }
 
         /**
-         * Текст сноски: строка внизу страницы (ниже {@link #FOOTNOTE_AREA} её высоты) с мелкой цифрой в начале, или её
-         * продолжение (Р9). Мелкий номер выше — пункт нумерованного списка (Lauret, упражнения: номера пунктов мелкие
-         * и цветные), а не сноска.
+         * Текст сноски: строка с мелкой цифрой в начале внизу страницы (ниже {@link #FOOTNOTE_AREA} её высоты) или на
+         * любой высоте, если выше во фрагменте была ссылка с этим номером без текста ({@link #unanswered}: примечания в
+         * конце главы, Dynowski стр. 95; §120) или сразу после такой сноски, или её продолжение (Р9). Мелкий номер выше
+         * без такой ссылки и не среди примечаний — пункт
+         * нумерованного списка (Lauret, упражнения: номера пунктов мелкие и цветные), а не сноска.
          */
         private boolean footnote(Line line, List<Glyph> visible, float spacing) {
             Glyph first = visible.getFirst();
-            boolean starts = first.size() < SUPERSCRIPT_SHARE * body.size() && !isMono(first.font())
-                    && Character.isDigit(first.text().charAt(0)) && top(line) > FOOTNOTE_AREA * pageHeight;
-            if (starts) {
+            boolean small = first.size() < SUPERSCRIPT_SHARE * body.size() && !isMono(first.font())
+                    && Character.isDigit(first.text().charAt(0));
+            boolean bottom = top(line) > FOOTNOTE_AREA * pageHeight;
+            if (small) {
                 StringBuilder number = new StringBuilder();
                 List<Glyph> rest = new ArrayList<>();
                 for (Glyph glyph : line.glyphs()) {
@@ -830,11 +840,18 @@ public final class PdfMarkdown {
                         rest.add(glyph);
                     }
                 }
-                footnotes.add("[^" + number + "]: " + inline(rest, line.bottom()).strip());
-                inFootnote = true;
-                return true;
+                // Среди примечаний конца главы мелкий номер в начале строки — следующее примечание, даже без ссылки в
+                // тексте: ссылка бывает в подписи рисунка, ушедшего в картинку (Dynowski, примечания 4 и 8 главы 1).
+                boolean endnote = !bottom && (unanswered.contains(number.toString()) || inFootnote && inEndnote);
+                if (bottom || endnote) {
+                    footnotes.add("[^" + number + "]: " + inline(rest, line.bottom()).strip());
+                    unanswered.remove(number.toString());
+                    inFootnote = true;
+                    inEndnote = endnote;
+                    return true;
+                }
             }
-            boolean continues = inFootnote && !footnotes.isEmpty() && top(line) > FOOTNOTE_AREA * pageHeight
+            boolean continues = inFootnote && !footnotes.isEmpty() && (bottom || inEndnote)
                     && spacing < FOOTNOTE_SPACING * body.size();
             if (continues) {
                 footnotes.set(footnotes.size() - 1, footnotes.getLast() + " " + inline(line.glyphs(), line.bottom()).strip());
@@ -1232,7 +1249,10 @@ public final class PdfMarkdown {
                 case "code" -> content.contains("`") ? "`` " + content + " ``" : "`" + content + "`";
                 case "bold" -> "**" + escape(content) + "**";
                 case "italic" -> "*" + escape(content) + "*";
-                case "footnote" -> "[^" + content + "]";
+                case "footnote" -> {
+                    unanswered.add(content);
+                    yield "[^" + content + "]";
+                }
                 default -> escape(content);
             };
             return lead + marked + trail;
