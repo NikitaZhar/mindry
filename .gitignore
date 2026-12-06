@@ -10,3 +10,6 @@ target/
 library-src/
 # Кэш Python (scripts/pdf-check.py)
 __pycache__/
+
+# Окружение Python для scripts/pdf-check.py и pdf-flags.py (pdfplumber, pypdf), §123
+.venv/

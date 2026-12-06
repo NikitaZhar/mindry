@@ -154,8 +154,11 @@ public class PdfReader {
             }
             BodyStyle fragmentBody = BodyStyle.of(topStyle(styles));
             List<PdfPage> pages = new ArrayList<>();
+            // Таблица под подписью, не закрытая на странице, продолжается на следующей (§130).
+            Area open = null;
             for (PageInput input : inputs) {
-                PdfPage read = page(input, renderer, fragmentBody);
+                PdfPage read = page(input, renderer, fragmentBody, open);
+                open = openTable(input);
                 pages.add(new PdfPage(read.glyphs(), read.figures(), read.height(), bookmarks.getOrDefault(input.number(), List.of()),
                         read.marks()));
             }
@@ -302,10 +305,12 @@ public class PdfReader {
      *                     ({@link #doubts}, §119): на
      *                     странице почти без текста основной шрифт страницы — шрифт подписи или кода рисунка (Lauret,
      *                     стр. 404 и 439)
+     * @param open         верхняя линейка таблицы прошлой страницы, не закрытой на ней ({@link #openTable}), или
+     *                     {@code null}
      * @return страница без закладок
      * @throws IOException если страница не рисуется картинкой
      */
-    private PdfPage page(PageInput input, PDFRenderer renderer, BodyStyle fragmentBody) throws IOException {
+    private PdfPage page(PageInput input, PDFRenderer renderer, BodyStyle fragmentBody, Area open) throws IOException {
         int number = input.number();
         float width = input.width();
         float height = input.height();
@@ -319,7 +324,7 @@ public class PdfReader {
         List<Area> callouts = CodeNotes.split(glyphs, shapes.drawings, body::holds).callouts();
         List<Area> drawings = shapes.drawings.stream().filter(part -> !callouts.contains(part)).toList();
         PageView view = new PageView(glyphs, width, height, body);
-        List<Area> tables = tables(view, shapes);
+        List<Area> tables = tables(view, shapes, open);
         // Повёрнутые буквы — картинками по группам; ложные «таблицы» из рамок ячеек повёрнутой таблицы — не нужны.
         List<List<TurnedTable.Letter>> turnedGroups = TurnedTable.groups(collected.turned);
         List<Area> turned = turnedGroups.stream().map(TurnedTable::area).toList();
@@ -916,10 +921,27 @@ public class PdfReader {
     }
 
     /**
-     * Таблицы по рамкам ячеек (продолженные вниз по линейкам строк — {@link Tables#extendDown}) и по линейкам под
-     * подписью, в которых хватает текста и нет листинга кода.
+     * Верхняя линейка таблицы под последней подписью страницы, если таблица на странице не закрыта
+     * ({@link Tables#openUnderCaption}, §130).
+     *
+     * @return линейка или {@code null}
      */
-    private static List<Area> tables(PageView view, Shapes shapes) {
+    private static Area openTable(PageInput input) {
+        BodyStyle body = BodyStyle.of(input.glyphs(), input.width());
+        List<PdfMarkdown.Line> captions = PdfMarkdown.lines(input.glyphs()).stream()
+                .filter(line -> body.isCaption(line, TABLE_CAPTION)).toList();
+        return captions.isEmpty() ? null
+                : Tables.openUnderCaption(captions.getLast().bottom(), input.shapes().segments, input.width(), Float.MAX_VALUE);
+    }
+
+    /**
+     * Таблицы по рамкам ячеек (продолженные вниз по линейкам строк — {@link Tables#extendDown}) и по линейкам под
+     * подписью, в которых хватает текста и нет листинга кода. Продолжение таблицы прошлой страницы (§130) — от верха
+     * текста в её ширину до её нижней линейки ({@link Tables#closing}); найденные внутри него куски — его части.
+     *
+     * @param open верхняя линейка незакрытой таблицы прошлой страницы или {@code null}
+     */
+    private static List<Area> tables(PageView view, Shapes shapes, Area open) {
         List<Glyph> glyphs = view.glyphs();
         float width = view.width();
         float height = view.height();
@@ -952,6 +974,17 @@ public class PdfReader {
             if (table != null && tables.stream().noneMatch(other -> other.touches(table, 0))
                     && Tables.isTable(inside(glyphs, table), true)) {
                 tables.add(table);
+            }
+        }
+        Area closing = open == null ? null
+                : Tables.closing(open, shapes.segments, width, captions.isEmpty() ? Float.MAX_VALUE : PdfMarkdown.top(captions.getFirst()));
+        if (closing != null) {
+            List<Glyph> above = inside(glyphs, new Area(open.x0(), 0, open.x1(), closing.top()));
+            if (Tables.isTable(above, true)) {
+                float top = (float) above.stream().mapToDouble(glyph -> glyph.area().top()).min().orElse(closing.top());
+                Area continued = new Area(open.x0(), top, open.x1(), closing.bottom());
+                tables.removeIf(table -> table.touches(continued, 0));
+                tables.add(continued);
             }
         }
         return tables;

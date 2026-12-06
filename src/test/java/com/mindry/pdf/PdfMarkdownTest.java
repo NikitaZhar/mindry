@@ -22,6 +22,15 @@ class PdfMarkdownTest {
     private static final float PAGE_HEIGHT = 792;
     /** Межстрочный интервал текста главы 2 Boyarsky 830. */
     private static final float LEADING = 17.3f;
+    /**
+     * Буквы ответов Boyarsky 830 так, как их отдаёт PDFBox (стр. 1128, §125): размер 20, номер «4.» шириной 11 pt.
+     */
+    private static final Type ANSWER = new Type(SERIF, 20, 5.5f);
+    /** Обычный пробел после номера ответа: 3,49 pt — уже порога метки висячего отступа (0,2 × 20 = 4). */
+    private static final float ANSWER_SPACE = 3.49f;
+    /** Левый край номера ответа и левый край текста ответа после «N. ». */
+    private static final float ANSWER_LEFT = 92;
+    private static final float ANSWER_TEXT = ANSWER_LEFT + 2 * 5.5f + ANSWER_SPACE;
 
     @Test
     void codeLinesBecomeOneBlockWithIndentsAndNoBlankLines() {
@@ -485,6 +494,109 @@ class PdfMarkdownTest {
         String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), List.of()).markdown();
 
         assertThat(markdown).contains("in figure 1.5 has an interface").doesNotContain("figure\n");
+    }
+
+    @Test
+    void answerWithOrdinarySpaceAfterNumberStartsParagraphAfterFullLine() {
+        // Boyarsky 830, ответы стр. 1128: «4. B. The code…» — номер выступает влево, после него обычный пробел (уже порога
+        // метки), строка выше — полная: ответ 4 приклеивался к ответу 3 (§125).
+        List<Glyph> glyphs = new ArrayList<>();
+        glyphs.addAll(numbered("3.", "B. The first answer starts here and runs to the right edge of the", 200));
+        glyphs.addAll(word("text column of the page, so this line is long and is full width.", ANSWER, ANSWER_TEXT, 200 + LEADING));
+        glyphs.addAll(numbered("4.", "B. The second answer must start its own paragraph and not join on", 200 + 2 * LEADING));
+        glyphs.addAll(word("to the first answer, although the line above it is a full line.", ANSWER, ANSWER_TEXT, 200 + 3 * LEADING));
+
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), List.of()).markdown();
+
+        assertThat(markdown).contains("edge of the text column", "full width.\n\n4. B. The second answer").doesNotContain("full width. 4.");
+    }
+
+    @Test
+    void answerAtTopOfPageStartsParagraphWhenItHangsOutOfLastLineOfPreviousPage() {
+        // Boyarsky 830 стр. 1144: ответ 16 — первая строка страницы; абзац прошлой страницы на ней не продолжается (§125).
+        List<Glyph> first = new ArrayList<>(numbered("3.", "B. The first answer starts here and runs to the right edge of the", 200));
+        first.addAll(word("text column of the page, so this line is long and is full width.", ANSWER, ANSWER_TEXT, 200 + LEADING));
+        List<Glyph> second = new ArrayList<>(numbered("4.", "B. The second answer must start its own paragraph and not join on", 200));
+        second.addAll(word("to the first answer, although the line above it is a full line.", ANSWER, ANSWER_TEXT, 200 + LEADING));
+
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(first, List.of(), PAGE_HEIGHT), new PdfPage(second, List.of(), PAGE_HEIGHT)),
+                List.of()).markdown();
+
+        assertThat(markdown).contains("edge of the text column", "full width.\n\n4. B. The second answer").doesNotContain("full width. 4.");
+    }
+
+    @Test
+    void numberUnderIndentedFirstLineOfParagraphStaysInParagraph() {
+        // Красная строка: вторая строка абзаца начинается числом, текст после него — под отступом первой строки. Это не
+        // пункт с висячим отступом: прошлая строка — первая строка абзаца (§125).
+        List<Glyph> glyphs = new ArrayList<>();
+        glyphs.addAll(word("As the previous chapter shows, the important thing to remember is item", ANSWER, LEFT + "12.".length() * ANSWER.width() + ANSWER_SPACE, 200));
+        glyphs.addAll(numbered("12.", LEFT, "is the number of this example, and the line goes on with the text here", 200 + LEADING));
+        glyphs.addAll(word("so the number at the start of the second line is part of the sentence.", ANSWER, LEFT, 200 + 2 * LEADING));
+
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), List.of()).markdown();
+
+        assertThat(markdown).contains("remember is item 12. is the number");
+    }
+
+    @Test
+    void codeWordEndingSentenceIsTextNotCodeBlock() {
+        // Boyarsky 830 стр. 1021: «…two files, Bear.java and / Bear.class.» — во второй строке только слово кода и точка
+        // обычным шрифтом: конец предложения, а не строка кода (§127).
+        List<Glyph> glyphs = new ArrayList<>();
+        glyphs.addAll(word("Finally, the animals directory contains two files, Bear.java and", new Type(SERIF, 15, SERIF_WIDTH), LEFT, 200));
+        glyphs.addAll(word("Bear.class", new Type(MONO, 15, MONO_WIDTH), LEFT, 200 + LEADING));
+        glyphs.addAll(word(".", new Type(SERIF, 15, SERIF_WIDTH), LEFT + "Bear.class".length() * MONO_WIDTH, 200 + LEADING));
+
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), List.of()).markdown();
+
+        assertThat(markdown).contains("Bear.java and `Bear.class`.").doesNotContain("```");
+    }
+
+    @Test
+    void optionsWithCodeAfterPlainNumberAreItemsNotCodeBlock() {
+        // Boyarsky 830 стр. 134: номер варианта обычным шрифтом, за ним код. Длинный вариант («3. var evening = 2;…») —
+        // моноширинных больше 90 % — уходил в блок кода, короткие оставались пунктами (§129).
+        List<Glyph> glyphs = new ArrayList<>();
+        String[] options = {"var spring = null;", "var evening = 2; evening = null;", "var night = Integer.valueOf(3);"};
+        for (int index = 0; index < options.length; index++) {
+            float bottom = 200 + index * LEADING;
+            glyphs.addAll(word((index + 1) + ".", new Type(SERIF, 15, SERIF_WIDTH), LEFT, bottom));
+            glyphs.addAll(word(options[index], new Type(MONO, 15, MONO_WIDTH), LEFT + 3 * SERIF_WIDTH, bottom));
+        }
+
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), List.of()).markdown();
+
+        assertThat(markdown).contains("1. `var spring = null;`", "2. `var evening = 2; evening = null;`",
+                "3. `var night = Integer.valueOf(3);`").doesNotContain("```");
+    }
+
+    @Test
+    void questionAfterOneLineOptionStartsParagraph() {
+        // Boyarsky 830 стр. 134: последний вариант ответа в одну строку («8. …» с x 117), за ним следующий вопрос левее
+        // («9. Which…» с x 90), после номера — обычный пробел: вопрос приклеивался к варианту (§129).
+        List<Glyph> glyphs = new ArrayList<>();
+        glyphs.addAll(numbered("8.", 117, "var morning = \"\"; morning = null;", 200));
+        glyphs.addAll(numbered("9.", 90, "Which of the following is correct?", 200 + LEADING));
+
+        String markdown = PdfMarkdown.build(List.of(new PdfPage(glyphs, List.of(), PAGE_HEIGHT)), List.of()).markdown();
+
+        assertThat(markdown).contains("morning = null;\n\n9. Which of the following is correct?");
+    }
+
+    private static List<Glyph> numbered(String label, String text, float bottom) {
+        return numbered(label, ANSWER_LEFT, text, bottom);
+    }
+
+    /**
+     * Строка ответа, как у Boyarsky 830: номер у края {@code left}, знак пробела шириной {@link #ANSWER_SPACE}, затем текст.
+     */
+    private static List<Glyph> numbered(String label, float left, String text, float bottom) {
+        float space = left + label.length() * ANSWER.width();
+        List<Glyph> glyphs = new ArrayList<>(word(label, ANSWER, left, bottom));
+        glyphs.add(new Glyph(" ", new Area(space, bottom - ANSWER.size(), space + ANSWER_SPACE, bottom), ANSWER.size(), ANSWER.font()));
+        glyphs.addAll(word(text, ANSWER, space + ANSWER_SPACE, bottom));
+        return glyphs;
     }
 
     /** Слово или строка: буквы одна за другой, пробел — пустое место шириной в букву. */

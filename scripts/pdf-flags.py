@@ -29,6 +29,9 @@ def norm(t):
     return ' ' + ' '.join(re.findall(r'[a-z0-9]+', t)) + ' '
 alts = ' '.join(re.findall(r'!\[([^\]]*)\]\(figure:\d+\)', md))
 md_key = norm(re.sub(r'!\[[^\]]*\]\(figure:\d+\)', ' ', md))
+# Текст без кода: слова кода со смещённой линией pdfplumber выносит из строки абзаца своей строкой (Boyarsky 830) —
+# строка PDF без них сравнивается с текстом, из которого код тоже убран (§128).
+nocode_key = norm(re.sub(r'`[^`\n]+`', ' ', re.sub(r'```.*?```|!\[[^\]]*\]\(figure:\d+\)', ' ', md, flags=re.S)))
 alt_key = norm(alts)
 figs = defaultdict(list)
 tsv = Path(folder) / f'{book}.figures.tsv'
@@ -91,7 +94,7 @@ for n, (lines, areas, h) in sorted(pages_lines.items()):
             if cut and len(tokens) >= 6 and place(core) < 0:
                 flag('рисунок режет строку', n, text)
             continue
-        if place(core) >= 0 or core in alt_key: continue
+        if place(core) >= 0 or core in alt_key or core in nocode_key: continue
         # Строка из кусков (порядок слов pdfplumber): все слова длиной >3 есть в тексте — не потеря.
         words = [w for w in tokens if len(w) > 3]
         if words and all(' ' + w + ' ' in md_key or w in md_key for w in words) and md_key.count(core) == 0 and len(words) < len(tokens):

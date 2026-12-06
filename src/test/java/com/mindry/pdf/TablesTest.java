@@ -96,4 +96,29 @@ class TablesTest {
         assertThat(Tables.extendDown(headers.getFirst(), segments, 621, 747, Float.MAX_VALUE))
                 .isEqualTo(new Area(117, 81.5f, 490, 169.5f));
     }
+
+    @Test
+    void captionedTableWithoutClosingRuleIsOpenAndClosesOnNextPage() {
+        // Boyarsky 830, таблица 1.2: подпись и верхняя линейка внизу стр. 94; строки — вверху стр. 95 до линейки той же
+        // ширины, ниже — подпись таблицы 1.3 и её линейки (§130).
+        Area top = new Area(103.7f, 706.3f, 508.3f, 706.3f);
+        assertThat(Tables.openUnderCaption(690, List.of(top), 612, Float.MAX_VALUE)).isEqualTo(top);
+        // Линейка под шапкой — куски по колонкам (105,7–259,5 и 260,8–506,3), склеенные почти во всю ширину: не нижняя.
+        List<Area> next = List.of(new Area(105.7f, 72.7f, 259.5f, 72.7f), new Area(260.8f, 72.7f, 506.3f, 72.7f),
+                new Area(252, 90, 506, 90), new Area(103.7f, 192.1f, 508.3f, 192.1f),
+                new Area(103.7f, 234.4f, 508.3f, 234.4f), new Area(103.7f, 320.2f, 508.3f, 320.2f));
+        assertThat(Tables.closing(top, next, 612, 208)).isEqualTo(new Area(103.7f, 192.1f, 508.3f, 192.1f));
+        // Таблица 1.3 закрыта на своей странице: под верхней линейкой — линейка той же ширины.
+        assertThat(Tables.openUnderCaption(220, next, 612, Float.MAX_VALUE)).isNull();
+    }
+
+    @Test
+    void tableWithRowRulesOnlyUnderOneColumnIsOpen() {
+        // Boyarsky 830, таблица 9.2 (стр. 655): верхняя линейка во всю ширину, линейки строк — только под второй колонкой,
+        // нижней нет — продолжение на стр. 656 (§130). На странице без линейки той же ширины таблица не продолжается.
+        Area top = new Area(101, 605, 511, 605);
+        List<Area> rows = List.of(top, new Area(212, 622, 509, 622), new Area(212, 654, 509, 654), new Area(212, 700, 509, 700));
+        assertThat(Tables.openUnderCaption(590, rows, 612, Float.MAX_VALUE)).isEqualTo(top);
+        assertThat(Tables.closing(top, List.of(new Area(212, 73, 509, 73)), 612, Float.MAX_VALUE)).isNull();
+    }
 }

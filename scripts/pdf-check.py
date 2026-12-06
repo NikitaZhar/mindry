@@ -46,6 +46,9 @@ BOOKS = {
     "dynowski": dict(file="Dynowski Learning API Styles.pdf", pages=(31, 129)),
     # Целевая выборка §87 (не входит в регрессию): Lauret, главы 6–7 — листинги с пояснениями сбоку.
     "lauret-6-7": dict(file="Lauret The Design of Web APIs 2nd.pdf", pages=(160, 212), sample=True),
+    # Книга целиком (§122, не входит в регрессию): главы 1–14 и ответы к вопросам, без введения и указателя.
+    "boyarsky-830-full": dict(file="Boyarsky Selikoff OCP Oracle Certified Professional Java SE 21 Exam 1Z0-830.pdf",
+                              pages=(76, 1203), sample=True),
 }
 MONO = re.compile(r"Mono|Courier|Menlo|Code|Consol|Typewriter", re.I)
 CHAPTER = re.compile(r"^(chapter\s*)?\d+\s*[.:]?\s", re.I)
@@ -125,8 +128,12 @@ class Markdown:
         for index, line in enumerate(self.lines):
             if "](figure:" in line and line.startswith("!["):
                 continue
-            if caption_key and caption_key in key(line):
-                rest = [each for each in self.lines[index + 1:index + 8] if each.strip()]
+            # Слова кода подписи («Rules for `indent()` and…») pdfplumber выносит своей строкой, если их линия смещена
+            # (Boyarsky 830): подпись сравнивается и без `кода` (§128).
+            if caption_key and (caption_key in key(line) or caption_key in key(re.sub(r"`[^`]*`", " ", line))):
+                # Пометка «проверить» между подписью и картинкой — не текст (§128).
+                after = re.sub(r"<!--.*?-->", "", "\n".join(self.lines[index + 1:index + 12]), flags=re.S)
+                rest = [each for each in after.split("\n") if each.strip()]
                 return "text", any(each.lstrip("> ").startswith("![") for each in rest[:2])
         return ("alt", False) if caption_key in self.alt_key else ("missing", False)
 
@@ -193,6 +200,9 @@ def code_chars(line):
             break
         run.extend(piece)
     mono = [char for char in run if MONO.search(font(char))]
+    # Знак препинания обычным шрифтом в конце — конец предложения со словом кода, а не код (как в разборе, §127, §128).
+    if run and run[-1]["text"] in ".,:;!?" and not MONO.search(font(run[-1])):
+        return []
     # Текст сноски с адресом («1 https://…», Pro Spring) — сноска, а не код (как в п. 2).
     if not run or len(mono) < 0.9 * len(run) or re.match(r"[•■▪–]", run[0]["text"]) \
             or re.match(r"\s*\d+\s*https?:", line["text"]):
@@ -225,9 +235,11 @@ def inline(chars, lines):
     x1 = max(char["x1"] for char in chars)
     for line in lines:
         letters = [char for char in line["chars"] if char["text"].strip()]
+        # Знак препинания за словом кода в конце предложения («price» + «.», Boyarsky 830) — та же строка абзаца (§128).
+        punctuation = bool(letters) and all(char["text"] in ".,:;!?" for char in letters)
         # Своя строка не в счёт: pdfplumber склеивает строку кода с пояснением сбоку на той же линии (Lauret, листинг 6.2).
         # Строка абзаца — хотя бы два знака и буква или цифра (значок «➥» своей строкой — не абзац).
-        if len(letters) < 2 or not any(char["text"].isalnum() for char in letters) or chars[0] in line["chars"] \
+        if not punctuation and (len(letters) < 2 or not any(char["text"].isalnum() for char in letters)) or chars[0] in line["chars"] \
                 or sum(1 for char in letters if MONO.search(font(char))) * 2 >= len(letters):
             continue
         overlap = min(bottom, line["bottom"]) - max(top, line["top"])

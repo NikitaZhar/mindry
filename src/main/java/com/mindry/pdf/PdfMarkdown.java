@@ -86,6 +86,10 @@ public final class PdfMarkdown {
     /** Номер в начале или в конце строки поля: «61» в «Chapter summary CHAPTER 1 61», «60» в «60 CHAPTER 1 …». */
     private static final Pattern EDGE_NUMBER = Pattern.compile("^(\\d{1,4})\\s|\\s(\\d{1,4})$");
     private static final Pattern SENTENCE_END = Pattern.compile("[.!?:]\\W*$");
+    /** Номер пункта или варианта ответа перед кодом: «3.», «12.», «B.», «a)» (§129). */
+    private static final Pattern ITEM_LABEL = Pattern.compile("\\d{1,3}[.)]|[A-Za-z][.)]");
+    /** Знак препинания в конце строки, после которого строка — текст, а не код, если он набран обычным шрифтом (§127). */
+    private static final Pattern TRAILING_PUNCTUATION = Pattern.compile("[.,:;!?]");
     /** Метка в начале строки с висячим отступом: «1.4», «12.», «a)». */
     private static final Pattern LABEL = Pattern.compile("\\d{1,3}(\\.\\d{1,3})*[.)]?|[A-Za-z][.)]");
     /** Перенос по слогам на конце строки (дефис U+2010 или мягкий перенос) перед продолжением слова. */
@@ -614,11 +618,37 @@ public final class PdfMarkdown {
     /**
      * Строка кода (моноширинная, как в {@link Writer#line}) колонтитулом и номером страницы не бывает: одинаковые
      * строки кода («Circle c = new Circle();» вверху двух страниц Mughal, «7: }» внизу у Boyarsky) — код, а не колонтитул
-     * (требование владельца 01.12: код сохраняется).
+     * (требование владельца 01.12: код сохраняется). Строка, которая кончается знаком препинания обычным шрифтом, — не
+     * код, а конец предложения со словом кода: «Bear.class.», «/mammal/joey.», «countSheep()?» (Boyarsky 830, §127):
+     * в листинге все знаки моноширинные. Строка с номером пункта обычным шрифтом, за которым код («3. var evening = 2;»,
+     * варианты ответа Boyarsky 830, §129), — пункт списка с кодом, как короткие варианты рядом («1. `var spring = null;`»).
+     *
+     * @return моноширинных букв не меньше {@link #CODE_SHARE}, последняя видимая буква — не знак препинания обычным
+     *         шрифтом, в начале — не номер пункта обычным шрифтом
      */
     private static boolean isCodeLine(Line line) {
         List<Glyph> visible = visible(line);
-        return !visible.isEmpty() && visible.stream().filter(glyph -> isMono(glyph.font())).count() >= CODE_SHARE * visible.size();
+        if (visible.isEmpty() || startsWithPlainLabel(visible)) {
+            return false;
+        }
+        Glyph last = visible.getLast();
+        boolean endsSentence = !isMono(last.font()) && TRAILING_PUNCTUATION.matcher(last.text()).matches();
+        return !endsSentence && visible.stream().filter(glyph -> isMono(glyph.font())).count() >= CODE_SHARE * visible.size();
+    }
+
+    /**
+     * @return видимые буквы начинаются номером пункта обычным шрифтом («3.», «12.», «B.», «a)»), а за ним — код (§129);
+     *         номер строки листинга («7:») — не номер пункта
+     */
+    private static boolean startsWithPlainLabel(List<Glyph> visible) {
+        StringBuilder label = new StringBuilder();
+        for (Glyph glyph : visible) {
+            if (isMono(glyph.font())) {
+                return ITEM_LABEL.matcher(label).matches();
+            }
+            label.append(glyph.text());
+        }
+        return false;
     }
 
     private static boolean inMargin(Line line, float height) {
@@ -692,6 +722,10 @@ public final class PdfMarkdown {
         private boolean inEndnote;
         private Float previousBottom;
         private Line previousText;
+        /** Последняя строка текста прошлой страницы — для пункта с висячим отступом в начале страницы (§125). */
+        private Line previousPageText;
+        /** Первая строка текущего абзаца: у неё бывает отступ вправо (красная строка) — §125. */
+        private Line paragraphFirst;
         private int lastHeadingLevel;
         /** Уровень последнего заголовка из закладок; до первого — самый глубокий уровень закладок. */
         private int lastOutlineLevel;
@@ -732,6 +766,7 @@ public final class PdfMarkdown {
             items.addAll(pageFigures);
             items.sort(Comparator.comparingDouble(item -> item instanceof Figure figure ? figure.area().top() : top((Line) item)));
             previousBottom = null;
+            previousPageText = previousText;
             previousText = null;
             inFootnote = false;
             pageHeight = height;
@@ -786,10 +821,9 @@ public final class PdfMarkdown {
                 previousBottom = line.bottom();
                 return;
             }
-            long mono = visible.stream().filter(glyph -> isMono(glyph.font())).count();
             // Пункт списка — пункт, даже если его текст целиком код («• MAX_VALUE» у JLS): все списки — «- » (Р4).
             boolean bullet = isBulletLine(line);
-            if (mono >= CODE_SHARE * visible.size() && !bullet) {
+            if (isCodeLine(line) && !bullet) {
                 flushParagraph();
                 codeLine(line, visible);
             } else if (bullet && continuesCode(visible)) {
@@ -963,6 +997,9 @@ public final class PdfMarkdown {
             if (breaks) {
                 flushParagraph();
             }
+            if (paragraph.isEmpty()) {
+                paragraphFirst = line;
+            }
             previousText = line;
             lastHeadingLevel = 0;
             String next = markdown.strip();
@@ -1040,16 +1077,17 @@ public final class PdfMarkdown {
          * Отступ первой строки или конец предыдущего абзаца короткой строкой. Номер в начале строки («1.4», «a)») —
          * метка висячего отступа, только если это подтверждает следующая строка: начинается под текстом после номера
          * или сама с номера у того же края. Иначе это число внутри абзаца, перенесённое в начало строки («…in figure /
-         * 1.5 has an interface…», Lauret стр. 44), и отступа нет.
+         * 1.5 has an interface…», Lauret стр. 44), и отступа нет. Первая строка страницы продолжает абзац прошлой
+         * страницы (Р2), если она не пункт, выступающий влево от последней строки прошлой страницы ({@link #hangsOut}).
          *
          * @param next следующая строка страницы или {@code null}
          */
         private boolean startsParagraph(Line line, Line next) {
             if (previousText == null) {
-                return false;
+                return previousPageText != null && hangsOut(line, previousPageText);
             }
             float size = body.size();
-            if (isHangingLabel(line, next)) {
+            if (isHangingLabel(line, next) || hangsOut(line, previousText)) {
                 // Пункт с номером — новый абзац, даже если предыдущий пункт длинный (Lauret, упражнения 4.2, 4.3).
                 return true;
             }
@@ -1087,6 +1125,55 @@ public final class PdfMarkdown {
             // Boyarsky 830) следующая строка у левого края попадает в допуск, но стоит под номером.
             boolean underText = Math.abs(nextRaw - text) <= tolerance && Math.abs(nextRaw - text) < Math.abs(nextRaw - raw);
             return underText || textStart(next) > nextRaw && Math.abs(nextRaw - raw) <= tolerance;
+        }
+
+        /**
+         * Пункт с висячим отступом, где после номера — обычный пробел (ответы Boyarsky 830: «4. B. The code…», §125):
+         * просвет после номера уже порога метки ({@link #SPACE_GAP}), поэтому {@link #isHangingLabel} его не видит. Номер
+         * выступает влево от прошлой строки, а текст после номера — у её левого края. Прошлая строка — продолжение
+         * абзаца, а не его первая строка: у первой бывает отступ вправо (красная строка), и под ним оказался бы текст после
+         * числа в начале второй строки того же абзаца. Или прошлая строка сама начинается номером, а номер этой строки левее неё — пункт внешнего
+         * уровня (§129).
+         *
+         * @param line     строка-кандидат в начало пункта
+         * @param previous прошлая строка текста — этой страницы или последняя прошлой
+         * @return строка начинает новый абзац
+         */
+        private boolean hangsOut(Line line, Line previous) {
+            Glyph previousFirst = firstVisible(previous);
+            Glyph first = firstVisible(line);
+            if (previousFirst == null || first == null) {
+                return false;
+            }
+            float near = SPACE_GAP * body.size();
+            float previousStart = previousFirst.area().x0();
+            float after = afterLabel(line);
+            if (Float.isNaN(after) || first.area().x0() >= previousStart - near) {
+                return false;
+            }
+            if (!Float.isNaN(afterLabel(previous))) {
+                // Пункт внешнего уровня после пункта: следующий вопрос после последнего варианта ответа в одну строку
+                // («8. `var morning = "";…`» / «9. Which of the following…», Boyarsky 830, §129).
+                return true;
+            }
+            return previous != paragraphFirst && Math.abs(after - previousStart) <= near;
+        }
+
+        /**
+         * @return левый край текста после номера в начале строки («4.», «12.», «a)»), отделённого от текста любым
+         *         пробелом — просветом не уже {@link #MIN_SPACE_WIDTH}; {@code NaN} — строка не начинается номером
+         */
+        private static float afterLabel(Line line) {
+            List<Glyph> glyphs = line.glyphs().stream()
+                    .filter(glyph -> !glyph.text().isBlank() && !isMarker(glyph.text())).toList();
+            StringBuilder label = new StringBuilder();
+            for (int index = 1; index < Math.min(glyphs.size(), LABEL_LOOKAHEAD); index++) {
+                label.append(glyphs.get(index - 1).text());
+                if (glyphs.get(index).area().x0() - glyphs.get(index - 1).area().x1() >= MIN_SPACE_WIDTH) {
+                    return LABEL.matcher(label).matches() ? glyphs.get(index).area().x0() : Float.NaN;
+                }
+            }
+            return Float.NaN;
         }
 
         /** Левый край текста строки без маркера списка и без метки висячего отступа («1.4», «a)»). */

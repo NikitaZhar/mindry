@@ -49,6 +49,11 @@ final class Tables {
     private static final int CLOSED_TABLE_RULES = 3;
     /** Куски одной линейки (по столбцам) на одной высоте с просветом не больше — одна линейка. */
     private static final float RULE_JOIN = 3;
+    /**
+     * Края сплошных линеек одной таблицы (верхней и нижней, на этой или следующей странице) совпадают не хуже, пункты
+     * (§130). Линейки строк, склеенные из кусков по колонкам, у Boyarsky 830 уже на 2 pt с каждой стороны.
+     */
+    private static final float SPAN_MATCH = 1;
 
     private Tables() {
     }
@@ -87,6 +92,49 @@ final class Tables {
             table = table.union(rule);
         }
         return table.height() > 0 ? table : null;
+    }
+
+    /**
+     * Таблица под подписью, не закрытая на этой странице (§130): под подписью есть линейка, а ниже неё нет линейки той же
+     * ширины — тело таблицы продолжается на следующей странице без подписи (Boyarsky 830, таблицы 1.2, 9.2, 9.7, 9.14:
+     * подпись и верхняя линейка внизу страницы, строки — вверху следующей до линейки той же ширины).
+     *
+     * @param caption  нижний край строки подписи «Table N»
+     * @param segments горизонтальные отрезки страницы (верх = низ)
+     * @param stop     верх подписи следующей таблицы ниже этой ({@link Float#MAX_VALUE} — подписи ниже нет)
+     * @return верхняя линейка незакрытой таблицы или {@code null} — линейки под подписью нет или таблица закрыта
+     */
+    static Area openUnderCaption(float caption, List<Area> segments, float pageWidth, float stop) {
+        List<Area> rules = rules(segments, pageWidth).stream()
+                .filter(rule -> rule.top() > caption && rule.top() < stop)
+                .sorted(Comparator.comparingDouble(Area::top)).toList();
+        if (rules.isEmpty()) {
+            return null;
+        }
+        Area top = rules.getFirst();
+        return rules.stream().skip(1).anyMatch(rule -> sameSpan(rule, top, segments)) ? null : top;
+    }
+
+    /**
+     * Нижняя линейка таблицы, начатой на прошлой странице (§130): первая сплошная линейка той же ширины, что верхняя
+     * линейка таблицы, выше подписи следующей таблицы на этой странице. Линейка строк из кусков по колонкам (под шапкой)
+     * — не нижняя.
+     *
+     * @param open     верхняя линейка таблицы на прошлой странице ({@link #openUnderCaption})
+     * @param segments горизонтальные отрезки этой страницы
+     * @param stop     верх первой подписи таблицы на этой странице ({@link Float#MAX_VALUE} — подписи нет)
+     * @return линейка или {@code null} — таблица на этой странице не продолжается
+     */
+    static Area closing(Area open, List<Area> segments, float pageWidth, float stop) {
+        return rules(segments, pageWidth).stream()
+                .filter(rule -> rule.top() < stop && sameSpan(rule, open, segments))
+                .min(Comparator.comparingDouble(Area::top)).orElse(null);
+    }
+
+    /** @return линейка сплошная (не из кусков по колонкам) и её края — края {@code other} */
+    private static boolean sameSpan(Area rule, Area other, List<Area> segments) {
+        return pieces(rule, segments) == 1
+                && Math.abs(rule.x0() - other.x0()) <= SPAN_MATCH && Math.abs(rule.x1() - other.x1()) <= SPAN_MATCH;
     }
 
     /**
