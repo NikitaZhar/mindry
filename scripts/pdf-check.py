@@ -49,6 +49,9 @@ BOOKS = {
     # Книга целиком (§122, не входит в регрессию): главы 1–14 и ответы к вопросам, без введения и указателя.
     "boyarsky-830-full": dict(file="Boyarsky Selikoff OCP Oracle Certified Professional Java SE 21 Exam 1Z0-830.pdf",
                               pages=(76, 1203), sample=True),
+    # Mughal целиком (§131): часть I и часть II — главы и приложения, без предисловий, указателей и «Code Snippets».
+    "mughal-1-full": dict(file="OCP Java SE 21 and SE 17 - revised.pdf", pages=(24, 181), sample=True),
+    "mughal-2-full": dict(file="OCP Java SE 21 and SE 17 - revised.pdf", pages=(237, 2452), sample=True),
 }
 MONO = re.compile(r"Mono|Courier|Menlo|Code|Consol|Typewriter", re.I)
 CHAPTER = re.compile(r"^(chapter\s*)?\d+\s*[.:]?\s", re.I)

@@ -1271,9 +1271,27 @@ public class PdfReader {
         }
 
         /** Прямоугольники нарисованного или обрезающего пути: низкие — линейки, остальные — ячейки. */
+        /**
+         * Прямоугольники пути — в линейки (тоньше {@link #RULE_HEIGHT}) или в прямоугольники. Прямоугольник, от которого
+         * внутри обрезки видна только полоска тоньше {@link #RULE_HEIGHT}, — это линия, какой она видна (§133): рамка
+         * справки Mughal (стр. 801) — обрезка полоской в 1 pt по линии рамки и заливка прямоугольника во всю высоту
+         * рамки; целиком он становился ячейкой и с полосами кода внутри — «таблицей».
+         */
         private void paintRectangles() {
             for (Area rectangle : pendingRectangles) {
-                addVisible(rectangle.height() < RULE_HEIGHT ? segments : rectangles, rectangle);
+                Area seen = seenPart(rectangle);
+                if (seen == null) {
+                    continue;
+                }
+                if (rectangle.height() < RULE_HEIGHT) {
+                    segments.add(rectangle);
+                } else if (seen.height() < RULE_HEIGHT) {
+                    segments.add(seen);
+                } else if (seen.width() < RULE_HEIGHT && rectangle.width() >= RULE_HEIGHT) {
+                    rectangles.add(seen);
+                } else {
+                    rectangles.add(rectangle);
+                }
             }
             pendingRectangles.clear();
         }
@@ -1298,15 +1316,22 @@ public class PdfReader {
          * @param part   рамка нарисованного на видимой странице
          */
         private void addVisible(List<Area> target, Area part) {
-            java.awt.geom.Rectangle2D clip = getGraphicsState().getCurrentClippingPath().getBounds2D();
-            Area bounds = area(List.of(visible(clip.getMinX(), clip.getMinY()), visible(clip.getMaxX(), clip.getMaxY())));
-            float seenWidth = Math.min(part.x1(), bounds.x1()) - Math.max(part.x0(), bounds.x0());
-            float seenHeight = Math.min(part.bottom(), bounds.bottom()) - Math.max(part.top(), bounds.top());
-            boolean hidden = seenWidth < 0 || seenHeight < 0
-                    || seenWidth == 0 && part.width() > 0 || seenHeight == 0 && part.height() > 0;
-            if (!hidden) {
+            if (seenPart(part) != null) {
                 target.add(part);
             }
+        }
+
+        /** @return часть нарисованного внутри рамки обрезки или {@code null} — её не видно ({@link #addVisible}) */
+        private Area seenPart(Area part) {
+            java.awt.geom.Rectangle2D clip = getGraphicsState().getCurrentClippingPath().getBounds2D();
+            Area bounds = area(List.of(visible(clip.getMinX(), clip.getMinY()), visible(clip.getMaxX(), clip.getMaxY())));
+            float x0 = Math.max(part.x0(), bounds.x0());
+            float top = Math.max(part.top(), bounds.top());
+            float x1 = Math.min(part.x1(), bounds.x1());
+            float bottom = Math.min(part.bottom(), bounds.bottom());
+            boolean hidden = x1 - x0 < 0 || bottom - top < 0
+                    || x1 == x0 && part.width() > 0 || bottom == top && part.height() > 0;
+            return hidden ? null : new Area(x0, top, x1, bottom);
         }
 
         /**
