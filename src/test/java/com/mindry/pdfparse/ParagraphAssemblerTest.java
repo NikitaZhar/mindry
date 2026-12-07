@@ -2,6 +2,7 @@ package com.mindry.pdfparse;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -92,6 +93,128 @@ class ParagraphAssemblerTest {
 
         assertThat(ParagraphAssembler.markdown(List.of(page), PROFILE, List.of()))
                 .isEqualTo("The *interface* is *very good* and *self-aware* now.\n");
+    }
+
+    @Test
+    void listItemsGoOnAtTheirTextEdgeHoldCodeAndNestAndEndAtColumnEdge() {
+        // Mughal стр. II-663: «•» отступом от края колонки, текст пункта — после маркера; продолжение — на краю текста
+        // пункта; листинг пункта сдвинут на отступ пункта; номер правее края текста — вложенный пункт; строка на краю
+        // колонки закрывает список.
+        PageText page = new PageText(1, HEIGHT, List.of(
+                Lines.body("Items:", 42.5f, 100),
+                Lines.body("\u2022 First item", 52.1f, 121),
+                Lines.body("goes on", 61.1f, 142),
+                Lines.line("int x;", 61.1f, 172, Lines.MONO),
+                Lines.body("Back in item.", 61.1f, 202),
+                Lines.body("1. Nested", 70.1f, 223),
+                Lines.body("\u2022 Second", 52.1f, 244),
+                Lines.body("After list.", 42.5f, 283)), List.of());
+
+        assertThat(ParagraphAssembler.markdown(List.of(page), PROFILE, List.of())).isEqualTo("""
+                Items:
+
+                - First item goes on
+
+                  ```
+                  int x;
+                  ```
+
+                  Back in item.
+
+                  1. Nested
+
+                - Second
+
+                After list.
+                """);
+    }
+
+    @Test
+    void labelAtColumnEdgeStartingBlockIsItemButWrappedLabelIsNot() {
+        // Mughal стр. II-465: «(1) The least…» — метка на краю колонки, продолжение с висячим отступом; «… in (3) is
+        // explicitly» (I-60) — перенос: предыдущая строка полная, метка — текст абзаца.
+        String full = String.join(" ", Collections.nCopies(16, "word"));
+        PageText page = new PageText(1, HEIGHT, List.of(
+                Lines.body("Remarks:", 42.5f, 100),
+                Lines.body("(1) First remark", 42.5f, 139),
+                Lines.body("goes on.", 63.5f, 160),
+                Lines.body("(2) Second", 42.5f, 181),
+                Lines.body(full, 42.5f, 220),
+                Lines.body("(3) is explicitly typed.", 42.5f, 241)), List.of());
+
+        assertThat(ParagraphAssembler.markdown(List.of(page), PROFILE, List.of())).isEqualTo(
+                "Remarks:\n\n- (1) First remark goes on.\n\n- (2) Second\n\n" + full + " (3) is explicitly typed.\n");
+    }
+
+    @Test
+    void labelItemsHangAtCommonIndentAndNextLabelFollowsFullLine() {
+        // Mughal стр. II-1473: метки на 38,9 (левее края колонки); у «(1)–(3)» текст первой строки — правее, продолжение
+        // — на общем отступе 60,5; «(4)» после полной строки — следующий пункт (метка у того же края); строка пункта,
+        // начатая кодом (63,5), — продолжение, не вложенный пункт.
+        String full = String.join(" ", Collections.nCopies(15, "word"));
+        PageText page = new PageText(1, HEIGHT, List.of(
+                Lines.body("Notes:", 42.5f, 100),
+                Lines.body("(1)\u2013(3) Wide label text", 38.9f, 139),
+                Lines.body("goes on", 60.5f, 160),
+                Lines.body(full, 60.5f, 181),
+                Lines.body("(4) Next note", 38.9f, 202),
+                Lines.join(Lines.line("finally", 63.5f, 223, Lines.MONO), Lines.body("block.", 111.5f, 223)),
+                Lines.body("After.", 42.5f, 262)), List.of());
+
+        assertThat(ParagraphAssembler.markdown(List.of(page), PROFILE, List.of())).isEqualTo(
+                "Notes:\n\n- (1)\u2013(3) Wide label text goes on " + full + "\n\n- (4) Next note `finally` block.\n\nAfter.\n");
+    }
+
+    @Test
+    void lineAtColumnEdgeClosesLabelItemEvenWhenLabelHangsFurtherLeft() {
+        // Mughal стр. II-1473: «(13)» на 34,1 — левее края колонки; абзац на краю колонки (42,5) — не висячее
+        // продолжение пункта.
+        PageText page = new PageText(1, HEIGHT, List.of(
+                Lines.body("Text:", 42.5f, 100),
+                Lines.body("(13) Last note", 34.1f, 139),
+                Lines.body("After it.", 42.5f, 160)), List.of());
+
+        assertThat(ParagraphAssembler.markdown(List.of(page), PROFILE, List.of()))
+                .isEqualTo("Text:\n\n- (13) Last note\n\nAfter it.\n");
+    }
+
+    @Test
+    void plainNestedItemsAndPageReferenceAtItemEdge() {
+        // Mughal стр. II-491: вложенный список без маркеров правее края текста пункта, пункт — после короткой строки;
+        // II-112: «p. 256)» в начале продолжения пункта — не номер.
+        PageText page = new PageText(1, HEIGHT, List.of(
+                Lines.body("\u2022 See (\u00a75.6,", 52.1f, 100),
+                Lines.body("p. 256) here.", 61.1f, 121),
+                Lines.body("\u2022 Kinds:", 52.1f, 142),
+                Lines.body("Static member type", 79.6f, 163),
+                Lines.body("Inner class", 79.6f, 184),
+                Lines.body("\u2022 Next", 52.1f, 205)), List.of());
+
+        assertThat(ParagraphAssembler.markdown(List.of(page), PROFILE, List.of())).isEqualTo("""
+                - See (\u00a75.6, p. 256) here.
+
+                - Kinds:
+
+                  - Static member type
+
+                  - Inner class
+
+                - Next
+                """);
+    }
+
+    @Test
+    void codeNameBrokenWithHyphenBeforeCapitalJoinsWithoutHyphenOnlyBetweenWords() {
+        // Mughal стр. II-834: «`Null-`» в конце строки и «`PointerException`» в начале следующей — перенос имени;
+        // II-1215: «`META-`» и «`INF`» — дефис имени остаётся.
+        PageText page = new PageText(1, HEIGHT, List.of(
+                Lines.join(Lines.body("throws a", 42.5f, 100), Lines.line("Null-", 93.5f, 100, Lines.MONO)),
+                Lines.join(Lines.line("PointerException", 42.5f, 121, Lines.MONO), Lines.body("in", 144.5f, 121),
+                        Lines.line("META-", 162.5f, 121, Lines.MONO)),
+                Lines.join(Lines.line("INF", 42.5f, 142, Lines.MONO), Lines.body("here.", 66.5f, 142))), List.of());
+
+        assertThat(ParagraphAssembler.markdown(List.of(page), PROFILE, List.of()))
+                .isEqualTo("throws a `NullPointerException` in `META-INF` here.\n");
     }
 
     @Test

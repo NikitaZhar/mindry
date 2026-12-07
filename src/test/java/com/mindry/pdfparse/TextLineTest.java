@@ -73,6 +73,18 @@ class TextLineTest {
     }
 
     @Test
+    void firstWordAndRestOfLine() {
+        TextLine line = Lines.body("1. Import the class", 48.3f, 100);
+
+        assertThat(line.firstWord(SPACE)).isEqualTo("1.");
+        assertThat(line.withoutFirstWord(SPACE)).hasValueSatisfying(rest -> {
+            assertThat(rest.text(SPACE)).isEqualTo("Import the class");
+            assertThat(rest.left()).isEqualTo(48.3f + 2 * 6 + SPACE);
+        });
+        assertThat(Lines.body("Alone", 48.3f, 100).withoutFirstWord(SPACE)).isEmpty();
+    }
+
+    @Test
     void lineOfMonospaceIsCodeAndNotBody() {
         TextLine code = Lines.line("int x = 1;", 42.5f, 300, Lines.MONO);
 

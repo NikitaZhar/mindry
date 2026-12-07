@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 
@@ -212,11 +213,28 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
 
     /** @return ширина первого слова строки — от первой буквы до первого пробела ({@link #text}) */
     public float firstWordWidth(float wordSpace) {
+        return glyphs.get(wordEnd(wordSpace) - 1).area().x1() - left();
+    }
+
+    /** @return первое слово строки — буквы до первого пробела ({@link #text}) */
+    public String firstWord(float wordSpace) {
+        return glyphs.subList(0, wordEnd(wordSpace)).stream().map(Glyph::text).collect(Collectors.joining());
+    }
+
+    /** @return строка без первого слова (маркер пункта снят, §145); слово одно — пусто */
+    public Optional<TextLine> withoutFirstWord(float wordSpace) {
+        int end = wordEnd(wordSpace);
+        return end == glyphs.size() ? Optional.empty()
+                : Optional.of(new TextLine(List.copyOf(glyphs.subList(end, glyphs.size())), spaces, bottom));
+    }
+
+    /** @return номер буквы после первого слова */
+    private int wordEnd(float wordSpace) {
         int end = 1;
         while (end < glyphs.size() && !spaced(end, wordSpace)) {
             end++;
         }
-        return glyphs.get(end - 1).area().x1() - left();
+        return end;
     }
 
     /** @return перед буквой {@code index} — пробел */

@@ -169,9 +169,13 @@ class Epub:
 
 
 class Markdown:
-    """Блоки результата: (вид, текст) — блок кода, заголовок, пункт («- », «N. », «a. »), абзац."""
+    """Блоки результата: (вид, текст) — блок кода, заголовок, пункт («- », «N. », «a. »), абзац.
+    Блок со сдвигом (не меньше 2 пробелов) после пункта — часть пункта (CommonMark, §145): абзац добавляется к тексту
+    пункта (как в epub — весь текст <li>), код со сдвигом — блоком кода; блок без сдвига пункт закрывает."""
 
     ITEM = re.compile(r"(- |\d+\. |[a-z]\. )")
+    FENCE = re.compile(r"^( *)```[^\n]*\n(.*?)^ *```[ ]*$", re.M | re.S)
+    ITEM_INDENT = 2
 
     def __init__(self, path):
         text = open(path, encoding="utf-8").read()
@@ -179,20 +183,33 @@ class Markdown:
         text = re.sub(r"!\[[^\]]*\]\(figure:\d+\)", " ", text)
         text = re.sub(r"\[\^[^\]]*\]:?", "", text)
         self.blocks = []
-        for chunk in re.split(r"(```.*?```)", text, flags=re.S):
-            if chunk.startswith("```"):
-                self.blocks.append(("код", chunk[3:-3]))
-                continue
-            for paragraph in re.split(r"\n\s*\n", chunk):
-                paragraph = paragraph.strip()
+        item = None
+        end = 0
+        for fence in list(self.FENCE.finditer(text)) + [None]:
+            for raw in re.split(r"\n\s*\n", text[end:fence.start() if fence else len(text)]):
+                raw = raw.strip("\n")
+                paragraph = raw.strip()
                 if not paragraph:
+                    continue
+                indented = len(raw) - len(raw.lstrip(" ")) >= self.ITEM_INDENT
+                if indented and item is not None and not self.ITEM.match(paragraph):
+                    kind, text_ = self.blocks[item]
+                    self.blocks[item] = (kind, text_ + " " + paragraph)
                     continue
                 if re.match(r"#{1,6} ", paragraph):
                     self.blocks.append(("заголовок", paragraph.lstrip("#")))
+                    item = None
                 elif self.ITEM.match(paragraph):
                     self.blocks.append(("пункт", self.ITEM.sub("", paragraph, count=1)))
+                    item = len(self.blocks) - 1
                 else:
                     self.blocks.append(("абзац", paragraph))
+                    item = None
+            if fence:
+                shift = len(fence.group(1))
+                self.blocks.append(("код", "\n" + "\n".join(line[shift:] for line in fence.group(2).split("\n"))))
+                item = item if shift >= self.ITEM_INDENT else None
+                end = fence.end()
         keys = [(kind, words(text_)) for kind, text_ in self.blocks]
         self.kinds = defaultdict(set)
         for kind, key in keys:
