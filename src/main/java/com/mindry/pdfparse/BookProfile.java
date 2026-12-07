@@ -4,16 +4,17 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Профиль книги — величины, измеренные по всем страницам файла ({@link ProfileBuilder}); по ним собираются абзацы и
- * заголовки ({@link ParagraphAssembler}). Пороги не подбираются под книгу: их даёт сама книга (правила разбора PDF §0).
+ * Профиль книги — величины, измеренные по всем страницам файла ({@link ProfileBuilder}); по ним собираются абзацы,
+ * заголовки и код ({@link ParagraphAssembler}). Пороги не подбираются под книгу: их даёт сама книга (правила разбора PDF
+ * §0).
  *
  * @param text      основной текст
- * @param odd       колонка текста нечётных страниц
- * @param even      колонка текста чётных страниц
+ * @param code      код
+ * @param columns   колонки текста нечётных и чётных страниц
  * @param edgeLines ключи колонтитулов и номеров страниц ({@link Edges#key}) — такие строки убираются
  * @param headings  стили заголовков
  */
-public record BookProfile(Text text, Column odd, Column even, Set<String> edgeLines, HeadingStyles headings) {
+public record BookProfile(Text text, Code code, Columns columns, Set<String> edgeLines, HeadingStyles headings) {
 
     /**
      * Основной текст.
@@ -29,12 +30,32 @@ public record BookProfile(Text text, Column odd, Column even, Set<String> edgeLi
     }
 
     /**
+     * Код (§142).
+     *
+     * @param linePitch шаг строк кода — самое частое расстояние между линиями соседних строк кода; промежуток в два шага —
+     *                  пустая строка листинга
+     * @param charWidth ширина моноширинной буквы — самая частая; отступ строки кода — в таких буквах
+     */
+    public record Code(float linePitch, float charWidth) {
+    }
+
+    /**
      * Колонка текста страниц одной чётности.
      *
-     * @param left  левый край строк основного текста
-     * @param right правый край колонки: левее него кончаются почти все строки основного текста
+     * @param left     левый край строк основного текста
+     * @param right    правый край колонки: левее него кончаются почти все строки основного текста
+     * @param codeLeft левый край кода — самое частое начало строки кода: от него считаются отступы листинга
      */
-    public record Column(float left, float right) {
+    public record Column(float left, float right, float codeLeft) {
+    }
+
+    /**
+     * Колонки страниц.
+     *
+     * @param odd  нечётных
+     * @param even чётных
+     */
+    public record Columns(Column odd, Column even) {
     }
 
     /**
@@ -53,6 +74,6 @@ public record BookProfile(Text text, Column odd, Column even, Set<String> edgeLi
 
     /** @return колонка страницы с этим номером */
     public Column column(int page) {
-        return page % 2 == 0 ? even : odd;
+        return page % 2 == 0 ? columns.even() : columns.odd();
     }
 }

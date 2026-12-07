@@ -1,6 +1,7 @@
 package com.mindry.pdfparse;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -17,8 +18,12 @@ import java.util.regex.Pattern;
  * </ul>
  * Строка кода на шаге строк под строкой абзаца (не дальше {@link #LINE_PITCH_TOLERANCE} шага) — код внутри абзаца
  * («wizard.pandorasbox.», «Integer.MAX_VALUE.»), абзац продолжается; блок кода отделён промежутком (Mughal: 41 pt против
- * шага 21, §140). Остальные строки (код, заголовки, подписи — их распознавание в следующих срезах) выводятся как есть, построчно,
- * отдельными блоками; они отделяют абзацы друг от друга. Колонтитулы и номера страниц профиля и строки, целиком
+ * шага 21, §140). Моноширинные куски в абзацах и заголовках — кодом в строке {@code `…`} ({@link TextLine#markdown}).
+ * <p>Блок кода (§142): строки кода подряд — блок {@code ```}; строка — по столбцам моноширинных букв от левого края кода
+ * ({@link TextLine#codeText}); промежуток в два шага строк кода и больше — пустые строки листинга; блок продолжается на
+ * следующей странице, если страница кончилась кодом и следующая им начинается (листинг через переход страницы).
+ * Остальные строки (подписи, таблицы — артефакты, следующие срезы) выводятся как есть, построчно, отдельными блоками;
+ * они отделяют абзацы друг от друга. Колонтитулы и номера страниц профиля и строки, целиком
  * совпавшие с шаблоном мусора, убираются. Перенос по слогам (дефис U+2010 или мягкий перенос в конце строки перед
  * строчной буквой) склеивается без дефиса (правила разбора Р3); дефис «-» в конце строки перед строчной буквой — дефис
  * слова («top-level»): строки склеиваются без пробела, дефис остаётся.
@@ -28,6 +33,7 @@ public final class ParagraphAssembler {
     private static final char SYLLABLE_HYPHEN = '\u2010';
     private static final char SOFT_HYPHEN = '\u00AD';
     private static final char HYPHEN = '-';
+    private static final char CODE_QUOTE = '`';
     /** Строка не дальше стольких шагов строк от предыдущей стоит на шаге строк (как в профиле, {@link ProfileBuilder}). */
     private static final float LINE_PITCH_TOLERANCE = 1.15f;
     /** Глубже шести уровней заголовков в Markdown нет. */
@@ -39,6 +45,7 @@ public final class ParagraphAssembler {
     private final List<String> blocks = new ArrayList<>();
     private final StringBuilder paragraph = new StringBuilder();
     private final List<String> other = new ArrayList<>();
+    private final List<String> code = new ArrayList<>();
     private int lastPage;
     private TextLine last;
 
@@ -76,41 +83,64 @@ public final class ParagraphAssembler {
                 assembler.add(page.number(), kept.get(index));
             }
         }
-        assembler.flushParagraph();
-        assembler.flushOther();
+        assembler.flushAll();
         return String.join("\n\n", assembler.blocks) + "\n";
     }
 
     /** Заголовок — отдельным блоком {@code #}… уровня, строки — через пробел; абзац перед ним кончается. */
     private void heading(int page, List<TextLine> lines, int level) {
-        flushParagraph();
-        flushOther();
+        flushAll();
         StringBuilder text = new StringBuilder("#".repeat(Math.min(level, MAX_LEVEL)));
-        lines.forEach(line -> text.append(' ').append(line.text(profile.text().wordSpace())));
+        lines.forEach(line -> text.append(' ').append(line.markdown(profile.text().wordSpace())));
         blocks.add(text.toString());
         lastPage = page;
         last = lines.getLast();
     }
 
     private void add(int page, TextLine line) {
-        String text = line.text(profile.text().wordSpace());
+        BookProfile.Text text = profile.text();
         boolean inlineCode = line.isCode() && !paragraph.isEmpty() && page == lastPage
-                && line.bottom() - last.bottom() <= LINE_PITCH_TOLERANCE * profile.text().linePitch();
-        if (line.isBody(profile.text().bodySize()) || inlineCode) {
+                && line.bottom() - last.bottom() <= LINE_PITCH_TOLERANCE * text.linePitch();
+        if (line.isBody(text.bodySize()) || inlineCode) {
             flushOther();
+            flushCode();
             if (!paragraph.isEmpty() && !continues(page, line)) {
                 flushParagraph();
             }
-            append(text);
+            append(line.markdown(text.wordSpace()));
+        } else if (line.isCode()) {
+            flushParagraph();
+            flushOther();
+            addCode(page, line);
         } else {
             flushParagraph();
-            if (!other.isEmpty() && (page != lastPage || line.bottom() - last.bottom() > profile.text().paragraphBreak())) {
+            flushCode();
+            if (!other.isEmpty() && (page != lastPage || line.bottom() - last.bottom() > text.paragraphBreak())) {
                 flushOther();
             }
-            other.add(text);
+            other.add(line.text(text.wordSpace()));
         }
         lastPage = page;
         last = line;
+    }
+
+    /**
+     * Строка листинга: продолжает открытый блок на той же странице (не дальше границы абзаца; через промежуток в два шага
+     * строк кода и больше — с пустыми строками) или на следующей (страница кончилась этим блоком); иначе — новый блок.
+     */
+    private void addCode(int page, TextLine line) {
+        if (!code.isEmpty() && page == lastPage) {
+            float gap = line.bottom() - last.bottom();
+            if (gap > profile.text().paragraphBreak()) {
+                flushCode();
+            } else {
+                int blanks = Math.round(gap / profile.code().linePitch()) - 1;
+                code.addAll(Collections.nCopies(Math.max(0, blanks), ""));
+            }
+        } else if (!code.isEmpty() && page != lastPage + 1) {
+            flushCode();
+        }
+        code.add(line.codeText(profile.column(page).codeLeft(), profile.code().charWidth(), profile.text().wordSpace()));
     }
 
     /**
@@ -128,13 +158,29 @@ public final class ParagraphAssembler {
         return page == lastPage + 1 && wrapped && SENTENCE_END.indexOf(end) < 0;
     }
 
-    private void append(String text) {
+    /**
+     * Строка абзаца — к абзацу: через пробел; перенос по слогам — без дефиса и пробела, дефис слова — без пробела. Код
+     * в строке не мешает: кавычка кода в конце абзаца и в начале строки пропускается, а слово кода, перенесённое через
+     * конец строки («`module-`» и «`info`», «`Concur‐`» и «`rentMap`»), склеивается в один кусок кода (§142).
+     */
+    private void append(String line) {
         int end = paragraph.length() - 1;
-        char ending = end >= 0 ? paragraph.charAt(end) : ' ';
-        boolean wordGoesOn = Character.isLowerCase(text.charAt(0));
-        if (wordGoesOn && (ending == SYLLABLE_HYPHEN || ending == SOFT_HYPHEN)) {
-            paragraph.setLength(end);
-        } else if (!paragraph.isEmpty() && !(wordGoesOn && ending == HYPHEN)) {
+        boolean closesCode = end >= 0 && paragraph.charAt(end) == CODE_QUOTE;
+        int hyphenAt = closesCode ? end - 1 : end;
+        char ending = hyphenAt >= 0 ? paragraph.charAt(hyphenAt) : ' ';
+        boolean opensCode = line.charAt(0) == CODE_QUOTE && line.length() > 1;
+        boolean wordGoesOn = Character.isLowerCase(line.charAt(opensCode ? 1 : 0));
+        boolean syllable = wordGoesOn && (ending == SYLLABLE_HYPHEN || ending == SOFT_HYPHEN);
+        String text = line;
+        if (syllable || wordGoesOn && ending == HYPHEN) {
+            if (syllable) {
+                paragraph.deleteCharAt(hyphenAt);
+            }
+            if (closesCode && opensCode) {
+                paragraph.setLength(paragraph.length() - 1);
+                text = line.substring(1);
+            }
+        } else if (!paragraph.isEmpty()) {
             paragraph.append(' ');
         }
         paragraph.append(text);
@@ -144,6 +190,19 @@ public final class ParagraphAssembler {
         if (!paragraph.isEmpty()) {
             blocks.add(paragraph.toString());
             paragraph.setLength(0);
+        }
+    }
+
+    private void flushAll() {
+        flushParagraph();
+        flushOther();
+        flushCode();
+    }
+
+    private void flushCode() {
+        if (!code.isEmpty()) {
+            blocks.add("```\n" + String.join("\n", code) + "\n```");
+            code.clear();
         }
     }
 

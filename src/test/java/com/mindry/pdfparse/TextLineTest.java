@@ -27,6 +27,7 @@ class TextLineTest {
 
         assertThat(lines).hasSize(2);
         assertThat(lines.getFirst().text(SPACE)).isEqualTo("w an Ex at");
+        assertThat(lines.getFirst().markdown(SPACE)).isEqualTo("w an `Ex` at");
         assertThat(lines.getFirst().isCode()).isFalse();
         assertThat(lines.getFirst().textSize()).isEqualTo(12f);
         assertThat(lines.get(1).text(SPACE)).isEqualTo("Next");
@@ -52,6 +53,8 @@ class TextLineTest {
         TextLine code = Lines.line("int x = 1;", 42.5f, 300, Lines.MONO);
 
         assertThat(code.isCode()).isTrue();
+        // Столбцы по ширине буквы (в {@link Lines} — 6): «int x = 1;» с отступом в два знака от края кода 42,5.
+        assertThat(Lines.line("int x = 1;", 54.5f, 300, Lines.MONO).codeText(42.5f, 6, SPACE)).isEqualTo("  int x = 1;");
         assertThat(code.isBody(Lines.SIZE)).isFalse();
         assertThat(Lines.body("Plain text", 42.5f, 300).isBody(Lines.SIZE)).isTrue();
     }

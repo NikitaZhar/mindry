@@ -37,6 +37,17 @@ final class Lines {
         return new TextLine(glyphs, spaces, bottom);
     }
 
+    /** @return одна строка из кусков на одной линии (текст и код в строке) */
+    static TextLine join(TextLine... parts) {
+        List<Glyph> glyphs = new ArrayList<>();
+        List<Area> spaces = new ArrayList<>();
+        for (TextLine part : parts) {
+            glyphs.addAll(part.glyphs());
+            spaces.addAll(part.spaces());
+        }
+        return new TextLine(glyphs, spaces, parts[0].bottom());
+    }
+
     /** @return строка основного шрифта */
     static TextLine body(String text, float left, float bottom) {
         return line(text, left, bottom, SERIF);

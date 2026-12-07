@@ -27,6 +27,8 @@ import java.util.function.Predicate;
  *   <li><b>Основной стиль</b> — шрифт и размер, которыми набрано больше всего букв не моноширинным шрифтом.</li>
  *   <li><b>Стили заголовков</b> (§141) — стиль строк, совпавших с закладками ({@link HeadingFinder#bookmarked}), →
  *   самая частая глубина этих закладок; самая глубокая закладка книги.</li>
+ *   <li><b>Код</b> (§142) — шаг строк кода (самое частое расстояние между линиями соседних строк кода), ширина
+ *   моноширинной буквы (самая частая), левый край кода страниц каждой чётности (самое частое начало строки кода).</li>
  * </ul>
  */
 public final class ProfileBuilder {
@@ -35,6 +37,8 @@ public final class ProfileBuilder {
     /** Расстояния и края сравниваются с точностью до полупункта, ширина пробела — до десятой. */
     private static final float HALF_POINT = 2;
     private static final float TENTH = 10;
+    /** Ширина моноширинной буквы сравнивается с точностью до сотой пункта. */
+    private static final float HUNDRED = 100;
     /** Расстояние больше шага строк на эту долю — уже не шаг строк. */
     private static final float PITCH_TOLERANCE = 1.15f;
     private static final float MAX_GAP_PITCHES = 3;
@@ -50,6 +54,7 @@ public final class ProfileBuilder {
     private final Map<String, Long> styles = new HashMap<>();
     /** Стиль строки, совпавшей с закладкой, → глубина закладки → сколько раз. */
     private final Map<String, Map<Integer, Long>> headingDepths = new HashMap<>();
+    private final Map<Float, Long> monoWidths = new HashMap<>();
     private int deepest;
     private int pageCount;
 
@@ -62,8 +67,9 @@ public final class ProfileBuilder {
      * @param right  правый край
      * @param bottom линия строки
      * @param size   размер её текста ({@link TextLine#textSize}); у кода — 0
+     * @param code   строка — код ({@link TextLine#isCode})
      */
-    private record LineStat(int page, String edge, float left, float right, float bottom, float size) {
+    private record LineStat(int page, String edge, float left, float right, float bottom, float size, boolean code) {
     }
 
     /** @param page очередная страница книги, по порядку */
@@ -78,10 +84,12 @@ public final class ProfileBuilder {
                 sizes.merge(TextLine.rounded(glyph.size()), 1L, Long::sum);
                 styles.merge(TextLine.styleOf(glyph), 1L, Long::sum);
             });
+            line.glyphs().stream().filter(glyph -> Fonts.isMono(glyph.font()))
+                    .forEach(glyph -> monoWidths.merge(hundredth(glyph.area().width()), 1L, Long::sum));
             float size = line.isCode() ? 0 : line.textSize();
             Map<Float, Long> widths = spaces.computeIfAbsent(size, key -> new HashMap<>());
             line.spaces().forEach(space -> widths.merge(Math.round(space.width() * TENTH) / TENTH, 1L, Long::sum));
-            lines.add(new LineStat(page.number(), edge, line.left(), line.right(), line.bottom(), size));
+            lines.add(new LineStat(page.number(), edge, line.left(), line.right(), line.bottom(), size, line.isCode()));
         }
         page.bookmarks().forEach(bookmark -> deepest = Math.max(deepest, bookmark.depth()));
         for (HeadingFinder.Heading heading : HeadingFinder.bookmarked(page.lines(), page.bookmarks())) {
@@ -116,6 +124,16 @@ public final class ProfileBuilder {
         wider.keySet().removeIf(gap -> gap <= PITCH_TOLERANCE * pitch || gap > MAX_GAP_PITCHES * pitch);
         float paragraphBreak = mostCommon(wider).map(gap -> (pitch + gap) / 2).orElse(NO_GAP_BREAK * pitch);
         float wordSpace = mostCommon(spaces.getOrDefault(bodySize, Map.of())).orElse(NO_SPACE_SHARE * bodySize);
+        Map<Float, Long> codeGaps = new HashMap<>();
+        for (int index = 1; index < lines.size(); index++) {
+            LineStat upper = lines.get(index - 1);
+            LineStat lower = lines.get(index);
+            if (upper.page() == lower.page() && upper.code() && lower.code()) {
+                codeGaps.merge(halfPoint(lower.bottom() - upper.bottom()), 1L, Long::sum);
+            }
+        }
+        BookProfile.Code code = new BookProfile.Code(mostCommon(codeGaps).orElse(pitch),
+                mostCommon(monoWidths).orElse(NO_SPACE_SHARE * bodySize));
         BookProfile.Column odd = column(isBody, page -> page % 2 == 1);
         BookProfile.Column even = column(isBody, page -> page % 2 == 0);
         String bodyStyle = mostCommon(styles).orElseThrow();
@@ -126,8 +144,8 @@ public final class ProfileBuilder {
             }
         });
         BookProfile.Text text = new BookProfile.Text(bodySize, bodyStyle, pitch, paragraphBreak, wordSpace);
-        return new BookProfile(text, odd == null ? even : odd, even == null ? odd : even, Set.copyOf(edgeLines),
-                new BookProfile.HeadingStyles(Map.copyOf(levels), deepest));
+        return new BookProfile(text, code, new BookProfile.Columns(odd == null ? even : odd, even == null ? odd : even),
+                Set.copyOf(edgeLines), new BookProfile.HeadingStyles(Map.copyOf(levels), deepest));
     }
 
     /** @return колонка страниц, отобранных {@code pages}; на них нет основного текста — {@code null} */
@@ -140,8 +158,16 @@ public final class ProfileBuilder {
         body.forEach(line -> lefts.merge(halfPoint(line.left()), 1L, Long::sum));
         List<Float> rights = new ArrayList<>(body.stream().map(LineStat::right).toList());
         rights.sort(null);
-        return new BookProfile.Column(mostCommon(lefts).orElseThrow(),
-                rights.get((int) Math.ceil((1 - RIGHT_OUTLIERS) * (rights.size() - 1))));
+        Map<Float, Long> codeLefts = new HashMap<>();
+        lines.stream().filter(line -> line.code() && pages.test(line.page()))
+                .forEach(line -> codeLefts.merge(halfPoint(line.left()), 1L, Long::sum));
+        float left = mostCommon(lefts).orElseThrow();
+        return new BookProfile.Column(left, rights.get((int) Math.ceil((1 - RIGHT_OUTLIERS) * (rights.size() - 1))),
+                mostCommon(codeLefts).orElse(left));
+    }
+
+    private static float hundredth(float value) {
+        return Math.round(value * HUNDRED) / HUNDRED;
     }
 
     private static float halfPoint(float value) {

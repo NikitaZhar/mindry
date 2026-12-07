@@ -12,8 +12,9 @@ import org.junit.jupiter.api.Test;
 class HeadingFinderTest {
 
     private static final float HEIGHT = 842;
-    private static final BookProfile.Column COLUMN = new BookProfile.Column(42.5f, 552);
-    private static final BookProfile PROFILE = new BookProfile(ParagraphAssemblerTest.TEXT, COLUMN, COLUMN, Set.of(),
+    private static final BookProfile.Column COLUMN = new BookProfile.Column(42.5f, 552, 42.5f);
+    private static final BookProfile PROFILE = new BookProfile(ParagraphAssemblerTest.TEXT, ParagraphAssemblerTest.CODE,
+            new BookProfile.Columns(COLUMN, COLUMN), Set.of(),
             new BookProfile.HeadingStyles(Map.of("PT-Serif-Bold|13.5", 2), 2));
     private static final String BOLD = "PT-Serif-Bold";
 

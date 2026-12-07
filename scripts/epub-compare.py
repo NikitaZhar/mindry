@@ -34,6 +34,7 @@ QUESTIONS = re.compile(r"review questions|mock exam|annotated answers|answers to
 MIN_WORDS = 3            # абзац или пункт короче — не сравнивается
 DISTORTED_SHARE = 0.8    # столько слов на месте — «искажён», меньше — «потерян»
 TARGET_ZONE = "текст"
+DOTS = re.compile(r"\.{3,}")
 
 
 def words(text):
@@ -224,7 +225,8 @@ def compare(epub, md, result, cases):
 
     for kind, text, codes, page, zone in epub.blocks:
         if kind == "код":
-            lines = [code_line(line) for line in text.split("\n") if code_line(line)]
+            # Строка из одних точек — разделитель файлов в листинге epub; в PDF это линия, не текст (§142).
+            lines = [code_line(line) for line in text.split("\n") if code_line(line) and not DOTS.fullmatch(code_line(line))]
             if lines:
                 verdict, detail = judge_code(lines, md)
                 note(kind, verdict, page, zone, detail)

@@ -13,7 +13,8 @@ import java.util.function.IntPredicate;
  *   <li><b>По закладке.</b> Строка или несколько строк подряд (до {@link #MAX_TITLE_LINES}), чьи слова покрывают не меньше
  *   {@link #TITLE_COVER} слов названия закладки этой страницы и не длиннее его больше чем на {@link #EXTRA_WORDS}
  *   слова, — заголовок уровня закладки (глава — 1, раздел — 2; {@link Bookmarks}). Каждая строка блока — тоже не меньше
- *   чем на {@link #TITLE_COVER} из слов названия, а первая не кончается точкой: конец абзаца над заголовком
+ *   чем на {@link #TITLE_COVER} из слов названия (строка без слов — «}» конца листинга — не часть названия, §142), а
+ *   первая не кончается точкой: конец абзаца над заголовком
  *   («p. 198). 3.7 Constructors», «thread. 3.4 Using Thread Builders…») — не его часть.</li>
  *   <li><b>По виду строки</b> (заголовка без закладки; решение владельца 07.12.2026). Строка набрана одним стилем
  *   ({@link TextLine#isWholeStyle}), не основным, размером не меньше основного, начинается от левого края колонки (с
@@ -121,7 +122,7 @@ final class HeadingFinder {
             for (int last = first; last < Math.min(lines.size(), first + MAX_TITLE_LINES) && !taken[last]; last++) {
                 List<String> line = words(lines.get(last).text(Float.POSITIVE_INFINITY));
                 block.addAll(line);
-                if (block.size() > title.size() + EXTRA_WORDS
+                if (line.isEmpty() || block.size() > title.size() + EXTRA_WORDS
                         || line.stream().filter(title::contains).count() < TITLE_COVER * line.size()) {
                     break;
                 }

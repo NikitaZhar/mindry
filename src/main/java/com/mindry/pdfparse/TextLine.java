@@ -33,6 +33,8 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
     private static final double CODE_SHARE = 0.9;
     /** Символ пробела стоит между буквами, если заходит на них не больше чем на столько пунктов. */
     private static final float SPACE_OVERLAP = 0.5f;
+    /** Кавычка кода в строке Markdown. */
+    private static final char CODE_QUOTE = '`';
     /** Строка набрана одним стилем, если им набрано не меньше этой доли букв не моноширинным шрифтом. */
     private static final double WHOLE_STYLE_SHARE = 0.95;
 
@@ -94,6 +96,52 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
             if (spaced(index, wordSpace)) {
                 text.append(' ');
             }
+            text.append(glyphs.get(index).text());
+        }
+        return text.toString();
+    }
+
+    /**
+     * @param wordSpace ширина пробела книги ({@link BookProfile.Text#wordSpace})
+     * @return текст строки Markdown: как {@link #text}, моноширинные куски — кодом в строке {@code `…`} (§142); пробел у
+     *         границы кода — снаружи кавычек
+     */
+    public String markdown(float wordSpace) {
+        StringBuilder text = new StringBuilder();
+        boolean inCode = false;
+        for (int index = 0; index < glyphs.size(); index++) {
+            boolean mono = Fonts.isMono(glyphs.get(index).font());
+            boolean space = index > 0 && spaced(index, wordSpace);
+            if (mono != inCode && inCode) {
+                text.append(CODE_QUOTE);
+            }
+            if (space) {
+                text.append(' ');
+            }
+            if (mono != inCode && mono) {
+                text.append(CODE_QUOTE);
+            }
+            inCode = mono;
+            text.append(glyphs.get(index).text());
+        }
+        return inCode ? text.append(CODE_QUOTE).toString() : text.toString();
+    }
+
+    /**
+     * Строка листинга (§142): каждая буква — в своём столбце от левого края кода (столбец — ширина моноширинной буквы),
+     * отступ и выравнивание сохраняются; между словами — не меньше одного пробела ({@link #text}).
+     *
+     * @param codeLeft  левый край кода страницы ({@link BookProfile.Column#codeLeft})
+     * @param charWidth ширина моноширинной буквы ({@link BookProfile.Code#charWidth})
+     * @param wordSpace ширина пробела книги
+     * @return текст строки с пробелами отступа
+     */
+    public String codeText(float codeLeft, float charWidth, float wordSpace) {
+        StringBuilder text = new StringBuilder();
+        for (int index = 0; index < glyphs.size(); index++) {
+            int column = Math.max(0, Math.round((glyphs.get(index).area().x0() - codeLeft) / charWidth));
+            int least = index > 0 && spaced(index, wordSpace) ? text.length() + 1 : text.length();
+            text.append(" ".repeat(Math.max(column, least) - text.length()));
             text.append(glyphs.get(index).text());
         }
         return text.toString();
