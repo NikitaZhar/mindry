@@ -1,6 +1,7 @@
 package com.mindry.pdf;
 
 import com.mindry.pdfparse.Area;
+import com.mindry.pdfparse.Bookmark;
 import com.mindry.pdfparse.Glyph;
 
 import static org.assertj.core.api.Assertions.assertThat;

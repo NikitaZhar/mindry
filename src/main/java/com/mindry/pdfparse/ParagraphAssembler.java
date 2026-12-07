@@ -5,8 +5,9 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * Абзацы страниц по профилю книги ({@link BookProfile}) — первый обязательный объект нового разбора (правила разбора PDF
- * §0). Строки основного текста ({@link TextLine#isBody}) складываются в абзацы; новый абзац начинается:
+ * Текст страниц по профилю книги ({@link BookProfile}) — обязательные объекты нового разбора (правила разбора PDF §0):
+ * заголовки ({@link HeadingFinder}, §141) — строкой Markdown {@code #} нужного уровня, и абзацы. Строки основного
+ * текста ({@link TextLine#isBody}) складываются в абзацы; новый абзац начинается:
  * <ul>
  *   <li>на той же странице — если промежуток между линиями строк больше границы абзаца профиля;</li>
  *   <li>на следующей странице (промежутка не видно) — если первое слово новой страницы поместилось бы в конце последней
@@ -29,6 +30,8 @@ public final class ParagraphAssembler {
     private static final char HYPHEN = '-';
     /** Строка не дальше стольких шагов строк от предыдущей стоит на шаге строк (как в профиле, {@link ProfileBuilder}). */
     private static final float LINE_PITCH_TOLERANCE = 1.15f;
+    /** Глубже шести уровней заголовков в Markdown нет. */
+    private static final int MAX_LEVEL = 6;
     /** Последняя строка страницы, кончающаяся одним из этих знаков, не продолжается на следующей. */
     private static final String SENTENCE_END = ".:!?";
 
@@ -51,15 +54,26 @@ public final class ParagraphAssembler {
      */
     public static String markdown(List<PageText> pages, BookProfile profile, List<Pattern> junk) {
         ParagraphAssembler assembler = new ParagraphAssembler(profile);
+        float wordSpace = profile.text().wordSpace();
         for (PageText page : pages) {
-            for (TextLine line : page.lines()) {
-                String text = line.text(profile.wordSpace());
+            List<TextLine> kept = page.lines().stream().filter(line -> {
                 String edge = Edges.key(line, page.height());
-                boolean kept = (edge == null || !profile.edgeLines().contains(edge))
+                String text = line.text(wordSpace);
+                return (edge == null || !profile.edgeLines().contains(edge))
                         && junk.stream().noneMatch(pattern -> pattern.matcher(text).matches());
-                if (kept) {
-                    assembler.add(page.number(), line, text);
+            }).toList();
+            List<HeadingFinder.Heading> headings = HeadingFinder.find(
+                    new PageText(page.number(), page.height(), kept, page.bookmarks()), profile);
+            int index = 0;
+            for (HeadingFinder.Heading heading : headings) {
+                for (; index < heading.first(); index++) {
+                    assembler.add(page.number(), kept.get(index));
                 }
+                assembler.heading(page.number(), kept.subList(heading.first(), heading.last() + 1), heading.level());
+                index = heading.last() + 1;
+            }
+            for (; index < kept.size(); index++) {
+                assembler.add(page.number(), kept.get(index));
             }
         }
         assembler.flushParagraph();
@@ -67,10 +81,22 @@ public final class ParagraphAssembler {
         return String.join("\n\n", assembler.blocks) + "\n";
     }
 
-    private void add(int page, TextLine line, String text) {
+    /** Заголовок — отдельным блоком {@code #}… уровня, строки — через пробел; абзац перед ним кончается. */
+    private void heading(int page, List<TextLine> lines, int level) {
+        flushParagraph();
+        flushOther();
+        StringBuilder text = new StringBuilder("#".repeat(Math.min(level, MAX_LEVEL)));
+        lines.forEach(line -> text.append(' ').append(line.text(profile.text().wordSpace())));
+        blocks.add(text.toString());
+        lastPage = page;
+        last = lines.getLast();
+    }
+
+    private void add(int page, TextLine line) {
+        String text = line.text(profile.text().wordSpace());
         boolean inlineCode = line.isCode() && !paragraph.isEmpty() && page == lastPage
-                && line.bottom() - last.bottom() <= LINE_PITCH_TOLERANCE * profile.linePitch();
-        if (line.isBody(profile.bodySize()) || inlineCode) {
+                && line.bottom() - last.bottom() <= LINE_PITCH_TOLERANCE * profile.text().linePitch();
+        if (line.isBody(profile.text().bodySize()) || inlineCode) {
             flushOther();
             if (!paragraph.isEmpty() && !continues(page, line)) {
                 flushParagraph();
@@ -78,7 +104,7 @@ public final class ParagraphAssembler {
             append(text);
         } else {
             flushParagraph();
-            if (!other.isEmpty() && (page != lastPage || line.bottom() - last.bottom() > profile.paragraphBreak())) {
+            if (!other.isEmpty() && (page != lastPage || line.bottom() - last.bottom() > profile.text().paragraphBreak())) {
                 flushOther();
             }
             other.add(text);
@@ -92,10 +118,11 @@ public final class ParagraphAssembler {
      *         поместилось бы в последнюю строку, и та не кончается знаком конца предложения
      */
     private boolean continues(int page, TextLine line) {
+        BookProfile.Text text = profile.text();
         if (page == lastPage) {
-            return line.bottom() - last.bottom() <= profile.paragraphBreak();
+            return line.bottom() - last.bottom() <= text.paragraphBreak();
         }
-        boolean wrapped = last.right() + profile.wordSpace() + line.firstWordWidth(profile.wordSpace())
+        boolean wrapped = last.right() + text.wordSpace() + line.firstWordWidth(text.wordSpace())
                 > profile.column(lastPage).right();
         char end = paragraph.charAt(paragraph.length() - 1);
         return page == lastPage + 1 && wrapped && SENTENCE_END.indexOf(end) < 0;

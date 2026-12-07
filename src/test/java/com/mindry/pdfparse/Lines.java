@@ -17,16 +17,21 @@ final class Lines {
 
     /** @return строка слов шрифтом {@code font} от {@code left} на линии {@code bottom} */
     static TextLine line(String text, float left, float bottom, String font) {
+        return line(text, left, bottom, font, SIZE);
+    }
+
+    /** @return строка слов шрифтом {@code font} размера {@code size} */
+    static TextLine line(String text, float left, float bottom, String font, float size) {
         List<Glyph> glyphs = new ArrayList<>();
         List<Area> spaces = new ArrayList<>();
         float x = left;
         for (String word : text.split(" ")) {
             if (!glyphs.isEmpty()) {
-                spaces.add(new Area(x, bottom - SIZE, x + SPACE, bottom));
+                spaces.add(new Area(x, bottom - size, x + SPACE, bottom));
                 x += SPACE;
             }
             float width = LETTER * word.length();
-            glyphs.add(new Glyph(word, new Area(x, bottom - SIZE, x + width, bottom), SIZE, font));
+            glyphs.add(new Glyph(word, new Area(x, bottom - size, x + width, bottom), size, font));
             x += width;
         }
         return new TextLine(glyphs, spaces, bottom);

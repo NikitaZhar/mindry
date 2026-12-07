@@ -1,5 +1,6 @@
 package com.mindry.pdf;
 
+import com.mindry.pdfparse.Bookmark;
 import com.mindry.pdfparse.Glyph;
 
 import static com.mindry.pdf.PdfMarkdown.HEADING_JOIN_SPACING;
@@ -38,7 +39,7 @@ import com.mindry.pdf.PdfMarkdown.Line;
  * <li>Строка, которая покрывает меньше, но соседняя (предыдущая или следующая строка страницы) с совпавшей строкой
  * той же закладки, а её буквы идут в названии по порядку («CHAPTER 3» над
  * «Introducing IoC and DI in Spring»), входит в тот же заголовок; на размеры уровней она не влияет.</li>
- * <li>Уровень — глубина закладки от глав ({@link PdfReader#fromChapters}): глава — {@code #}, раздел — {@code ##} и т. д.
+ * <li>Уровень — глубина закладки от глав ({@code Bookmarks}): глава — {@code #}, раздел — {@code ##} и т. д.
  * (решение владельца 01.12) — у одной книги одинаково при любом диапазоне страниц.</li>
  * <li>Номер в начале или в конце не мешает: строка «Pattern Matching for Java Objects 1» — закладка «1. Pattern Matching
  * for Java Objects» (Mughal), сравниваются и названия без цифр.</li>

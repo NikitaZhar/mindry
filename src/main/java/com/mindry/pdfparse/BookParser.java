@@ -3,6 +3,7 @@ package com.mindry.pdfparse;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 import org.apache.pdfbox.Loader;
@@ -12,7 +13,8 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 
 /**
  * Новый разбор книги PDF (правила разбора PDF §0, технический проект §5а): профиль по всем страницам файла, затем
- * шесть обязательных объектов на страницах фрагмента. Сделано: абзацы ({@link ParagraphAssembler}).
+ * шесть обязательных объектов на страницах фрагмента. Сделано: абзацы и заголовки ({@link ParagraphAssembler}).
+ * Закладки PDF ({@link Bookmarks}) — опора заголовков.
  */
 public final class BookParser {
 
@@ -46,25 +48,28 @@ public final class BookParser {
             if (from < 1 || to > count || from > to) {
                 throw new IllegalArgumentException("В файле страницы 1–" + count + "; указано " + from + "–" + to);
             }
+            Map<Integer, List<Bookmark>> bookmarks = Bookmarks.read(document);
             ProfileBuilder builder = new ProfileBuilder();
             for (int number = 1; number <= count; number++) {
-                builder.add(page(document, number));
+                builder.add(page(document, number, bookmarks));
             }
             BookProfile profile = builder.build();
             List<PageText> pages = new ArrayList<>();
             for (int number = from; number <= to; number++) {
-                pages.add(page(document, number));
+                pages.add(page(document, number, bookmarks));
             }
             return new Result(profile, ParagraphAssembler.markdown(pages, profile, junk));
         }
     }
 
-    /** @return строки страницы, как она видна (с учётом {@code /Rotate}) */
-    private static PageText page(PDDocument document, int number) throws IOException {
+    /** @return строки и закладки страницы, как она видна (с учётом {@code /Rotate}) */
+    private static PageText page(PDDocument document, int number, Map<Integer, List<Bookmark>> bookmarks)
+            throws IOException {
         PDPage page = document.getPage(number - 1);
         PDRectangle box = page.getCropBox();
         int rotation = Math.floorMod(Math.round(page.getRotation() / (float) QUARTER) * QUARTER, FULL_TURN);
         float height = rotation % (2 * QUARTER) == 0 ? box.getHeight() : box.getWidth();
-        return new PageText(number, height, TextLine.of(GlyphReader.read(document, number, rotation).upright()));
+        return new PageText(number, height, TextLine.of(GlyphReader.read(document, number, rotation).upright()),
+                bookmarks.getOrDefault(number, List.of()));
     }
 }

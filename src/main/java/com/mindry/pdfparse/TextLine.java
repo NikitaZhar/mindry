@@ -33,6 +33,8 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
     private static final double CODE_SHARE = 0.9;
     /** Символ пробела стоит между буквами, если заходит на них не больше чем на столько пунктов. */
     private static final float SPACE_OVERLAP = 0.5f;
+    /** Строка набрана одним стилем, если им набрано не меньше этой доли букв не моноширинным шрифтом. */
+    private static final double WHOLE_STYLE_SHARE = 0.95;
 
     /**
      * Строки страницы сверху вниз.
@@ -81,7 +83,7 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
     }
 
     /**
-     * @param wordSpace ширина пробела книги ({@link BookProfile#wordSpace}); {@link Float#POSITIVE_INFINITY} — пробел
+     * @param wordSpace ширина пробела книги ({@link BookProfile.Text#wordSpace}); {@link Float#POSITIVE_INFINITY} — пробел
      *                  только по символу пробела (профиля ещё нет)
      * @return текст строки: пробел — где между буквами символ пробела, просвет шире {@link #WIDE_GAP_SPACES} пробелов
      *         или смена не моноширинного шрифта через просвет шире {@link #STYLE_GAP_SPACES} пробела
@@ -123,7 +125,7 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
     }
 
     /**
-     * @param bodySize размер основного шрифта книги ({@link BookProfile#bodySize})
+     * @param bodySize размер основного шрифта книги ({@link BookProfile.Text#bodySize})
      * @return строка основного текста: не код и набрана основным размером ({@link #textSize})
      */
     public boolean isBody(float bodySize) {
@@ -138,6 +140,29 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
         Map<Float, Long> sizes = glyphs.stream().filter(glyph -> !Fonts.isMono(glyph.font()))
                 .collect(Collectors.groupingBy(glyph -> rounded(glyph.size()), TreeMap::new, Collectors.counting()));
         return sizes.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(0f);
+    }
+
+    /**
+     * @return стиль строки — шрифт и размер, которыми набрано больше всего букв не моноширинным шрифтом
+     *         («PT-Serif-Bold|16.0»); имя шрифта не разбирается (правила разбора П-4); их нет — пустая строка
+     */
+    public String style() {
+        return glyphs.stream().filter(glyph -> !Fonts.isMono(glyph.font())).collect(Collectors.groupingBy(TextLine::styleOf,
+                TreeMap::new, Collectors.counting())).entrySet().stream().max(Map.Entry.comparingByValue())
+                .map(Map.Entry::getKey).orElse("");
+    }
+
+    /** @return строка набрана одним стилем ({@link #style}): им набрано не меньше {@link #WHOLE_STYLE_SHARE} букв */
+    public boolean isWholeStyle() {
+        String style = style();
+        List<Glyph> text = glyphs.stream().filter(glyph -> !Fonts.isMono(glyph.font())).toList();
+        return !text.isEmpty() && text.stream().filter(glyph -> styleOf(glyph).equals(style)).count()
+                >= WHOLE_STYLE_SHARE * text.size();
+    }
+
+    /** @return стиль буквы — шрифт и размер с точностью до десятой */
+    static String styleOf(Glyph glyph) {
+        return glyph.font() + "|" + rounded(glyph.size());
     }
 
     /** @return размер шрифта с точностью до десятой пункта */

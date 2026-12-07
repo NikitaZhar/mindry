@@ -3,6 +3,7 @@ package com.mindry.pdfparse;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -17,7 +18,9 @@ class ParagraphAssemblerTest {
     private static final float HEIGHT = 842;
     /** Правый край 480: строка «Two … of it» кончается на 465,5, «and» (18) через пробел (3) не поместилось бы. */
     private static final BookProfile.Column COLUMN = new BookProfile.Column(42.5f, 480);
-    private static final BookProfile PROFILE = new BookProfile(12, 21, 30, Lines.SPACE, COLUMN, COLUMN, Set.of("низ:#"));
+    static final BookProfile.Text TEXT = new BookProfile.Text(12, "PT-Serif|12.0", 21, 30, Lines.SPACE);
+    private static final BookProfile PROFILE = new BookProfile(TEXT, COLUMN, COLUMN, Set.of("низ:#"),
+            new BookProfile.HeadingStyles(Map.of(), 0));
 
     @Test
     void gapStartsParagraphAndWrappedLineAtPageEndContinuesIt() {
@@ -26,14 +29,14 @@ class ParagraphAssemblerTest {
                 Lines.body("One goes on", 42.5f, 100),
                 Lines.body("and ends.", 42.5f, 121),
                 Lines.body("Two is a paragraph whose last line on this page is full to the right edge of it", 42.5f, 160),
-                Lines.line("101", 290, 820, "Georgia")));
+                Lines.line("101", 290, 820, "Georgia")), List.of());
         PageText second = new PageText(2, HEIGHT, List.of(
                 Lines.body("and goes on here. Three", 42.5f, 100),
                 Lines.line("int x = 1;", 42.5f, 139, Lines.MONO),
                 Lines.line("x++;", 42.5f, 160, Lines.MONO),
-                Lines.body("Four ends short.", 42.5f, 199)));
+                Lines.body("Four ends short.", 42.5f, 199)), List.of());
         // «Four ends short.» кончается точкой — «Five» с новой страницы — новый абзац.
-        PageText third = new PageText(3, HEIGHT, List.of(Lines.body("Five starts a new page.", 42.5f, 100)));
+        PageText third = new PageText(3, HEIGHT, List.of(Lines.body("Five starts a new page.", 42.5f, 100)), List.of());
 
         String markdown = ParagraphAssembler.markdown(List.of(first, second, third), PROFILE,
                 List.of(Pattern.compile("Click here to view code image")));
@@ -51,7 +54,7 @@ class ParagraphAssemblerTest {
         PageText page = new PageText(1, HEIGHT, List.of(
                 Lines.body("the tradi\u2010", 42.5f, 100),
                 Lines.body("tional top-", 42.5f, 121),
-                Lines.body("level switch", 42.5f, 142)));
+                Lines.body("level switch", 42.5f, 142)), List.of());
 
         assertThat(ParagraphAssembler.markdown(List.of(page), PROFILE, List.of()))
                 .isEqualTo("the traditional top-level switch\n");
@@ -64,7 +67,7 @@ class ParagraphAssemblerTest {
         PageText page = new PageText(1, HEIGHT, List.of(
                 Lines.body("placed in the package", 42.5f, 100),
                 Lines.line("wizard.pandorasbox.", 42.5f, 121, Lines.MONO),
-                Lines.line("class Clown {}", 42.5f, 162, Lines.MONO)));
+                Lines.line("class Clown {}", 42.5f, 162, Lines.MONO)), List.of());
 
         assertThat(ParagraphAssembler.markdown(List.of(page), PROFILE, List.of()).split("\n\n"))
                 .containsExactly("placed in the package wizard.pandorasbox.", "class Clown {}\n");

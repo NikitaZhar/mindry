@@ -1,0 +1,74 @@
+package com.mindry.pdfparse;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.junit.jupiter.api.Test;
+
+/** Заголовки страницы: по закладке (в две строки) и по виду строки; жирное внутри абзаца и примечание с отступом — нет. */
+class HeadingFinderTest {
+
+    private static final float HEIGHT = 842;
+    private static final BookProfile.Column COLUMN = new BookProfile.Column(42.5f, 552);
+    private static final BookProfile PROFILE = new BookProfile(ParagraphAssemblerTest.TEXT, COLUMN, COLUMN, Set.of(),
+            new BookProfile.HeadingStyles(Map.of("PT-Serif-Bold|13.5", 2), 2));
+    private static final String BOLD = "PT-Serif-Bold";
+
+    @Test
+    void findsBookmarkedTitleAndStandaloneStyledLinesOnly() {
+        PageText page = new PageText(1, HEIGHT, List.of(
+                Lines.line("1.1 Type Pattern Matching with the", 42.5f, 100, BOLD, 13.5f),
+                Lines.line("Pattern Match Operator", 42.5f, 121, BOLD, 13.5f),
+                Lines.body("Text of the section.", 42.5f, 160),
+                Lines.line("Using Type Patterns", 42.5f, 200, BOLD, 12),
+                Lines.body("Paragraph under it", 42.5f, 239),
+                Lines.line("Bold words inside", 42.5f, 260, BOLD, 12),
+                Lines.body("the same paragraph.", 42.5f, 281),
+                Lines.line("only covered in this chapter", 66.9f, 320, "PT-Serif-Italic", 12),
+                Lines.body("Last paragraph.", 42.5f, 359)),
+                List.of(new Bookmark("1.1 Type Pattern Matching with the Pattern Match Operator", 2)));
+
+        assertThat(HeadingFinder.find(page, PROFILE)).containsExactly(
+                new HeadingFinder.Heading(0, 1, 2),
+                new HeadingFinder.Heading(3, 3, 3));
+    }
+
+    @Test
+    void paragraphEndAboveTitleCodeStartAndItalicSentence() {
+        // Mughal: «p. 198). 3.7 Constructors» — конец абзаца над разделом не входит в заголовок; «`final` Parameters» —
+        // начало строки с полем фона кода (на 3 pt правее края) — заголовок; абзац курсивом с точкой — не заголовок;
+        // вопрос «Is a Thread Virtual?» — заголовок.
+        TextLine codeStart = new TextLine(List.of(
+                new Glyph("final", new Area(45.5f, 188, 75.5f, 200), 8.6f, "Menlo"),
+                new Glyph("Parameters", new Area(81.4f, 188, 141.4f, 200), 12, BOLD)), List.of(), 200);
+        PageText page = new PageText(1, HEIGHT, List.of(
+                Lines.body("overriding (§5.1, p. 198).", 42.5f, 100),
+                Lines.line("3.7 Constructors", 42.5f, 121, BOLD, 13.5f),
+                Lines.body("Text.", 42.5f, 160),
+                codeStart,
+                Lines.body("More text.", 42.5f, 239),
+                Lines.line("This subsection is not on any exam.", 42.5f, 278, "PT-Serif-Italic", 12),
+                Lines.body("Last.", 42.5f, 317),
+                Lines.line("Is a Thread Virtual?", 42.5f, 356, BOLD, 12),
+                Lines.body("Yes.", 42.5f, 395)),
+                List.of(new Bookmark("3.7 Constructors", 2)));
+
+        assertThat(HeadingFinder.find(page, PROFILE)).containsExactly(
+                new HeadingFinder.Heading(1, 1, 2),
+                new HeadingFinder.Heading(3, 3, 3),
+                new HeadingFinder.Heading(7, 7, 3));
+    }
+
+    @Test
+    void assemblerWritesHeadingsAsMarkdownLevels() {
+        PageText page = new PageText(1, HEIGHT, List.of(
+                Lines.line("Using Type Patterns", 42.5f, 100, BOLD, 12),
+                Lines.body("Paragraph under it.", 42.5f, 139)), List.of());
+
+        assertThat(ParagraphAssembler.markdown(List.of(page), PROFILE, List.of()))
+                .isEqualTo("### Using Type Patterns\n\nParagraph under it.\n");
+    }
+}

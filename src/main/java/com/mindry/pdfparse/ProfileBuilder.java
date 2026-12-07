@@ -24,6 +24,9 @@ import java.util.function.Predicate;
  *   {@link #NO_SPACE_SHARE} основного размера.</li>
  *   <li><b>Колонка</b> чётных и нечётных страниц: левый край — самое частое начало строки основного текста; правый —
  *   правее него кончается не больше {@link #RIGHT_OUTLIERS} строк основного текста.</li>
+ *   <li><b>Основной стиль</b> — шрифт и размер, которыми набрано больше всего букв не моноширинным шрифтом.</li>
+ *   <li><b>Стили заголовков</b> (§141) — стиль строк, совпавших с закладками ({@link HeadingFinder#bookmarked}), →
+ *   самая частая глубина этих закладок; самая глубокая закладка книги.</li>
  * </ul>
  */
 public final class ProfileBuilder {
@@ -44,6 +47,10 @@ public final class ProfileBuilder {
     private final Map<Float, Long> sizes = new HashMap<>();
     /** Ширины символов пробела по размеру текста строки. */
     private final Map<Float, Map<Float, Long>> spaces = new HashMap<>();
+    private final Map<String, Long> styles = new HashMap<>();
+    /** Стиль строки, совпавшей с закладкой, → глубина закладки → сколько раз. */
+    private final Map<String, Map<Integer, Long>> headingDepths = new HashMap<>();
+    private int deepest;
     private int pageCount;
 
     /**
@@ -67,12 +74,19 @@ public final class ProfileBuilder {
             if (edge != null) {
                 edgePages.computeIfAbsent(edge, key -> new HashSet<>()).add(page.number());
             }
-            line.glyphs().stream().filter(glyph -> !Fonts.isMono(glyph.font()))
-                    .forEach(glyph -> sizes.merge(TextLine.rounded(glyph.size()), 1L, Long::sum));
+            line.glyphs().stream().filter(glyph -> !Fonts.isMono(glyph.font())).forEach(glyph -> {
+                sizes.merge(TextLine.rounded(glyph.size()), 1L, Long::sum);
+                styles.merge(TextLine.styleOf(glyph), 1L, Long::sum);
+            });
             float size = line.isCode() ? 0 : line.textSize();
             Map<Float, Long> widths = spaces.computeIfAbsent(size, key -> new HashMap<>());
             line.spaces().forEach(space -> widths.merge(Math.round(space.width() * TENTH) / TENTH, 1L, Long::sum));
             lines.add(new LineStat(page.number(), edge, line.left(), line.right(), line.bottom(), size));
+        }
+        page.bookmarks().forEach(bookmark -> deepest = Math.max(deepest, bookmark.depth()));
+        for (HeadingFinder.Heading heading : HeadingFinder.bookmarked(page.lines(), page.bookmarks())) {
+            headingDepths.computeIfAbsent(page.lines().get(heading.first()).style(), style -> new HashMap<>())
+                    .merge(heading.level(), 1L, Long::sum);
         }
     }
 
@@ -104,8 +118,16 @@ public final class ProfileBuilder {
         float wordSpace = mostCommon(spaces.getOrDefault(bodySize, Map.of())).orElse(NO_SPACE_SHARE * bodySize);
         BookProfile.Column odd = column(isBody, page -> page % 2 == 1);
         BookProfile.Column even = column(isBody, page -> page % 2 == 0);
-        return new BookProfile(bodySize, pitch, paragraphBreak, wordSpace, odd == null ? even : odd,
-                even == null ? odd : even, Set.copyOf(edgeLines));
+        String bodyStyle = mostCommon(styles).orElseThrow();
+        Map<String, Integer> levels = new HashMap<>();
+        headingDepths.forEach((style, depths) -> {
+            if (!style.equals(bodyStyle)) {
+                levels.put(style, mostCommon(depths).orElseThrow());
+            }
+        });
+        BookProfile.Text text = new BookProfile.Text(bodySize, bodyStyle, pitch, paragraphBreak, wordSpace);
+        return new BookProfile(text, odd == null ? even : odd, even == null ? odd : even, Set.copyOf(edgeLines),
+                new BookProfile.HeadingStyles(Map.copyOf(levels), deepest));
     }
 
     /** @return колонка страниц, отобранных {@code pages}; на них нет основного текста — {@code null} */
@@ -126,9 +148,10 @@ public final class ProfileBuilder {
         return Math.round(value * HALF_POINT) / HALF_POINT;
     }
 
-    private static Optional<Float> mostCommon(Map<Float, Long> counts) {
+    /** @return самый частый ключ (при равенстве — больший); счёт пуст — нет */
+    private static <K extends Comparable<K>> Optional<K> mostCommon(Map<K, Long> counts) {
         return counts.entrySet().stream()
-                .max(Map.Entry.<Float, Long>comparingByValue().thenComparing(Map.Entry.comparingByKey()))
+                .max(Map.Entry.<K, Long>comparingByValue().thenComparing(Map.Entry.comparingByKey()))
                 .map(Map.Entry::getKey);
     }
 }
