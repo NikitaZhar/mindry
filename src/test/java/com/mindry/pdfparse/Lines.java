@@ -1,0 +1,39 @@
+package com.mindry.pdfparse;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Строки для тестов: слово — одна «буква» с шириной слова, между словами — символ пробела шириной {@link #SPACE}. */
+final class Lines {
+
+    static final float SIZE = 12;
+    static final String SERIF = "PT-Serif";
+    static final String MONO = "Menlo";
+    private static final float LETTER = 6;
+    static final float SPACE = 3;
+
+    private Lines() {
+    }
+
+    /** @return строка слов шрифтом {@code font} от {@code left} на линии {@code bottom} */
+    static TextLine line(String text, float left, float bottom, String font) {
+        List<Glyph> glyphs = new ArrayList<>();
+        List<Area> spaces = new ArrayList<>();
+        float x = left;
+        for (String word : text.split(" ")) {
+            if (!glyphs.isEmpty()) {
+                spaces.add(new Area(x, bottom - SIZE, x + SPACE, bottom));
+                x += SPACE;
+            }
+            float width = LETTER * word.length();
+            glyphs.add(new Glyph(word, new Area(x, bottom - SIZE, x + width, bottom), SIZE, font));
+            x += width;
+        }
+        return new TextLine(glyphs, spaces, bottom);
+    }
+
+    /** @return строка основного шрифта */
+    static TextLine body(String text, float left, float bottom) {
+        return line(text, left, bottom, SERIF);
+    }
+}

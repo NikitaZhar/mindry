@@ -1,5 +1,7 @@
 package com.mindry.pdf;
 
+import com.mindry.pdfparse.Area;
+
 /**
  * Сомнение разбора на странице, замеченное при чтении PDF ({@code PdfReader}): место, где текст, вероятно, ушёл в картинку.
  * В собранный текст попадает пометкой «проверить» ({@link PdfDoubts}).

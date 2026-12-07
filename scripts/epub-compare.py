@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""Мера нового разбора PDF (§138, правила разбора PDF §0): результат разбора (Markdown) против epub той же книги.
+
+Запуск из корня проекта:
+  python3 scripts/epub-compare.py <файл epub> <страниц PDF> <файл .md>=<части epub> [...] [--cases <файл .json>]
+  <части epub> — регулярное выражение по именам файлов epub без «.xhtml», в порядке книги (spine), например
+  «part01_(ch|app)\\d*\\w*» — главы и приложения части I.
+Только стандартная библиотека Python (страницы epub — XHTML, читаются как XML).
+
+Эталон — разметка epub: абзац <p>, заголовок <h1>–<h6>, блок кода <pre>, код в строке <code>, пункт <li>. Каждый блок
+epub ищется в Markdown; вид ошибки — склеен с соседним, разорван, искажён (≥ 80 % слов на месте), потерян, другим блоком;
+у кода — строки потеряны, строки не кодом, разбит или перемешан. Слова сравниваются строчными, без знаков, дефисов и
+переносов. Таблицы и рисунки epub — артефакты, не сравниваются.
+Зоны: «текст» — входит в цель (1 ошибка на 100 страниц, только шесть обязательных объектов; решение владельца 07.12);
+«справка» (<div class="sidebar">) и «вопросы» (раздел, чей заголовок — Review Questions, Mock Exam, Annotated Answers,
+до заголовка того же или более высокого уровня) — считаются отдельно и в цель не входят.
+Подраздел без закладки PDF выходит жирным абзацем — отдельный вид «жирным абзацем (нет закладки)», правится по дереву
+заголовков. Сноски: epub, где их нет (Mughal), их не меряет.
+"""
+import json
+import re
+import sys
+import unicodedata
+import xml.etree.ElementTree as ElementTree
+import zipfile
+from collections import Counter, defaultdict
+
+XHTML = "{http://www.w3.org/1999/xhtml}"
+EPUB_TYPE = "{http://www.idpf.org/2007/ops}type"
+
+ARTIFACTS = {"table", "figure", "img"}
+NESTED = ("pre", "ol", "ul", "table", "figure")
+QUESTIONS = re.compile(r"review questions|mock exam|annotated answers|answers to", re.I)
+MIN_WORDS = 3            # абзац или пункт короче — не сравнивается
+DISTORTED_SHARE = 0.8    # столько слов на месте — «искажён», меньше — «потерян»
+TARGET_ZONE = "текст"
+
+
+def words(text):
+    """Слова для сравнения: NFKC, строчные, без разметки Markdown, дефисов и переносов (U+2010, мягкий)."""
+    text = re.sub(r"[`*\\]", "", unicodedata.normalize("NFKC", text).lower())
+    text = re.sub(r"[‐­]\s*", "", text).replace("-", "")
+    return " ".join(re.findall(r"[a-z0-9]+", text))
+
+
+def code_line(text):
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
+
+
+def tag(node):
+    """Имя элемента без пространства имён XHTML."""
+    return node.tag.replace(XHTML, "") if isinstance(node.tag, str) else ""
+
+
+def classes(node):
+    return (node.get("class") or "").split()
+
+
+def text_of(node, skip=()):
+    """Текст элемента без вложенных элементов из skip и без ссылок «Click here to view code image»."""
+    parts = [node.text or ""]
+    for child in node:
+        if tag(child) not in skip and "codelink" not in classes(child):
+            parts.append(text_of(child, skip))
+        parts.append(child.tail or "")
+    return "".join(parts)
+
+
+def codes_of(node, skip=()):
+    """Код в строке (<code>) элемента, кроме вложенных в элементы из skip."""
+    found = []
+    for child in node:
+        if tag(child) in skip or "codelink" in classes(child):
+            continue
+        if tag(child) == "code":
+            found.append(code_line("".join(child.itertext())))
+        else:
+            found.extend(codes_of(child, skip))
+    return found
+
+
+class Epub:
+    """Блоки epub по порядку: (вид, текст, коды в строке, страница книги, зона)."""
+
+    def __init__(self, path, parts):
+        self.book = zipfile.ZipFile(path)
+        self.blocks = []
+        self.page = "?"
+        self.zone = TARGET_ZONE
+        self.zone_level = None
+        for name in self.spine(parts):
+            self.walk(ElementTree.fromstring(self.book.read(name)).find(XHTML + "body"), False)
+
+    def spine(self, parts):
+        opf = next(name for name in self.book.namelist() if name.endswith(".opf"))
+        folder = opf.rsplit("/", 1)[0] + "/" if "/" in opf else ""
+        text = self.book.read(opf).decode("utf-8")
+        files = dict(re.findall(r'<item [^>]*id="([^"]+)"[^>]*href="([^"]+)"', text))
+        files.update({key: href for href, key in re.findall(r'<item [^>]*href="([^"]+)"[^>]*id="([^"]+)"', text)})
+        order = re.findall(r'<itemref idref="([^"]+)"', text)
+        return [folder + files[ref] for ref in order if re.fullmatch(parts, files[ref].rsplit(".", 1)[0])]
+
+    def add(self, kind, text, codes=()):
+        self.blocks.append((kind, text, list(codes), self.page, self.zone))
+
+    def turn_pages(self, node):
+        breaks = [item for item in node.iter() if tag(item) == "span" and item.get(EPUB_TYPE) == "pagebreak"]
+        if breaks:
+            self.page = breaks[-1].get("id", "?").replace("page_", "")
+
+    def heading(self, node):
+        level = int(tag(node)[1])
+        text = "".join(node.itertext())
+        if QUESTIONS.search(text):
+            self.zone, self.zone_level = "вопросы", level
+        elif self.zone == "вопросы" and level <= self.zone_level:
+            self.zone, self.zone_level = TARGET_ZONE, None
+        self.add("заголовок", text)
+
+    def walk(self, node, in_item):
+        for child in node:
+            name = tag(child)
+            if name == "span" and child.get(EPUB_TYPE) == "pagebreak":
+                self.page = child.get("id", "?").replace("page_", "")
+                continue
+            if name in ARTIFACTS:
+                pass
+            elif re.fullmatch(r"h[1-6]", name):
+                self.heading(child)
+            elif name == "p":
+                if not in_item and "codelink" not in classes(child):
+                    self.add("абзац", "".join(child.itertext()), codes_of(child))
+            elif name == "pre":
+                self.add("код", "".join(child.itertext()))
+            elif name in ("ol", "ul"):
+                for item in child:
+                    if tag(item) == "li":
+                        self.add("пункт", text_of(item, NESTED), codes_of(item, NESTED))
+                        self.walk(item, True)
+            elif name == "div" and "sidebar" in classes(child):
+                saved = self.zone
+                self.zone = "справка"
+                self.walk(child, in_item)
+                self.zone = saved
+                continue
+            else:
+                self.walk(child, in_item)
+                continue
+            self.turn_pages(child)
+
+
+class Markdown:
+    """Блоки результата: (вид, текст) — блок кода, заголовок, пункт («- », «N. », «a. »), абзац."""
+
+    ITEM = re.compile(r"(- |\d+\. |[a-z]\. )")
+
+    def __init__(self, path):
+        text = open(path, encoding="utf-8").read()
+        text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+        text = re.sub(r"!\[[^\]]*\]\(figure:\d+\)", " ", text)
+        text = re.sub(r"\[\^[^\]]*\]:?", "", text)
+        self.blocks = []
+        for chunk in re.split(r"(```.*?```)", text, flags=re.S):
+            if chunk.startswith("```"):
+                self.blocks.append(("код", chunk[3:-3]))
+                continue
+            for paragraph in re.split(r"\n\s*\n", chunk):
+                paragraph = paragraph.strip()
+                if not paragraph:
+                    continue
+                if re.match(r"#{1,6} ", paragraph):
+                    self.blocks.append(("заголовок", paragraph.lstrip("#")))
+                elif self.ITEM.match(paragraph):
+                    self.blocks.append(("пункт", self.ITEM.sub("", paragraph, count=1)))
+                else:
+                    self.blocks.append(("абзац", paragraph))
+        keys = [(kind, words(text_)) for kind, text_ in self.blocks]
+        self.kinds = defaultdict(set)
+        for kind, key in keys:
+            self.kinds[key].add(kind)
+        self.bold = {words(text_) for kind, text_ in self.blocks if kind == "абзац" and text_.startswith("**")}
+        self.joined = " ¶ ".join(key for _, key in keys)
+        self.flat = " " + " ".join(key for _, key in keys) + " "
+        self.code_blocks = [[code_line(line) for line in text_.split("\n") if code_line(line)]
+                            for kind, text_ in self.blocks if kind == "код"]
+        self.code_lines = Counter(line for block in self.code_blocks for line in block)
+        self.inline = defaultdict(list)
+        for kind, text_ in self.blocks:
+            if kind in ("абзац", "пункт"):
+                self.inline[words(text_)].append("".join(code_line(code) for code in re.findall(r"`([^`]+)`", text_)))
+
+
+def judge_code(lines, md):
+    if any(block[start:start + len(lines)] == lines for block in md.code_blocks
+           for start in range(len(block) - len(lines) + 1)):
+        return "верно", ""
+    if all(md.code_lines[line] for line in lines):
+        return "разбит или перемешан", lines[0]
+    missing = [line for line in lines if not md.code_lines[line]]
+    as_text = [line for line in missing if words(line) and " " + words(line) + " " in md.flat]
+    verdict = "строки не кодом" if len(as_text) == len(missing) else "строки потеряны"
+    return verdict, f"{len(missing)} из {len(lines)}: {missing[0]}"
+
+
+def judge_text(kind, key, md):
+    found = md.kinds.get(key, set())
+    if kind in found:
+        return "верно"
+    if kind == "заголовок" and key in md.bold:
+        return "жирным абзацем (нет закладки)"
+    if found:
+        return "другим блоком: " + "/".join(sorted(found))
+    if md.flat.find(" " + key) >= 0:
+        return "склеен с соседним" if md.joined.find(key) >= 0 else "разорван"
+    present = sum(1 for word in key.split() if " " + word + " " in md.flat)
+    return "искажён" if present >= DISTORTED_SHARE * len(key.split()) else "потерян"
+
+
+def compare(epub, md, result, cases):
+    def note(kind, verdict, page, zone, text):
+        result[zone][kind][verdict] += 1
+        if verdict != "верно":
+            cases[f"{zone} | {kind} | {verdict}"].append(f"{page}: {text}")
+
+    for kind, text, codes, page, zone in epub.blocks:
+        if kind == "код":
+            lines = [code_line(line) for line in text.split("\n") if code_line(line)]
+            if lines:
+                verdict, detail = judge_code(lines, md)
+                note(kind, verdict, page, zone, detail)
+            continue
+        key = words(text)
+        if len(key.split()) < (1 if kind == "заголовок" else MIN_WORDS):
+            continue
+        verdict = judge_text(kind, key, md)
+        note(kind, verdict, page, zone, text.strip())
+        if kind in ("абзац", "пункт") and verdict == "верно" and codes:
+            note("код в строке", "верно" if "".join(codes) in md.inline.get(key, []) else "не совпал", page, zone,
+                 text.strip())
+
+
+def report(result, pages):
+    for zone in sorted(result, key=lambda name: name != TARGET_ZONE):
+        errors = sum(count for kinds in result[zone].values() for verdict, count in kinds.items()
+                     if verdict not in ("верно", "жирным абзацем (нет закладки)"))
+        tail = f" — ошибок {errors}, на 100 страниц {100 * errors / pages:.1f}" if zone == TARGET_ZONE else f" — ошибок {errors}"
+        print(f"\n== {zone}{tail} (в цель {'входит' if zone == TARGET_ZONE else 'не входит'})")
+        for kind, verdicts in sorted(result[zone].items()):
+            right = verdicts.get("верно", 0)
+            wrong = ", ".join(f"{verdict} {count}" for verdict, count in verdicts.most_common() if verdict != "верно")
+            print(f"  {kind}: верно {right}" + (f"; {wrong}" if wrong else ""))
+
+
+def main():
+    args = sys.argv[1:]
+    cases_file = None
+    if "--cases" in args:
+        index = args.index("--cases")
+        cases_file = args[index + 1]
+        del args[index:index + 2]
+    if len(args) < 3:
+        sys.exit(__doc__)
+    epub_path, pages, pairs = args[0], int(args[1]), args[2:]
+    result = defaultdict(lambda: defaultdict(Counter))
+    cases = defaultdict(list)
+    for pair in pairs:
+        md_path, parts = pair.split("=", 1)
+        compare(Epub(epub_path, parts), Markdown(md_path), result, cases)
+    report(result, pages)
+    if cases_file:
+        json.dump(cases, open(cases_file, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+
+
+if __name__ == "__main__":
+    main()

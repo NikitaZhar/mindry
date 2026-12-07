@@ -1,0 +1,58 @@
+package com.mindry.pdfparse;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+/** Строки страницы по линиям букв. */
+class TextLineTest {
+
+    private static final float SPACE = 3;
+
+    @Test
+    void codeOnTheSameBaselineStaysInLineAndSpacesComeFromSpaceCharactersOrWideGaps() {
+        // Mughal стр. 359: «throw an ArithmeticException at runtime» — код в строке (Menlo 8,6) на линии строки ±1 pt;
+        // символ пробела — только между «w» и «an», у кода просвет 6 (поле фона и пробел) — шире полутора пробелов.
+        List<Glyph> glyphs = List.of(
+                new Glyph("w", new Area(100, 244, 106, 256), 12, "PT-Serif"),
+                new Glyph(" ", new Area(106, 244, 109, 256), 12, "PT-Serif"),
+                new Glyph("an", new Area(109, 244, 121, 256), 12, "PT-Serif"),
+                new Glyph("Ex", new Area(127, 247.4f, 137, 256.6f), 8.6f, "Menlo"),
+                new Glyph("at", new Area(143, 244, 155, 256), 12, "PT-Serif"),
+                new Glyph("Next", new Area(100, 265, 124, 277), 12, "PT-Serif"));
+
+        List<TextLine> lines = TextLine.of(glyphs);
+
+        assertThat(lines).hasSize(2);
+        assertThat(lines.getFirst().text(SPACE)).isEqualTo("w an Ex at");
+        assertThat(lines.getFirst().isCode()).isFalse();
+        assertThat(lines.getFirst().textSize()).isEqualTo(12f);
+        assertThat(lines.get(1).text(SPACE)).isEqualTo("Next");
+    }
+
+    @Test
+    void styleChangeWithoutSpaceCharacterIsSpaceButCodeMarginIsNot() {
+        // Mughal: «Example 3.11» жирным и «Passing» курсивом через 2,2 pt без символа пробела; «non-» и код «void» через
+        // 3,0 pt — поле фона кода, пробела нет; «void» и «method» через 5,9 — пробел.
+        TextLine line = new TextLine(List.of(
+                new Glyph("3.11", new Area(100, 100, 120, 112), 12, "PT-Serif-Bold"),
+                new Glyph("Passing", new Area(122.2f, 100, 160, 112), 12, "PT-Serif-Italic"),
+                new Glyph("non-", new Area(170, 100, 190, 112), 12, "PT-Serif"),
+                new Glyph("void", new Area(193, 103, 222, 112), 8.6f, "Menlo"),
+                new Glyph("method", new Area(227.9f, 100, 260, 112), 12, "PT-Serif")), List.of(), 112);
+
+        assertThat(line.text(SPACE)).isEqualTo("3.11 Passing non-void method");
+        assertThat(line.firstWordWidth(SPACE)).isEqualTo(20f);
+    }
+
+    @Test
+    void lineOfMonospaceIsCodeAndNotBody() {
+        TextLine code = Lines.line("int x = 1;", 42.5f, 300, Lines.MONO);
+
+        assertThat(code.isCode()).isTrue();
+        assertThat(code.isBody(Lines.SIZE)).isFalse();
+        assertThat(Lines.body("Plain text", 42.5f, 300).isBody(Lines.SIZE)).isTrue();
+    }
+}

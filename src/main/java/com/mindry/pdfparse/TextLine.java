@@ -1,0 +1,147 @@
+package com.mindry.pdfparse;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
+
+/**
+ * Строка страницы — видимые буквы на одной линии, слева направо, и места символов пробела между ними.
+ *
+ * @param glyphs буквы строки без пробелов, по возрастанию левого края
+ * @param spaces места символов пробела строки (PDF ставит пробел между словами символом; на границе с кодом в
+ *               строке — часто нет: просвет там — поле фона кода)
+ * @param bottom линия строки (низ букв), от верха страницы
+ */
+public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
+
+    /** Буквы, чьи линии ближе стольких размеров шрифта, — одна строка (код в строке стоит на той же линии). */
+    private static final float BASELINE_SHARE = 0.3f;
+    /** Просвет без символа пробела шире стольких пробелов книги — тоже пробел (поле фона кода плюс пробел). */
+    private static final float WIDE_GAP_SPACES = 1.5f;
+    /**
+     * Между двумя разными шрифтами (не моноширинными) просвет шире стольких пробелов — пробел: конвертор теряет символ
+     * пробела на смене начертания (Mughal: «Example 3.11» жирным и «Passing…» курсивом), а кернинга через смену шрифта
+     * нет. Граница с кодом сюда не входит: там просвет — поле фона кода («non-`void`»).
+     */
+    private static final float STYLE_GAP_SPACES = 0.5f;
+    /** Размер шрифта сравнивается с точностью до десятой пункта. */
+    private static final float SIZE_STEP = 10;
+    /** Строка, где моноширинных букв не меньше этой доли, — код (правила разбора Р5). */
+    private static final double CODE_SHARE = 0.9;
+    /** Символ пробела стоит между буквами, если заходит на них не больше чем на столько пунктов. */
+    private static final float SPACE_OVERLAP = 0.5f;
+
+    /**
+     * Строки страницы сверху вниз.
+     *
+     * @param glyphs прямые буквы страницы ({@link GlyphReader}), с символами пробела
+     * @return строки по возрастанию линии
+     */
+    public static List<TextLine> of(List<Glyph> glyphs) {
+        List<Glyph> sorted = glyphs.stream().sorted(Comparator.comparingDouble(glyph -> glyph.area().bottom())).toList();
+        List<List<Glyph>> groups = new ArrayList<>();
+        for (Glyph glyph : sorted) {
+            List<Glyph> last = groups.isEmpty() ? null : groups.getLast();
+            if (last != null && Math.abs(last.getFirst().area().bottom() - glyph.area().bottom())
+                    <= BASELINE_SHARE * Math.max(glyph.size(), last.getFirst().size())) {
+                last.add(glyph);
+            } else {
+                groups.add(new ArrayList<>(List.of(glyph)));
+            }
+        }
+        List<TextLine> lines = new ArrayList<>();
+        for (List<Glyph> group : groups) {
+            List<Glyph> visible = group.stream().filter(glyph -> !glyph.text().isBlank())
+                    .sorted(Comparator.comparingDouble(glyph -> glyph.area().x0())).toList();
+            if (!visible.isEmpty()) {
+                List<Area> spaces = group.stream().filter(glyph -> glyph.text().isBlank()).map(Glyph::area).toList();
+                lines.add(new TextLine(visible, spaces,
+                        (float) visible.stream().mapToDouble(glyph -> glyph.area().bottom()).max().orElse(0)));
+            }
+        }
+        return lines;
+    }
+
+    /** @return левый край строки */
+    public float left() {
+        return glyphs.getFirst().area().x0();
+    }
+
+    /** @return правый край строки */
+    public float right() {
+        return (float) glyphs.stream().mapToDouble(glyph -> glyph.area().x1()).max().orElse(0);
+    }
+
+    /** @return верх строки */
+    public float top() {
+        return (float) glyphs.stream().mapToDouble(glyph -> glyph.area().top()).min().orElse(bottom);
+    }
+
+    /**
+     * @param wordSpace ширина пробела книги ({@link BookProfile#wordSpace}); {@link Float#POSITIVE_INFINITY} — пробел
+     *                  только по символу пробела (профиля ещё нет)
+     * @return текст строки: пробел — где между буквами символ пробела, просвет шире {@link #WIDE_GAP_SPACES} пробелов
+     *         или смена не моноширинного шрифта через просвет шире {@link #STYLE_GAP_SPACES} пробела
+     */
+    public String text(float wordSpace) {
+        StringBuilder text = new StringBuilder(glyphs.getFirst().text());
+        for (int index = 1; index < glyphs.size(); index++) {
+            if (spaced(index, wordSpace)) {
+                text.append(' ');
+            }
+            text.append(glyphs.get(index).text());
+        }
+        return text.toString();
+    }
+
+    /** @return ширина первого слова строки — от первой буквы до первого пробела ({@link #text}) */
+    public float firstWordWidth(float wordSpace) {
+        int end = 1;
+        while (end < glyphs.size() && !spaced(end, wordSpace)) {
+            end++;
+        }
+        return glyphs.get(end - 1).area().x1() - left();
+    }
+
+    /** @return перед буквой {@code index} — пробел */
+    private boolean spaced(int index, float wordSpace) {
+        Glyph before = glyphs.get(index - 1);
+        Glyph after = glyphs.get(index);
+        float from = before.area().x1();
+        float to = after.area().x0();
+        boolean styleChange = !before.font().equals(after.font()) && !Fonts.isMono(before.font()) && !Fonts.isMono(after.font());
+        return to - from > WIDE_GAP_SPACES * wordSpace || styleChange && to - from > STYLE_GAP_SPACES * wordSpace
+                || spaces.stream().anyMatch(space -> space.x0() >= from - SPACE_OVERLAP && space.x1() <= to + SPACE_OVERLAP);
+    }
+
+    /** @return строка — код: моноширинных букв не меньше {@link #CODE_SHARE} (шрифт — по имени, {@link Fonts}) */
+    public boolean isCode() {
+        return glyphs.stream().filter(glyph -> Fonts.isMono(glyph.font())).count() >= CODE_SHARE * glyphs.size();
+    }
+
+    /**
+     * @param bodySize размер основного шрифта книги ({@link BookProfile#bodySize})
+     * @return строка основного текста: не код и набрана основным размером ({@link #textSize})
+     */
+    public boolean isBody(float bodySize) {
+        return !isCode() && textSize() == bodySize;
+    }
+
+    /**
+     * @return самый частый размер шрифта букв не моноширинным шрифтом (с точностью до десятой); их нет — 0. Начертание
+     *         не учитывается (правила разбора П-3): курсив и жирный основного размера — тот же основной текст.
+     */
+    public float textSize() {
+        Map<Float, Long> sizes = glyphs.stream().filter(glyph -> !Fonts.isMono(glyph.font()))
+                .collect(Collectors.groupingBy(glyph -> rounded(glyph.size()), TreeMap::new, Collectors.counting()));
+        return sizes.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(0f);
+    }
+
+    /** @return размер шрифта с точностью до десятой пункта */
+    static float rounded(float size) {
+        return Math.round(size * SIZE_STEP) / SIZE_STEP;
+    }
+}

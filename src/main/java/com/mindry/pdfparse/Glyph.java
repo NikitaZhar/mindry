@@ -1,4 +1,4 @@
-package com.mindry.pdf;
+package com.mindry.pdfparse;
 
 /**
  * Буква на странице.

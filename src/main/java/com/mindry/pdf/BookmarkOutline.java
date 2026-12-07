@@ -1,5 +1,7 @@
 package com.mindry.pdf;
 
+import com.mindry.pdfparse.Glyph;
+
 import static com.mindry.pdf.PdfMarkdown.HEADING_JOIN_SPACING;
 import static com.mindry.pdf.PdfMarkdown.MAX_LEVEL;
 import static com.mindry.pdf.PdfMarkdown.MIN_HEADING_GLYPHS;

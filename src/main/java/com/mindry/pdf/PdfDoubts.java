@@ -1,5 +1,7 @@
 package com.mindry.pdf;
 
+import com.mindry.pdfparse.Glyph;
+
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Comparator;

@@ -1,5 +1,8 @@
 package com.mindry.pdf;
 
+import com.mindry.pdfparse.Area;
+import com.mindry.pdfparse.TurnedGlyph;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -29,17 +32,6 @@ final class TurnedTable {
     }
 
     /**
-     * Повёрнутая буква.
-     *
-     * @param glyph буква с местом по направлению текста — по нему собирается текст таблицы строками
-     * @param x     начало буквы на странице, слева
-     * @param y     начало буквы на странице, сверху
-     * @param dir   направление текста в градусах: 90, 180 или 270 ({@code TextPosition.getDir()})
-     */
-    record Letter(Glyph glyph, float x, float y, int dir) {
-    }
-
-    /**
      * Повёрнутые буквы страницы по группам: буквы, между которыми меньше {@link #GROUP_GAP} размеров шрифта (по
      * началам букв), — одна группа (таблица, подпись оси графика). Две подписи в разных концах страницы — две
      * картинки, а не одна рамка через прямой текст между ними. Короткая подпись — тоже картинка (решение владельца
@@ -48,8 +40,8 @@ final class TurnedTable {
      * @param letters повёрнутые буквы страницы
      * @return группы видимых букв по порядку первой буквы
      */
-    static List<List<Letter>> groups(List<Letter> letters) {
-        List<Letter> visible = letters.stream().filter(letter -> !letter.glyph().text().isBlank()).toList();
+    static List<List<TurnedGlyph>> groups(List<TurnedGlyph> letters) {
+        List<TurnedGlyph> visible = letters.stream().filter(letter -> !letter.glyph().text().isBlank()).toList();
         int[] parent = new int[visible.size()];
         for (int index = 0; index < parent.length; index++) {
             parent[index] = index;
@@ -72,7 +64,7 @@ final class TurnedTable {
             }
             cells.computeIfAbsent(cell(column, row), key -> new ArrayList<>()).add(index);
         }
-        Map<Integer, List<Letter>> groups = new LinkedHashMap<>();
+        Map<Integer, List<TurnedGlyph>> groups = new LinkedHashMap<>();
         for (int index = 0; index < visible.size(); index++) {
             groups.computeIfAbsent(root(parent, index), key -> new ArrayList<>()).add(visible.get(index));
         }
@@ -84,12 +76,12 @@ final class TurnedTable {
      * @return рамка группы на странице — начала букв с полем в размер самого крупного шрифта (буква уходит от начала в
      *         любую сторону не дальше)
      */
-    static Area area(List<Letter> group) {
+    static Area area(List<TurnedGlyph> group) {
         float margin = (float) group.stream().mapToDouble(letter -> letter.glyph().size()).max().orElse(0);
-        float x0 = (float) group.stream().mapToDouble(Letter::x).min().orElse(0);
-        float x1 = (float) group.stream().mapToDouble(Letter::x).max().orElse(0);
-        float top = (float) group.stream().mapToDouble(Letter::y).min().orElse(0);
-        float bottom = (float) group.stream().mapToDouble(Letter::y).max().orElse(0);
+        float x0 = (float) group.stream().mapToDouble(TurnedGlyph::x).min().orElse(0);
+        float x1 = (float) group.stream().mapToDouble(TurnedGlyph::x).max().orElse(0);
+        float top = (float) group.stream().mapToDouble(TurnedGlyph::y).min().orElse(0);
+        float bottom = (float) group.stream().mapToDouble(TurnedGlyph::y).max().orElse(0);
         return new Area(x0 - margin, top - margin, x1 + margin, bottom + margin);
     }
 
@@ -115,8 +107,8 @@ final class TurnedTable {
      * @return на сколько четвертей оборота повернуть картинку по часовой стрелке, чтобы текст читался слева направо:
      *         текст снизу вверх (90°) — на одну, вверх ногами (180°) — на две, сверху вниз (270°) — на три
      */
-    static int clockwiseTurns(List<Letter> letters) {
-        int dir = letters.stream().collect(Collectors.groupingBy(Letter::dir, Collectors.counting())).entrySet().stream()
+    static int clockwiseTurns(List<TurnedGlyph> letters) {
+        int dir = letters.stream().collect(Collectors.groupingBy(TurnedGlyph::dir, Collectors.counting())).entrySet().stream()
                 .max(Map.Entry.<Integer, Long>comparingByValue().thenComparing(Map.Entry.comparingByKey()))
                 .map(Map.Entry::getKey).orElse(UPRIGHT);
         return Math.floorMod(dir / QUARTER, TURNS);

@@ -1,5 +1,7 @@
 package com.mindry.pdf;
 
+import com.mindry.pdfparse.Area;
+
 /**
  * Рисунок или таблица, вырезанные со страницы картинкой.
  *

@@ -1,5 +1,11 @@
 package com.mindry.pdf;
 
+import com.mindry.pdfparse.Area;
+import com.mindry.pdfparse.Glyph;
+import com.mindry.pdfparse.GlyphReader;
+import com.mindry.pdfparse.PageGlyphs;
+import com.mindry.pdfparse.TurnedGlyph;
+
 import java.awt.Graphics2D;
 import java.awt.geom.GeneralPath;
 import java.awt.geom.Point2D;
@@ -31,8 +37,6 @@ import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlin
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineNode;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
-import org.apache.pdfbox.text.PDFTextStripper;
-import org.apache.pdfbox.text.TextPosition;
 import org.apache.pdfbox.util.Matrix;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -105,7 +109,6 @@ public class PdfReader {
     private static final float CROP_MARGIN = 3;
     private static final float POINTS_PER_INCH = 72;
     /** Приставка подмножества шрифта в PDF: {@code ABCDEF+SourceCodePro-Regular}. */
-    private static final String SUBSET_PREFIX = "^[A-Z]{6}\\+";
     /** Подпись таблицы; пробел после «TABLE» бывает неразрывным (Boyarsky 829, «TABLE 1.7»), а {@code \\s} его не берёт. */
     private static final Pattern TABLE_CAPTION = Pattern.compile("^(TABLE|Table)[\\s\\u00A0]*\\d");
     /** Прямоугольник ниже этого (пункты) — линейка, а не ячейка. */
@@ -290,10 +293,10 @@ public class PdfReader {
         float height = sideways ? box.getWidth() : box.getHeight();
         Shapes shapes = new Shapes(page, box, rotation);
         shapes.processPage(page);
-        GlyphCollector collected = collect(document, number, rotation);
+        PageGlyphs collected = GlyphReader.read(document, number, rotation);
         List<Area> filled = new ArrayList<>(shapes.rectangles);
         filled.addAll(shapes.drawings);
-        List<Glyph> glyphs = onStripes(collected.glyphs, filled, shapes.images, width);
+        List<Glyph> glyphs = onStripes(collected.upright(), filled, shapes.images, width);
         return new PageInput(number, width, height, shapes, collected, glyphs);
     }
 
@@ -315,7 +318,7 @@ public class PdfReader {
         float width = input.width();
         float height = input.height();
         Shapes shapes = input.shapes();
-        GlyphCollector collected = input.collected();
+        PageGlyphs collected = input.collected();
         List<Glyph> glyphs = input.glyphs();
         // Выноски пояснений сбоку листинга (§87) — не схема: в поиск рисунков без подписи ({@link #regions}) не идут,
         // иначе листинг со стрелками к строкам становится картинкой (Lauret, листинги 6.3, 6.8, 7.1, 7.2). Рисунки от
@@ -326,7 +329,7 @@ public class PdfReader {
         PageView view = new PageView(glyphs, width, height, body);
         List<Area> tables = tables(view, shapes, open);
         // Повёрнутые буквы — картинками по группам; ложные «таблицы» из рамок ячеек повёрнутой таблицы — не нужны.
-        List<List<TurnedTable.Letter>> turnedGroups = TurnedTable.groups(collected.turned);
+        List<List<TurnedGlyph>> turnedGroups = TurnedTable.groups(collected.turned());
         List<Area> turned = turnedGroups.stream().map(TurnedTable::area).toList();
         tables.removeIf(table -> turned.stream().anyMatch(group -> table.touches(group, 0)));
         List<Area> taken = new ArrayList<>(tables);
@@ -398,9 +401,9 @@ public class PdfReader {
                 continue;
             }
             rendered = rendered == null ? renderer.renderImageWithDPI(number - 1, imageDpi, ImageType.RGB) : rendered;
-            List<TurnedTable.Letter> group = turnedGroups.get(index);
+            List<TurnedGlyph> group = turnedGroups.get(index);
             BufferedImage readable = rotate(cut(rendered, turned.get(index)), TurnedTable.clockwiseTurns(group));
-            figures.add(new Figure(turned.get(index), png(readable), plain(group.stream().map(TurnedTable.Letter::glyph).toList())));
+            figures.add(new Figure(turned.get(index), png(readable), plain(group.stream().map(TurnedGlyph::glyph).toList())));
         }
         for (Area image : shapes.images) {
             if (isFigureSize(image) && tables.stream().noneMatch(t -> t.touches(image, 0))
@@ -815,7 +818,7 @@ public class PdfReader {
      * @param collected буквы страницы как они прочитаны (с повёрнутыми)
      * @param glyphs    буквы страницы, строки кода по фону — моноширинные
      */
-    private record PageInput(int number, float width, float height, Shapes shapes, GlyphCollector collected, List<Glyph> glyphs) {
+    private record PageInput(int number, float width, float height, Shapes shapes, PageGlyphs collected, List<Glyph> glyphs) {
     }
 
     /**
@@ -1038,14 +1041,6 @@ public class PdfReader {
         return area.contains((letter.x0() + letter.x1()) / 2, (letter.top() + letter.bottom()) / 2);
     }
 
-    /** @return буквы страницы: обычные и повёрнутые ({@link TurnedTable}) — отдельно */
-    private static GlyphCollector collect(PDDocument document, int number, int rotation) throws IOException {
-        GlyphCollector collector = new GlyphCollector(rotation);
-        collector.setStartPage(number);
-        collector.setEndPage(number);
-        collector.getText(document);
-        return collector;
-    }
 
     /**
      * Сомнения разбора страницы (§90, {@link Doubt}): строка основного шрифта фрагмента (не короче {@link #DOUBT_LETTERS}
@@ -1166,45 +1161,6 @@ public class PdfReader {
         canvas.drawImage(image, 0, 0, null);
         canvas.dispose();
         return turned;
-    }
-
-    /**
-     * Буквы страницы с местом и шрифтом: PDFTextStripper отдаёт каждую букву в {@code processTextPosition}.
-     * Направление буквы — как она видна: {@code getDir()} (по матрице текста) минус поворот страницы ({@code /Rotate},
-     * по часовой стрелке). Прямые буквы идут в текст: у них {@code getDir()} равно повороту страницы, и их место по
-     * направлению текста ({@code getXDirAdj}, {@code getYDirAdj}) — место на видимой странице. Повёрнутые на видимой
-     * странице — отдельно, с началом буквы на видимой странице ({@code getX}, {@code getY} — с учётом поворота
-     * страницы, отсчёт от левого верхнего угла): из них складывается повёрнутая таблица ({@link TurnedTable}).
-     */
-    private static final class GlyphCollector extends PDFTextStripper {
-
-        private final int rotation;
-        private final List<Glyph> glyphs = new ArrayList<>();
-        private final List<TurnedTable.Letter> turned = new ArrayList<>();
-
-        GlyphCollector(int rotation) {
-            this.rotation = rotation;
-        }
-
-        @Override
-        protected void processTextPosition(TextPosition position) {
-            if (position.getUnicode() == null || position.getUnicode().isEmpty()) {
-                return;
-            }
-            // Верх буквы — линия строки минус размер шрифта: высота самой буквы (getHeightDir) меньше и разная у букв.
-            float top = position.getYDirAdj() - position.getFontSizeInPt();
-            Area area = new Area(position.getXDirAdj(), top, position.getXDirAdj() + position.getWidthDirAdj(),
-                    position.getYDirAdj());
-            String font = position.getFont() == null || position.getFont().getName() == null
-                    ? "" : position.getFont().getName().replaceFirst(SUBSET_PREFIX, "");
-            Glyph glyph = new Glyph(position.getUnicode(), area, position.getFontSizeInPt(), font);
-            int dir = Math.floorMod(Math.round(position.getDir()) - rotation, FULL_TURN);
-            if (dir == TurnedTable.UPRIGHT) {
-                glyphs.add(glyph);
-            } else {
-                turned.add(new TurnedTable.Letter(glyph, position.getX(), position.getY(), dir));
-            }
-        }
     }
 
     /**

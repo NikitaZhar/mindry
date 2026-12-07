@@ -1,5 +1,7 @@
 package com.mindry.pdf;
 
+import com.mindry.pdfparse.Area;
+
 /**
  * Пояснение сбоку от кода листинга ({@link CodeNotes}): выводится под блоком кода, а не в нём.
  *

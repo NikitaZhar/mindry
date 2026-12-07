@@ -1,0 +1,134 @@
+package com.mindry.pdfparse;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Predicate;
+
+/**
+ * Профиль книги ({@link BookProfile}) по всем её страницам: страницы добавляются по одной ({@link #add}) — в памяти
+ * остаются только места строк, — затем {@link #build}. Каждая величина — самое частое значение по книге.
+ * <ul>
+ *   <li><b>Основной размер</b> — размер, которым набрано больше всего букв не моноширинным шрифтом.</li>
+ *   <li><b>Колонтитулы и номера страниц</b> — строки у края страницы ({@link Edges}), которые без цифр повторяются
+ *   не меньше чем на {@link #EDGE_REPEAT_SHARE} страниц: есть на части страниц — есть на всех (решение владельца
+ *   07.12.2026).</li>
+ *   <li><b>Шаг строк</b> — самое частое расстояние между линиями соседних строк основного текста страницы.</li>
+ *   <li><b>Граница абзаца</b> — середина между шагом строк и промежутком абзацев (самое частое расстояние больше шага,
+ *   до {@link #MAX_GAP_PITCHES} шагов); промежутка нет (абзацы только отступом) — {@link #NO_GAP_BREAK} шага.</li>
+ *   <li><b>Пробел</b> — самая частая ширина символа пробела в строках основного размера; символов пробела нет —
+ *   {@link #NO_SPACE_SHARE} основного размера.</li>
+ *   <li><b>Колонка</b> чётных и нечётных страниц: левый край — самое частое начало строки основного текста; правый —
+ *   правее него кончается не больше {@link #RIGHT_OUTLIERS} строк основного текста.</li>
+ * </ul>
+ */
+public final class ProfileBuilder {
+
+    private static final float EDGE_REPEAT_SHARE = 0.2f;
+    /** Расстояния и края сравниваются с точностью до полупункта, ширина пробела — до десятой. */
+    private static final float HALF_POINT = 2;
+    private static final float TENTH = 10;
+    /** Расстояние больше шага строк на эту долю — уже не шаг строк. */
+    private static final float PITCH_TOLERANCE = 1.15f;
+    private static final float MAX_GAP_PITCHES = 3;
+    private static final float NO_GAP_BREAK = 1.5f;
+    private static final float NO_SPACE_SHARE = 0.25f;
+    private static final double RIGHT_OUTLIERS = 0.01;
+
+    private final List<LineStat> lines = new ArrayList<>();
+    private final Map<String, Set<Integer>> edgePages = new HashMap<>();
+    private final Map<Float, Long> sizes = new HashMap<>();
+    /** Ширины символов пробела по размеру текста строки. */
+    private final Map<Float, Map<Float, Long>> spaces = new HashMap<>();
+    private int pageCount;
+
+    /**
+     * Место строки — всё, что профилю нужно от страницы.
+     *
+     * @param page   номер страницы
+     * @param edge   ключ строки у края ({@link Edges#key}) или {@code null}
+     * @param left   левый край
+     * @param right  правый край
+     * @param bottom линия строки
+     * @param size   размер её текста ({@link TextLine#textSize}); у кода — 0
+     */
+    private record LineStat(int page, String edge, float left, float right, float bottom, float size) {
+    }
+
+    /** @param page очередная страница книги, по порядку */
+    public void add(PageText page) {
+        pageCount++;
+        for (TextLine line : page.lines()) {
+            String edge = Edges.key(line, page.height());
+            if (edge != null) {
+                edgePages.computeIfAbsent(edge, key -> new HashSet<>()).add(page.number());
+            }
+            line.glyphs().stream().filter(glyph -> !Fonts.isMono(glyph.font()))
+                    .forEach(glyph -> sizes.merge(TextLine.rounded(glyph.size()), 1L, Long::sum));
+            float size = line.isCode() ? 0 : line.textSize();
+            Map<Float, Long> widths = spaces.computeIfAbsent(size, key -> new HashMap<>());
+            line.spaces().forEach(space -> widths.merge(Math.round(space.width() * TENTH) / TENTH, 1L, Long::sum));
+            lines.add(new LineStat(page.number(), edge, line.left(), line.right(), line.bottom(), size));
+        }
+    }
+
+    /**
+     * @return профиль книги по добавленным страницам
+     * @throws IllegalStateException если в книге нет текста или нет абзацев в несколько строк
+     */
+    public BookProfile build() {
+        Set<String> edgeLines = new HashSet<>();
+        edgePages.forEach((key, pages) -> {
+            if (pages.size() >= EDGE_REPEAT_SHARE * pageCount) {
+                edgeLines.add(key);
+            }
+        });
+        float bodySize = mostCommon(sizes).orElseThrow(() -> new IllegalStateException("В файле нет текста"));
+        Predicate<LineStat> isBody = line -> line.size() == bodySize && (line.edge() == null || !edgeLines.contains(line.edge()));
+        Map<Float, Long> gaps = new HashMap<>();
+        for (int index = 1; index < lines.size(); index++) {
+            LineStat upper = lines.get(index - 1);
+            LineStat lower = lines.get(index);
+            if (upper.page() == lower.page() && isBody.test(upper) && isBody.test(lower)) {
+                gaps.merge(halfPoint(lower.bottom() - upper.bottom()), 1L, Long::sum);
+            }
+        }
+        float pitch = mostCommon(gaps).orElseThrow(() -> new IllegalStateException("В файле нет абзацев в несколько строк"));
+        Map<Float, Long> wider = new HashMap<>(gaps);
+        wider.keySet().removeIf(gap -> gap <= PITCH_TOLERANCE * pitch || gap > MAX_GAP_PITCHES * pitch);
+        float paragraphBreak = mostCommon(wider).map(gap -> (pitch + gap) / 2).orElse(NO_GAP_BREAK * pitch);
+        float wordSpace = mostCommon(spaces.getOrDefault(bodySize, Map.of())).orElse(NO_SPACE_SHARE * bodySize);
+        BookProfile.Column odd = column(isBody, page -> page % 2 == 1);
+        BookProfile.Column even = column(isBody, page -> page % 2 == 0);
+        return new BookProfile(bodySize, pitch, paragraphBreak, wordSpace, odd == null ? even : odd,
+                even == null ? odd : even, Set.copyOf(edgeLines));
+    }
+
+    /** @return колонка страниц, отобранных {@code pages}; на них нет основного текста — {@code null} */
+    private BookProfile.Column column(Predicate<LineStat> isBody, Predicate<Integer> pages) {
+        List<LineStat> body = lines.stream().filter(line -> isBody.test(line) && pages.test(line.page())).toList();
+        if (body.isEmpty()) {
+            return null;
+        }
+        Map<Float, Long> lefts = new HashMap<>();
+        body.forEach(line -> lefts.merge(halfPoint(line.left()), 1L, Long::sum));
+        List<Float> rights = new ArrayList<>(body.stream().map(LineStat::right).toList());
+        rights.sort(null);
+        return new BookProfile.Column(mostCommon(lefts).orElseThrow(),
+                rights.get((int) Math.ceil((1 - RIGHT_OUTLIERS) * (rights.size() - 1))));
+    }
+
+    private static float halfPoint(float value) {
+        return Math.round(value * HALF_POINT) / HALF_POINT;
+    }
+
+    private static Optional<Float> mostCommon(Map<Float, Long> counts) {
+        return counts.entrySet().stream()
+                .max(Map.Entry.<Float, Long>comparingByValue().thenComparing(Map.Entry.comparingByKey()))
+                .map(Map.Entry::getKey);
+    }
+}
