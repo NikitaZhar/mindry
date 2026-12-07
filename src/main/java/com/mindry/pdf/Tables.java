@@ -54,6 +54,24 @@ final class Tables {
      * (§130). Линейки строк, склеенные из кусков по колонкам, у Boyarsky 830 уже на 2 pt с каждой стороны.
      */
     private static final float SPAN_MATCH = 1;
+    /**
+     * Подложка встроенного кода (§134) — прямоугольник не выше стольких размеров шрифта своих букв: серый фон слова кода
+     * в строке абзаца (Mughal: 19,5 pt при шрифте 12).
+     */
+    private static final float BACKING_LINES = 2;
+    /**
+     * Поле подложки встроенного кода от букв слева и справа — не больше, пункты (Mughal: 3 и 2,2; у кода, перенесённого
+     * на следующую строку, поле у края переноса — 0).
+     */
+    private static final float BACKING_PAD = 4;
+    /** Буква выходит за край подложки не больше чем на столько пунктов. */
+    private static final float BACKING_OVERHANG = 1;
+    /**
+     * Метка строки таблицы (§135; Mughal: «[3.5]» слева вплотную к рамке целей экзамена) примыкает к левому краю таблицы
+     * или к уже взятой букве метки с просветом не больше стольких пунктов и начинается левее начала остальных строк
+     * страницы больше чем на столько же.
+     */
+    private static final float EDGE_LABEL_GAP = 2;
 
     private Tables() {
     }
@@ -178,6 +196,106 @@ final class Tables {
         List<Glyph> visible = inside.stream().filter(glyph -> !glyph.text().isBlank()).toList();
         long mono = visible.stream().filter(glyph -> PdfMarkdown.isMono(glyph.font())).count();
         return visible.size() >= MIN_GLYPHS && (captioned || mono < CODE_SHARE * visible.size());
+    }
+
+    /**
+     * Группа прямоугольников из одних подложек встроенного кода — не таблица (§134). Подложки слов кода на соседних
+     * строках абзаца (Mughal: высота 19,5 pt, просвет 1,5 pt) касаются друг друга с допуском {@link #TOUCH}, и каждая
+     * нарисована обрезкой и заливкой — тремя прямоугольниками ({@code PdfReader.Shapes}), поэтому уже две подложки давали
+     * «таблицу», и слова абзаца уходили в картинку. Подложка — см. {@link #isCodeBacking}. Если в группе есть хотя бы
+     * один другой прямоугольник (ячейка таблицы с кодом внутри — Mughal стр. 333), группа остаётся таблицей.
+     *
+     * @param group      область группы прямоугольников ({@link #find})
+     * @param rectangles прямоугольники страницы
+     * @param glyphs     буквы страницы
+     * @return все прямоугольники внутри области — подложки встроенного кода (внутри нет прямоугольников — {@code false})
+     */
+    static boolean codeBacked(Area group, List<Area> rectangles, List<Glyph> glyphs) {
+        List<Area> inside = rectangles.stream().filter(rectangle -> rectangle.x0() >= group.x0() - 1
+                && rectangle.x1() <= group.x1() + 1 && rectangle.top() >= group.top() - 1
+                && rectangle.bottom() <= group.bottom() + 1).toList();
+        List<Glyph> visible = glyphs.stream().filter(glyph -> !glyph.text().isBlank()).toList();
+        return !inside.isEmpty() && inside.stream().allMatch(rectangle -> isCodeBacking(rectangle, visible));
+    }
+
+    /**
+     * Подложка встроенного кода: внутри только моноширинные буквы, прямоугольник не выше {@link #BACKING_LINES}
+     * размеров их шрифта, плотно вокруг букв (поля слева и справа не больше {@link #BACKING_PAD}, буквы выходят за край
+     * не больше чем на {@link #BACKING_OVERHANG}), и строка продолжается за его краем — буквы той же строки слева или
+     * справа. Полоса под строкой листинга (строка за её край не выходит) и ячейка таблицы (поля шире) — не подложки.
+     */
+    private static boolean isCodeBacking(Area rectangle, List<Glyph> glyphs) {
+        List<Glyph> letters = glyphs.stream().filter(glyph -> rectangle.contains(middleX(glyph), middleY(glyph))).toList();
+        if (letters.isEmpty() || !letters.stream().allMatch(glyph -> PdfMarkdown.isMono(glyph.font()))) {
+            return false;
+        }
+        double size = letters.stream().mapToDouble(Glyph::size).max().orElse(0);
+        double left = letters.stream().mapToDouble(glyph -> glyph.area().x0()).min().orElse(0) - rectangle.x0();
+        double right = rectangle.x1() - letters.stream().mapToDouble(glyph -> glyph.area().x1()).max().orElse(0);
+        if (rectangle.height() > BACKING_LINES * size || left < -BACKING_OVERHANG || right < -BACKING_OVERHANG
+                || left > BACKING_PAD || right > BACKING_PAD) {
+            return false;
+        }
+        return glyphs.stream().anyMatch(glyph -> middleY(glyph) >= rectangle.top() && middleY(glyph) <= rectangle.bottom()
+                && (middleX(glyph) < rectangle.x0() || middleX(glyph) > rectangle.x1()));
+    }
+
+    private static float middleX(Glyph glyph) {
+        return (glyph.area().x0() + glyph.area().x1()) / 2;
+    }
+
+    private static float middleY(Glyph glyph) {
+        return (glyph.area().top() + glyph.area().bottom()) / 2;
+    }
+
+    /**
+     * Таблицы вместе с метками строк слева (§135). Метка — буквы на высоте таблицы левее неё, цепочкой примыкающие к её
+     * левому краю ({@link #EDGE_LABEL_GAP}), если начало цепочки левее начала всех остальных строк страницы — на поле
+     * страницы. Mughal: номера целей экзамена «[3.5]» (x 20) стоят на поле слева вплотную к рамке «… Exam Objectives»
+     * (x 43), строки текста начинаются не левее 42,5 — без этого метка выходила отдельной строкой после картинки таблицы.
+     * Строка прозы, которую область таблицы режет (Boyarsky 830 стр. 613: область накрывает абзац), начинается там же,
+     * где остальные строки, — не метка. «Остальные строки» — кроме тех, что сами начинаются левее какой-нибудь таблицы на
+     * её высоте (метки соседней таблицы, Mughal стр. 273). Других строк на странице нет — меток нет.
+     *
+     * @param tables области таблиц страницы
+     * @param glyphs буквы страницы
+     * @return области таблиц, расширенные влево до меток, в том же порядке
+     */
+    static List<Area> withEdgeLabels(List<Area> tables, List<Glyph> glyphs) {
+        List<Glyph> visible = glyphs.stream().filter(glyph -> !glyph.text().isBlank()).toList();
+        double textLeft = PdfMarkdown.lines(visible).stream()
+                .filter(line -> tables.stream().noneMatch(table -> startsLeftOf(line, table)))
+                .mapToDouble(Tables::lineLeft).min().orElse(Double.NEGATIVE_INFINITY);
+        return tables.stream().map(table -> withLabel(table, visible, textLeft)).toList();
+    }
+
+    /** @return таблица с меткой слева ({@link #withEdgeLabels}); метки нет — та же область */
+    private static Area withLabel(Area table, List<Glyph> glyphs, double textLeft) {
+        List<Glyph> band = glyphs.stream().filter(glyph -> middleY(glyph) >= table.top() && middleY(glyph) <= table.bottom()
+                && middleX(glyph) < table.x0()).toList();
+        Area grown = table;
+        boolean grew = true;
+        while (grew) {
+            grew = false;
+            for (Glyph glyph : band) {
+                Area letter = glyph.area();
+                if (letter.x0() < grown.x0() && letter.x1() >= grown.x0() - EDGE_LABEL_GAP) {
+                    grown = grown.union(new Area(letter.x0(), grown.top(), letter.x1(), grown.bottom()));
+                    grew = true;
+                }
+            }
+        }
+        return grown.x0() < textLeft - EDGE_LABEL_GAP ? grown : table;
+    }
+
+    /** @return строка на высоте таблицы начинается левее неё */
+    private static boolean startsLeftOf(PdfMarkdown.Line line, Area table) {
+        float middle = (PdfMarkdown.top(line) + line.bottom()) / 2;
+        return middle >= table.top() && middle <= table.bottom() && lineLeft(line) < table.x0();
+    }
+
+    private static double lineLeft(PdfMarkdown.Line line) {
+        return line.glyphs().stream().mapToDouble(glyph -> glyph.area().x0()).min().orElse(0);
     }
 
     /** @return из скольких отрезков сложена линейка (куски по колонкам таблицы) */

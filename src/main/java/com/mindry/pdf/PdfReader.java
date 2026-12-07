@@ -948,6 +948,7 @@ public class PdfReader {
         BodyStyle body = view.body();
         List<PdfMarkdown.Line> captions = PdfMarkdown.lines(glyphs).stream().filter(line -> body.isCaption(line, TABLE_CAPTION)).toList();
         List<Area> tables = new ArrayList<>(Tables.find(shapes.rectangles, width, height).stream()
+                .filter(table -> !Tables.codeBacked(table, shapes.rectangles, glyphs))
                 .map(table -> Tables.extendDown(table, shapes.segments, width, height,
                         captionBelow(captions, table.bottom())))
                 .map(table -> belowCaption(table, captions))
@@ -987,7 +988,8 @@ public class PdfReader {
                 tables.add(continued);
             }
         }
-        return tables;
+        // Метки строк на поле слева вплотную к таблице — её часть (§135).
+        return new ArrayList<>(Tables.withEdgeLabels(tables, glyphs));
     }
 
     /**

@@ -121,4 +121,55 @@ class TablesTest {
         assertThat(Tables.openUnderCaption(590, rows, 612, Float.MAX_VALUE)).isEqualTo(top);
         assertThat(Tables.closing(top, List.of(new Area(212, 73, 509, 73)), 612, Float.MAX_VALUE)).isNull();
     }
+
+    @Test
+    void codeBackingsOnNeighbouringLinesAreNotTableButTableWithCodeCellIs() {
+        // Mughal стр. 359 (§134): подложки слов кода в вариантах ответа — 19,5 pt, просвет 1,5 pt, поля 3 pt; каждая
+        // нарисована обрезкой и заливкой — три прямоугольника на одном месте.
+        List<Area> backings = new java.util.ArrayList<>();
+        List<Glyph> glyphs = new java.util.ArrayList<>();
+        for (float top : new float[] {240.7f, 261.7f, 282.7f, 303.7f}) {
+            // Последняя — код, перенесённый на следующую строку (Mughal стр. 760): у края переноса поля нет.
+            Area backing = new Area(253, top, top == 303.7f ? 270 : 273, top + 19.5f);
+            backings.addAll(List.of(backing, backing, backing));
+            glyphs.add(new Glyph("1", new Area(256, top + 5.5f, 263, top + 17.8f), 12, "Menlo"));
+            glyphs.add(new Glyph("0", new Area(263, top + 5.5f, 270, top + 17.8f), 12, "Menlo"));
+            glyphs.add(new Glyph("t", new Area(200, top + 5.5f, 205, top + 17.8f), 12, "PT-Serif"));
+            glyphs.add(new Glyph("w", new Area(280, top + 5.5f, 288, top + 17.8f), 12, "PT-Serif"));
+        }
+        List<Area> groups = Tables.find(backings, 595, 842);
+
+        assertThat(groups).containsExactly(new Area(253, 240.7f, 273, 303.7f + 19.5f));
+        assertThat(Tables.codeBacked(groups.getFirst(), backings, glyphs)).isTrue();
+        // Ячейка таблицы рядом (Mughal стр. 333: строка таблицы с подложками кода) — группа остаётся таблицей.
+        List<Area> withCell = new java.util.ArrayList<>(backings);
+        withCell.add(new Area(274, 240.7f, 500, 303.7f + 19.5f));
+        assertThat(Tables.codeBacked(Tables.find(withCell, 595, 842).getFirst(), withCell, glyphs)).isFalse();
+        // Полоса под строкой листинга: строка за её край не выходит — не подложка.
+        List<Glyph> listing = glyphs.stream().filter(glyph -> glyph.font().equals("Menlo")).toList();
+        assertThat(Tables.codeBacked(groups.getFirst(), backings, listing)).isFalse();
+    }
+
+    @Test
+    void rowLabelOnPageMarginJoinedToTableIsPartOfTableButCutProseIsNot() {
+        // Mughal стр. 24 (§135): рамка целей экзамена 43–553, метка «[3.5]» — 20,2–43,7 вплотную слева, строки текста
+        // страницы начинаются с 42,5.
+        Area table = new Area(43, 437, 553, 566);
+        List<Glyph> label = List.of(
+                new Glyph("[", new Area(20.2f, 466, 24, 478), 12, "PT-Serif"),
+                new Glyph("3", new Area(24, 466, 30, 478), 12, "PT-Serif"),
+                new Glyph(".", new Area(30, 466, 33, 478), 12, "PT-Serif"),
+                new Glyph("5", new Area(33, 466, 39.5f, 478), 12, "PT-Serif"),
+                new Glyph("]", new Area(39.5f, 466, 43.7f, 478), 12, "PT-Serif"),
+                new Glyph("I", new Area(48, 466, 52, 478), 12, "PT-Serif"));
+        List<Glyph> glyphs = new java.util.ArrayList<>(label);
+        glyphs.add(new Glyph("P", new Area(42.5f, 600, 49, 612), 12, "PT-Serif"));
+
+        assertThat(Tables.withEdgeLabels(List.of(table), glyphs)).containsExactly(new Area(20.2f, 437, 553, 566));
+        // Строки страницы начинаются там же, где метка (Boyarsky 830 стр. 613: область таблицы режет строку абзаца), —
+        // не метка; других строк на странице нет — тоже.
+        glyphs.add(new Glyph("L", new Area(20.2f, 620, 26, 632), 12, "PT-Serif"));
+        assertThat(Tables.withEdgeLabels(List.of(table), glyphs)).containsExactly(table);
+        assertThat(Tables.withEdgeLabels(List.of(table), label)).containsExactly(table);
+    }
 }
