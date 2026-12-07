@@ -14,6 +14,9 @@ epub ищется в Markdown; вид ошибки — склеен с сосе�
 Зоны: «текст» — входит в цель (1 ошибка на 100 страниц, только шесть обязательных объектов; решение владельца 07.12);
 «справка» (<div class="sidebar">) и «вопросы» (раздел, чей заголовок — Review Questions, Mock Exam, Annotated Answers,
 до заголовка того же или более высокого уровня) — считаются отдельно и в цель не входят.
+Выделение (§144) — курсив и жирный: слова внутри <em>, <strong>, <i>, <b> абзаца или пункта, найденного верно, против
+слов внутри *…* и **…** в Markdown (курсив и жирный не различаются — решение владельца 07.12); абзац без выделения с
+обеих сторон не сравнивается.
 Подраздел без закладки PDF выходит жирным абзацем — отдельный вид «жирным абзацем (нет закладки)», правится по дереву
 заголовков. Сноски: epub, где их нет (Mughal), их не меряет.
 """
@@ -34,6 +37,7 @@ QUESTIONS = re.compile(r"review questions|mock exam|annotated answers|answers to
 MIN_WORDS = 3            # абзац или пункт короче — не сравнивается
 DISTORTED_SHARE = 0.8    # столько слов на месте — «искажён», меньше — «потерян»
 TARGET_ZONE = "текст"
+EMPHASIS = {"em", "strong", "i", "b"}
 DOTS = re.compile(r"\.{3,}")
 
 
@@ -80,8 +84,22 @@ def codes_of(node, skip=()):
     return found
 
 
+def emphasis_of(node, skip=()):
+    """Выделение элемента — тексты внешних <em>, <strong>, <i>, <b>, кроме вложенных в элементы из skip и в <code>
+    (внутри кода в строке Markdown выделения не знает); код внутри выделения из его текста убирается."""
+    found = []
+    for child in node:
+        if tag(child) in skip or tag(child) == "code" or "codelink" in classes(child):
+            continue
+        if tag(child) in EMPHASIS:
+            found.append(text_of(child, skip + ("code",)))
+        else:
+            found.extend(emphasis_of(child, skip))
+    return found
+
+
 class Epub:
-    """Блоки epub по порядку: (вид, текст, коды в строке, страница книги, зона)."""
+    """Блоки epub по порядку: (вид, текст, коды в строке, выделение, страница книги, зона)."""
 
     def __init__(self, path, parts):
         self.book = zipfile.ZipFile(path)
@@ -101,8 +119,8 @@ class Epub:
         order = re.findall(r'<itemref idref="([^"]+)"', text)
         return [folder + files[ref] for ref in order if re.fullmatch(parts, files[ref].rsplit(".", 1)[0])]
 
-    def add(self, kind, text, codes=()):
-        self.blocks.append((kind, text, list(codes), self.page, self.zone))
+    def add(self, kind, text, codes=(), emphasis=()):
+        self.blocks.append((kind, text, list(codes), list(emphasis), self.page, self.zone))
 
     def turn_pages(self, node):
         breaks = [item for item in node.iter() if tag(item) == "span" and item.get(EPUB_TYPE) == "pagebreak"]
@@ -130,13 +148,13 @@ class Epub:
                 self.heading(child)
             elif name == "p":
                 if not in_item and "codelink" not in classes(child):
-                    self.add("абзац", "".join(child.itertext()), codes_of(child))
+                    self.add("абзац", "".join(child.itertext()), codes_of(child), emphasis_of(child))
             elif name == "pre":
                 self.add("код", "".join(child.itertext()))
             elif name in ("ol", "ul"):
                 for item in child:
                     if tag(item) == "li":
-                        self.add("пункт", text_of(item, NESTED), codes_of(item, NESTED))
+                        self.add("пункт", text_of(item, NESTED), codes_of(item, NESTED), emphasis_of(item, NESTED))
                         self.walk(item, True)
             elif name == "div" and "sidebar" in classes(child):
                 saved = self.zone
@@ -186,9 +204,13 @@ class Markdown:
                             for kind, text_ in self.blocks if kind == "код"]
         self.code_lines = Counter(line for block in self.code_blocks for line in block)
         self.inline = defaultdict(list)
+        self.emphasis = defaultdict(list)
         for kind, text_ in self.blocks:
             if kind in ("абзац", "пункт"):
                 self.inline[words(text_)].append("".join(code_line(code) for code in re.findall(r"`([^`]+)`", text_)))
+                plain = re.sub(r"`[^`]*`", lambda code: code.group(0).replace("*", " "), text_)
+                plain = plain.replace("\\\\", " ").replace("\\*", " ")
+                self.emphasis[words(text_)].append(words(" ".join(re.findall(r"\*{1,2}([^*\n]+?)\*{1,2}", plain))))
 
 
 def judge_code(lines, md):
@@ -223,7 +245,7 @@ def compare(epub, md, result, cases):
         if verdict != "верно":
             cases[f"{zone} | {kind} | {verdict}"].append(f"{page}: {text}")
 
-    for kind, text, codes, page, zone in epub.blocks:
+    for kind, text, codes, emphasis, page, zone in epub.blocks:
         if kind == "код":
             # Строка из одних точек — разделитель файлов в листинге epub; в PDF это линия, не текст (§142).
             lines = [code_line(line) for line in text.split("\n") if code_line(line) and not DOTS.fullmatch(code_line(line))]
@@ -239,6 +261,9 @@ def compare(epub, md, result, cases):
         if kind in ("абзац", "пункт") and verdict == "верно" and codes:
             note("код в строке", "верно" if "".join(codes) in md.inline.get(key, []) else "не совпал", page, zone,
                  text.strip())
+        found = md.emphasis.get(key, [""])
+        if kind in ("абзац", "пункт") and verdict == "верно" and (emphasis or any(found)):
+            note("выделение", "верно" if words(" ".join(emphasis)) in found else "не совпало", page, zone, text.strip())
 
 
 def report(result, pages):

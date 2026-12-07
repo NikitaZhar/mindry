@@ -27,7 +27,7 @@ class TextLineTest {
 
         assertThat(lines).hasSize(2);
         assertThat(lines.getFirst().text(SPACE)).isEqualTo("w an Ex at");
-        assertThat(lines.getFirst().markdown(SPACE)).isEqualTo("w an `Ex` at");
+        assertThat(lines.getFirst().markdown(SPACE, Lines.BODY_STYLE, Lines.SIZE)).isEqualTo("w an `Ex` at");
         assertThat(lines.getFirst().isCode()).isFalse();
         assertThat(lines.getFirst().textSize()).isEqualTo(12f);
         assertThat(lines.get(1).text(SPACE)).isEqualTo("Next");
@@ -46,6 +46,30 @@ class TextLineTest {
 
         assertThat(line.text(SPACE)).isEqualTo("3.11 Passing non-void method");
         assertThat(line.firstWordWidth(SPACE)).isEqualTo(20f);
+    }
+
+    @Test
+    void otherStyleOfBodySizeIsEmphasisButSmallerSizeAndBareSignsAreNot() {
+        // Mughal: курсив «final class» основного размера — выделение, запятая после него (знак без букв) — по соседям:
+        // справа простой текст, значит, снаружи; «*» текста экранируется; курсив меньшего размера — не выделение.
+        TextLine line = Lines.join(
+                Lines.body("a", 100, 100),
+                Lines.line("final class", 109, 100, Lines.ITALIC),
+                Lines.body(", is 3 * 4", 172, 100),
+                Lines.line("x", 223, 100, Lines.ITALIC, 9.6f));
+
+        assertThat(line.markdown(SPACE, Lines.BODY_STYLE, Lines.SIZE)).isEqualTo("a *final class*, is 3 \\* 4 x");
+        // Mughal стр. II-462: «\» обычным шрифтом перед курсивом «Line terminator» — экранируется, иначе отменит метку.
+        TextLine escape = Lines.join(Lines.body("the \\", 100, 100), Lines.line("Line end", 127, 100, Lines.ITALIC));
+        assertThat(escape.markdown(SPACE, Lines.BODY_STYLE, Lines.SIZE)).isEqualTo("the \\\\*Line end*");
+    }
+
+    @Test
+    void headingInItsOwnStyleIsNotEmphasised() {
+        TextLine title = Lines.line("Bold Title", 42.5f, 300, Lines.BOLD);
+
+        assertThat(title.markdown(SPACE, title.style(), title.textSize())).isEqualTo("Bold Title");
+        assertThat(title.markdown(SPACE, Lines.BODY_STYLE, Lines.SIZE)).isEqualTo("*Bold Title*");
     }
 
     @Test

@@ -35,6 +35,10 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
     private static final float SPACE_OVERLAP = 0.5f;
     /** Кавычка кода в строке Markdown. */
     private static final char CODE_QUOTE = '`';
+    /** Метка выделения Markdown (§144): курсив и жирный не различаются — решение владельца 07.12. */
+    private static final char EMPHASIS_MARK = '*';
+    /** Знак экранирования Markdown. */
+    private static final char ESCAPE = '\\';
     /** Строка набрана одним стилем, если им набрано не меньше этой доли букв не моноширинным шрифтом. */
     private static final double WHOLE_STYLE_SHARE = 0.95;
 
@@ -102,29 +106,88 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
     }
 
     /**
+     * Текст строки Markdown: как {@link #text}; моноширинные куски — кодом в строке {@code `…`} (§142), выделенные —
+     * {@code *…*} (§144). Выделена буква не моноширинным шрифтом базового размера, но не базового стиля (курсив, жирный —
+     * имя шрифта не разбирается, правила разбора П-4); меньший или больший размер (индекс, сноска) — не выделение.
+     * Знак без букв и цифр (дефис, скобка, точка) своего вида не имеет: он в выделении, только если выделены буквы по обе
+     * его стороны (дефис переноса Mughal набран другим шрифтом — Hiragino). Пробел у границы куска — снаружи меток;
+     * звёздочка и обратная косая черта текста (не кода) экранируются: иначе звёздочка — метка выделения («3 * 4»), а
+     * черта перед меткой отменяет её («\\Line terminator» курсивом, Mughal).
+     *
      * @param wordSpace ширина пробела книги ({@link BookProfile.Text#wordSpace})
-     * @return текст строки Markdown: как {@link #text}, моноширинные куски — кодом в строке {@code `…`} (§142); пробел у
-     *         границы кода — снаружи кавычек
+     * @param baseStyle стиль, который не выделение: основной стиль книги для абзаца, стиль строки для заголовка
+     *                  ({@link #style})
+     * @param baseSize  размер этого стиля ({@link #textSize})
+     * @return текст строки Markdown
      */
-    public String markdown(float wordSpace) {
+    public String markdown(float wordSpace, String baseStyle, float baseSize) {
+        List<Kind> kinds = kinds(baseStyle, baseSize);
         StringBuilder text = new StringBuilder();
-        boolean inCode = false;
+        Kind open = Kind.TEXT;
         for (int index = 0; index < glyphs.size(); index++) {
-            boolean mono = Fonts.isMono(glyphs.get(index).font());
-            boolean space = index > 0 && spaced(index, wordSpace);
-            if (mono != inCode && inCode) {
-                text.append(CODE_QUOTE);
+            Kind kind = kinds.get(index);
+            if (kind != open) {
+                text.append(open.mark);
             }
-            if (space) {
+            if (index > 0 && spaced(index, wordSpace)) {
                 text.append(' ');
             }
-            if (mono != inCode && mono) {
-                text.append(CODE_QUOTE);
+            if (kind != open) {
+                text.append(kind.mark);
             }
-            inCode = mono;
-            text.append(glyphs.get(index).text());
+            open = kind;
+            String letters = glyphs.get(index).text();
+            text.append(kind == Kind.CODE ? letters : escaped(letters));
         }
-        return inCode ? text.append(CODE_QUOTE).toString() : text.toString();
+        return text.append(open.mark).toString();
+    }
+
+    /** @return текст с экранированными звёздочкой и обратной косой чертой ({@link #markdown}) */
+    private static String escaped(String letters) {
+        StringBuilder text = new StringBuilder();
+        letters.chars().forEach(letter -> {
+            if (letter == EMPHASIS_MARK || letter == ESCAPE) {
+                text.append(ESCAPE);
+            }
+            text.append((char) letter);
+        });
+        return text.toString();
+    }
+
+    /** Вид буквы в строке Markdown и его метка. */
+    private enum Kind {
+        TEXT(""), CODE(String.valueOf(CODE_QUOTE)), EMPHASIS(String.valueOf(EMPHASIS_MARK));
+
+        private final String mark;
+
+        Kind(String mark) {
+            this.mark = mark;
+        }
+    }
+
+    /** @return вид каждой буквы ({@link #markdown}): знаки без букв и цифр — по соседям */
+    private List<Kind> kinds(String baseStyle, float baseSize) {
+        List<Kind> own = glyphs.stream().map(glyph -> Fonts.isMono(glyph.font()) ? Kind.CODE
+                : glyph.text().codePoints().noneMatch(Character::isLetterOrDigit) ? null
+                : rounded(glyph.size()) == baseSize && !styleOf(glyph).equals(baseStyle) ? Kind.EMPHASIS : Kind.TEXT)
+                .toList();
+        List<Kind> kinds = new ArrayList<>();
+        for (int index = 0; index < own.size(); index++) {
+            Kind kind = own.get(index);
+            boolean inside = neighbour(own, index, -1) == Kind.EMPHASIS && neighbour(own, index, 1) == Kind.EMPHASIS;
+            kinds.add(kind != null ? kind : inside ? Kind.EMPHASIS : Kind.TEXT);
+        }
+        return kinds;
+    }
+
+    /** @return вид ближайшей буквы со своим видом в сторону {@code step} от {@code index}; её нет — {@code null} */
+    private static Kind neighbour(List<Kind> own, int index, int step) {
+        for (int at = index + step; at >= 0 && at < own.size(); at += step) {
+            if (own.get(at) != null) {
+                return own.get(at);
+            }
+        }
+        return null;
     }
 
     /**

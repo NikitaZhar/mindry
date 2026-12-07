@@ -9,6 +9,10 @@ final class Lines {
     static final float SIZE = 12;
     static final String SERIF = "PT-Serif";
     static final String MONO = "Menlo";
+    static final String ITALIC = "PT-Serif-Italic";
+    static final String BOLD = "PT-Serif-Bold";
+    /** Основной стиль книги в тестах ({@link TextLine#style}). */
+    static final String BODY_STYLE = SERIF + "|" + SIZE;
     private static final float LETTER = 6;
     static final float SPACE = 3;
 

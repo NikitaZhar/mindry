@@ -18,7 +18,9 @@ import java.util.regex.Pattern;
  * </ul>
  * Строка кода на шаге строк под строкой абзаца (не дальше {@link #LINE_PITCH_TOLERANCE} шага) — код внутри абзаца
  * («wizard.pandorasbox.», «Integer.MAX_VALUE.»), абзац продолжается; блок кода отделён промежутком (Mughal: 41 pt против
- * шага 21, §140). Моноширинные куски в абзацах и заголовках — кодом в строке {@code `…`} ({@link TextLine#markdown}).
+ * шага 21, §140). Моноширинные куски в абзацах и заголовках — кодом в строке {@code `…`}, выделенные (курсив, жирный)
+ * — {@code *…*} ({@link TextLine#markdown}, §144): в абзаце выделено всё не основным стилем книги, в заголовке — не
+ * стилем самого заголовка (жирный заголовок не выделяется целиком).
  * <p>Блок кода (§142): строки кода подряд — блок {@code ```}; строка — по столбцам моноширинных букв от левого края кода
  * ({@link TextLine#codeText}); промежуток в два шага строк кода и больше — пустые строки листинга; блок продолжается на
  * следующей странице, если страница кончилась кодом и следующая им начинается (листинг через переход страницы).
@@ -34,6 +36,8 @@ public final class ParagraphAssembler {
     private static final char SOFT_HYPHEN = '\u00AD';
     private static final char HYPHEN = '-';
     private static final char CODE_QUOTE = '`';
+    private static final char EMPHASIS_MARK = '*';
+    private static final char ESCAPE = '\\';
     /** Строка не дальше стольких шагов строк от предыдущей стоит на шаге строк (как в профиле, {@link ProfileBuilder}). */
     private static final float LINE_PITCH_TOLERANCE = 1.15f;
     /** Глубже шести уровней заголовков в Markdown нет. */
@@ -91,7 +95,8 @@ public final class ParagraphAssembler {
     private void heading(int page, List<TextLine> lines, int level) {
         flushAll();
         StringBuilder text = new StringBuilder("#".repeat(Math.min(level, MAX_LEVEL)));
-        lines.forEach(line -> text.append(' ').append(line.markdown(profile.text().wordSpace())));
+        lines.forEach(line -> text.append(' ').append(line.markdown(profile.text().wordSpace(), line.style(),
+                line.textSize())));
         blocks.add(text.toString());
         lastPage = page;
         last = lines.getLast();
@@ -107,7 +112,7 @@ public final class ParagraphAssembler {
             if (!paragraph.isEmpty() && !continues(page, line)) {
                 flushParagraph();
             }
-            append(line.markdown(text.wordSpace()));
+            append(line.markdown(text.wordSpace(), text.bodyStyle(), text.bodySize()));
         } else if (line.isCode()) {
             flushParagraph();
             flushOther();
@@ -159,31 +164,52 @@ public final class ParagraphAssembler {
     }
 
     /**
-     * Строка абзаца — к абзацу: через пробел; перенос по слогам — без дефиса и пробела, дефис слова — без пробела. Код
-     * в строке не мешает: кавычка кода в конце абзаца и в начале строки пропускается, а слово кода, перенесённое через
-     * конец строки («`module-`» и «`info`», «`Concur‐`» и «`rentMap`»), склеивается в один кусок кода (§142).
+     * Строка абзаца — к абзацу: через пробел; перенос по слогам — без дефиса и пробела, дефис слова — без пробела. Метки
+     * кода и выделения не мешают: метка в конце абзаца и в начале строки пропускается. Слово кода, перенесённое через
+     * конец строки («`module-`» и «`info`», «`Concur‐`» и «`rentMap`»), склеивается в один кусок кода (§142); выделение,
+     * которое идёт через конец строки, — один кусок {@code *…*} и без переноса (§144); дефис слова между двумя кусками
+     * выделения (дефис набран не курсивом и остался снаружи: «*self*-» и «*referential*») уходит внутрь куска.
      */
     private void append(String line) {
-        int end = paragraph.length() - 1;
-        boolean closesCode = end >= 0 && paragraph.charAt(end) == CODE_QUOTE;
-        int hyphenAt = closesCode ? end - 1 : end;
+        char closing = mark(paragraph);
+        int hyphenAt = paragraph.length() - (closing == 0 ? 1 : 2);
         char ending = hyphenAt >= 0 ? paragraph.charAt(hyphenAt) : ' ';
-        boolean opensCode = line.charAt(0) == CODE_QUOTE && line.length() > 1;
-        boolean wordGoesOn = Character.isLowerCase(line.charAt(opensCode ? 1 : 0));
+        char opening = line.length() > 1 && (line.charAt(0) == CODE_QUOTE || line.charAt(0) == EMPHASIS_MARK)
+                ? line.charAt(0) : 0;
+        boolean wordGoesOn = Character.isLowerCase(line.charAt(opening == 0 ? 0 : 1));
         boolean syllable = wordGoesOn && (ending == SYLLABLE_HYPHEN || ending == SOFT_HYPHEN);
+        boolean joined = syllable || wordGoesOn && ending == HYPHEN;
+        if (syllable) {
+            paragraph.deleteCharAt(hyphenAt);
+        }
         String text = line;
-        if (syllable || wordGoesOn && ending == HYPHEN) {
-            if (syllable) {
-                paragraph.deleteCharAt(hyphenAt);
-            }
-            if (closesCode && opensCode) {
-                paragraph.setLength(paragraph.length() - 1);
-                text = line.substring(1);
-            }
-        } else if (!paragraph.isEmpty()) {
+        boolean hyphenOutside = joined && !syllable && closing == 0 && opening != 0
+                && mark(paragraph.subSequence(0, hyphenAt)) == opening;
+        if (hyphenOutside) {
+            paragraph.deleteCharAt(hyphenAt - 1);
+            text = line.substring(1);
+        } else if (opening != 0 && mark(paragraph) == opening && (joined || opening == EMPHASIS_MARK)) {
+            paragraph.setLength(paragraph.length() - 1);
+            text = line.substring(1);
+        }
+        if (!joined && !paragraph.isEmpty()) {
             paragraph.append(' ');
         }
         paragraph.append(text);
+    }
+
+    /**
+     * @return метка кода или выделения, которой кончается текст; звёздочка после нечётного числа обратных черт —
+     *         экранированная, не метка ({@link TextLine#markdown}); нет — 0
+     */
+    private static char mark(CharSequence text) {
+        int end = text.length() - 1;
+        char last = end >= 0 ? text.charAt(end) : 0;
+        int escapes = 0;
+        while (end - escapes > 0 && text.charAt(end - escapes - 1) == ESCAPE) {
+            escapes++;
+        }
+        return last == CODE_QUOTE || last == EMPHASIS_MARK && escapes % 2 == 0 ? last : 0;
     }
 
     private void flushParagraph() {

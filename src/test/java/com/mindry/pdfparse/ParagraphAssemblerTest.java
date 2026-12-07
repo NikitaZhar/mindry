@@ -77,6 +77,24 @@ class ParagraphAssemblerTest {
     }
 
     @Test
+    void emphasisAcrossLineEndIsOneSpanAndSyllableBreakInsideItJoins() {
+        // Mughal: курсивное слово перенесено по слогам, дефис — другим шрифтом (Hiragino) снаружи выделения; курсив
+        // «very good» идёт через конец строки — один кусок; дефис слова обычным шрифтом в конце строки между курсивными
+        // «self» и «aware» — внутрь куска.
+        PageText page = new PageText(1, HEIGHT, List.of(
+                Lines.join(Lines.body("The", 42.5f, 100), Lines.line("inter", 66.5f, 100, Lines.ITALIC),
+                        Lines.line("\u2010", 96.5f, 100, "Hiragino-Mincho-ProN-Light")),
+                Lines.join(Lines.line("face", 42.5f, 121, Lines.ITALIC), Lines.body("is", 72.5f, 121),
+                        Lines.line("very", 90.5f, 121, Lines.ITALIC)),
+                Lines.join(Lines.line("good", 42.5f, 142, Lines.ITALIC), Lines.body("and", 72.5f, 142),
+                        Lines.line("self", 96.5f, 142, Lines.ITALIC), Lines.body("-", 120.5f, 142)),
+                Lines.join(Lines.line("aware", 42.5f, 163, Lines.ITALIC), Lines.body("now.", 78.5f, 163))), List.of());
+
+        assertThat(ParagraphAssembler.markdown(List.of(page), PROFILE, List.of()))
+                .isEqualTo("The *interface* is *very good* and *self-aware* now.\n");
+    }
+
+    @Test
     void listingKeepsIndentBlankLineAndGoesOnToNextPage() {
         // Mughal: отступ — в моноширинных буквах от края кода, пустая строка — промежуток в два шага, листинг на
         // следующей странице продолжается.
