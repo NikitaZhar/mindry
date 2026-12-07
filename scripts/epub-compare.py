@@ -64,7 +64,7 @@ def classes(node):
 
 def roles(node):
     """Роли элемента по CSS книги (§146): «моно», «жирный», «курсив» — у epub без <pre>, <code>, <em> (Calibre:
-    классы со шрифтом из таблицы стилей)."""
+    классы со шрифтом из таблицы стилей); «рамка» — блок в рамке, справка (§148: Boyarsky — «Real World Scenario»)."""
     return set().union(*(STYLES.get(name, set()) for name in classes(node)))
 
 
@@ -95,6 +95,8 @@ def read_styles(book):
                 role.add("жирный")
             if re.search(r"font-style:\s*italic", body, re.I):
                 role.add("курсив")
+            if re.search(r"border(-(top|bottom|left|right))?:[^;]*(solid|dashed|double)", body, re.I):
+                role.add("рамка")
             for selector in selectors.split(","):
                 match = re.fullmatch(r"\s*[a-z0-9]*\.([\w-]+)\s*", selector)
                 if match and role:
@@ -208,7 +210,7 @@ class Epub:
                     if tag(item) == "li":
                         self.add("пункт", text_of(item, NESTED), codes_of(item, NESTED), emphasis_of(item, NESTED))
                         self.walk(item, True)
-            elif name == "div" and "sidebar" in classes(child):
+            elif name == "div" and ("sidebar" in classes(child) or "рамка" in roles(child)):
                 saved = self.zone
                 self.zone = "справка"
                 self.walk(child, in_item)

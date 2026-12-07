@@ -25,7 +25,8 @@ import java.util.regex.Pattern;
  * <p>Блок кода (§142): строки кода подряд — блок {@code ```}; строка — по столбцам моноширинных букв от левого края кода
  * ({@link TextLine#codeText}); промежуток в два шага строк кода и больше — пустые строки листинга; блок продолжается на
  * следующей странице, если страница кончилась кодом и следующая им начинается (листинг через переход страницы).
- * Остальные строки (подписи, таблицы — артефакты, следующие срезы) выводятся как есть, построчно, отдельными блоками;
+ * Остальные строки (подписи, врезки мельче текста, таблицы — артефакты, следующие срезы) выводятся построчно, отдельными
+ * блоками, разметкой Markdown от стиля самой строки (код, выделение, ссылки на сноски — §150);
  * они отделяют абзацы друг от друга. Колонтитулы и номера страниц профиля и строки, целиком
  * совпавшие с шаблоном мусора, убираются. Перенос по слогам (дефис U+2010 или мягкий перенос в конце строки перед
  * строчной буквой) склеивается без дефиса (правила разбора Р3); дефис «-» в конце строки перед строчной буквой — дефис
@@ -49,6 +50,19 @@ public final class ParagraphAssembler {
     private static final char EMPHASIS_MARK = '*';
     private static final char ESCAPE = '\\';
     private static final String FENCE = "```";
+    /**
+     * Пустых строк в листинге больше — листинг кончился (§148): пустая строка листинга Boyarsky — 2 шага кода, соседние
+     * листинги Mughal — от 3 шагов.
+     */
+    private static final int MAX_BLANK_LINES = 1;
+    /** Строка из одних знаков без букв и цифр — разделитель («//______», «-------»), не перенос. */
+    private static final Pattern SEPARATOR = Pattern.compile("[^\\p{L}\\p{N}]+");
+    /** Номер примечания — первое слово его строки (§150). */
+    private static final Pattern NOTE_NUMBER = Pattern.compile("\\d{1,3}");
+    /** Номер строки листинга в её начале («19:»). */
+    private static final Pattern LINE_NUMBER = Pattern.compile("\\s*\\d+:");
+    /** Перенос строки кода после этих знаков — без пробела. */
+    private static final String DASHES = "-\u2010\u2013\u2014";
     /** Строка не дальше стольких шагов строк от предыдущей стоит на шаге строк (как в профиле, {@link ProfileBuilder}). */
     private static final float LINE_PITCH_TOLERANCE = 1.15f;
     /** Глубже шести уровней заголовков в Markdown нет. */
@@ -60,6 +74,8 @@ public final class ParagraphAssembler {
     /** Маркер в Markdown знака, метки и пункта без маркера в книге (вложенный список без знаков, epub {@code ul.none}). */
     private static final String BULLET = "-";
 
+    /** Профиль книги. */
+    private final BookProfile book;
     /** Профиль текущей страницы ({@link BookProfile#at}): величины вёрстки — от её основного размера (§147). */
     private BookProfile profile;
     private final List<String> blocks = new ArrayList<>();
@@ -70,6 +86,12 @@ public final class ParagraphAssembler {
     private final List<Item> items = new ArrayList<>();
     /** Число открытых пунктов, когда начат текущий абзац. */
     private int paragraphLevel;
+    /** Размер текста открытого примечания (§150); примечания нет — 0. */
+    private float noteSize;
+    /** Левый край номера открытого примечания: строки его текста — правее. */
+    private float noteLeft;
+    /** Номер последнего примечания: следующее — со следующим номером или с 1 (новая глава). */
+    private int lastNote;
     /** Сдвиг открытого блока кода в Markdown (код пункта) — в пробелах. */
     private int codeIndent;
     /**
@@ -81,8 +103,9 @@ public final class ParagraphAssembler {
     private int lastPage;
     private TextLine last;
 
-    private ParagraphAssembler(BookProfile profile) {
-        this.profile = profile;
+    private ParagraphAssembler(BookProfile book) {
+        this.book = book;
+        this.profile = book;
     }
 
     /**
@@ -99,12 +122,12 @@ public final class ParagraphAssembler {
             BookProfile profile = book.at(bodySizes.get(number));
             assembler.profile = profile;
             float wordSpace = profile.text().wordSpace();
-            List<TextLine> kept = page.lines().stream().filter(line -> {
+            List<TextLine> kept = RaisedNumbers.join(page.lines().stream().filter(line -> {
                 String edge = Edges.key(line, page.height());
                 String text = line.text(wordSpace);
                 return (edge == null || !profile.edgeLines().contains(edge))
                         && junk.stream().noneMatch(pattern -> pattern.matcher(text).matches());
-            }).toList();
+            }).toList());
             List<HeadingFinder.Heading> headings = HeadingFinder.find(
                     new PageText(page.number(), page.height(), kept, page.bookmarks()), profile);
             int index = 0;
@@ -139,8 +162,16 @@ public final class ParagraphAssembler {
         BookProfile.Text text = profile.text();
         boolean inlineCode = line.isCode() && !paragraph.isEmpty() && page == lastPage
                 && line.bottom() - last.bottom() <= LINE_PITCH_TOLERANCE * text.linePitch();
+        Optional<Integer> note = noteNumber(line);
+        if (note.isEmpty() && noteSize > 0 && !continuesNote(page, line)) {
+            flushParagraph();
+        }
         Optional<ListMarker> marker = ListMarker.of(line, text).filter(found -> startsItem(page, found));
-        if (marker.isPresent()) {
+        if (note.isPresent()) {
+            startNote(line, note.get());
+        } else if (noteSize > 0) {
+            append(line.markdown(text.wordSpace(), line.style(), line.textSize()));
+        } else if (marker.isPresent()) {
             ListMarker found = marker.get();
             startItem(found.content(), found.text().left(), found.kind(), found.word(), line.left());
         } else if (!inlineCode && line.isBody(text.bodySize()) && startsPlainItem(page, line)) {
@@ -171,10 +202,52 @@ public final class ParagraphAssembler {
             if (!other.isEmpty() && (page != lastPage || line.bottom() - last.bottom() > text.paragraphBreak())) {
                 flushOther();
             }
-            other.add(line.text(text.wordSpace()));
+            other.add(line.markdown(text.wordSpace(), line.style(), line.textSize()));
         }
         lastPage = page;
         last = line;
+    }
+
+    /**
+     * @return номер примечания (§150), если строка — его начало: строка мельче основного текста книги (не страницы:
+     *         страница из одних примечаний — основной размер их), её первое слово — число,
+     *         набранное другим стилем, чем остальная строка (Dynowski: номер — DejaVuSans, текст — DejaVuMathTeXGyre),
+     *         и номер продолжает нумерацию — 1 или следующий за предыдущим примечанием
+     */
+    private Optional<Integer> noteNumber(TextLine line) {
+        float wordSpace = profile.text().wordSpace();
+        String word = line.firstWord(wordSpace);
+        if (line.isCode() || line.textSize() >= book.text().bodySize() || !NOTE_NUMBER.matcher(word).matches()) {
+            return Optional.empty();
+        }
+        int number = Integer.parseInt(word);
+        return line.withoutFirstWord(wordSpace)
+                .filter(rest -> !TextLine.styleOf(line.glyphs().getFirst()).equals(rest.style()))
+                .filter(rest -> number == 1 || number == lastNote + 1)
+                .map(rest -> number);
+    }
+
+    /** Примечание: блок {@code [^N]: текст}; текст — строка без номера, выделение — от стиля самого примечания. */
+    private void startNote(TextLine line, int number) {
+        flushAll();
+        items.clear();
+        TextLine rest = line.withoutFirstWord(profile.text().wordSpace()).orElseThrow();
+        paragraph.append("[^").append(number).append("]: ")
+                .append(rest.markdown(profile.text().wordSpace(), rest.style(), rest.textSize()));
+        paragraphLevel = 0;
+        noteSize = line.textSize();
+        noteLeft = line.left();
+        lastNote = number;
+    }
+
+    /**
+     * @return строка — продолжение открытого примечания: не код, того же размера, правее его номера, на той же странице
+     *         без промежутка абзаца или на следующей странице
+     */
+    private boolean continuesNote(int page, TextLine line) {
+        boolean near = page == lastPage ? line.bottom() - last.bottom() <= profile.text().paragraphBreak()
+                : page == lastPage + 1;
+        return !line.isCode() && line.textSize() == noteSize && line.left() > noteLeft + edgeTolerance() && near;
     }
 
     /**
@@ -307,6 +380,23 @@ public final class ParagraphAssembler {
         addCode(page, line, shift);
     }
 
+    /**
+     * @return строка листинга с номерами строк — перенос предыдущей (§148, Boyarsky: «19: … // 2025–02–» и «20T06:15»):
+     *         у предыдущей номер строки («19:»), у этой нет, она начинается от края кода, не разделитель и её первое
+     *         слово не поместилось бы в конце предыдущей строки (до правого края колонки). Без номеров строк перенос от
+     *         новой строки не отличить (Mughal: строка комментария с отступом и следующая строка от края — две строки),
+     *         строки не склеиваются
+     */
+    private boolean wraps(int page, TextLine line) {
+        BookProfile.Column column = profile.column(page);
+        float wordSpace = profile.text().wordSpace();
+        String text = line.text(wordSpace);
+        boolean atCodeEdge = Math.abs(line.left() - (column.codeLeft() + codeShift)) <= profile.code().charWidth() / 2;
+        boolean notFit = last.right() + wordSpace + line.firstWordWidth(wordSpace) > column.right();
+        boolean unnumbered = LINE_NUMBER.matcher(code.getLast()).lookingAt() && !LINE_NUMBER.matcher(text).lookingAt();
+        return atCodeEdge && notFit && unnumbered && !SEPARATOR.matcher(text.strip()).matches();
+    }
+
     /** @return сдвиг текста открытого пункта в Markdown — в пробелах; пунктов нет — 0 */
     private int indent() {
         return items.isEmpty() ? 0 : items.getLast().indent();
@@ -317,17 +407,24 @@ public final class ParagraphAssembler {
     }
 
     /**
-     * Строка листинга: продолжает открытый блок на той же странице (не дальше границы абзаца; через промежуток в два шага
-     * строк кода и больше — с пустыми строками) или на следующей (страница кончилась этим блоком); иначе — новый блок.
+     * Строка листинга: продолжает открытый блок на той же странице (пустых строк между ними — промежуток в шагах кода — не
+     * больше {@link #MAX_BLANK_LINES}, §148: граница абзаца текста для кода не мерило — Boyarsky: пустая строка листинга
+     * 27 при границе 21,25) или на следующей (страница кончилась этим блоком); иначе — новый блок. Перенос длинной строки
+     * в листинге с номерами строк ({@link #wraps}) — к предыдущей строке: через пробел, после дефиса или тире — без.
      * {@code shift} — отступ пункта (код пункта; вне пункта — 0), сетка нового блока — {@link #codeShift}.
      */
     private void addCode(int page, TextLine line, float shift) {
         if (!code.isEmpty() && page == lastPage) {
-            float gap = line.bottom() - last.bottom();
-            if (gap > profile.text().paragraphBreak()) {
+            int blanks = Math.round((line.bottom() - last.bottom()) / profile.code().linePitch()) - 1;
+            if (blanks > MAX_BLANK_LINES) {
                 flushCode();
+            } else if (wraps(page, line)) {
+                String previous = code.removeLast();
+                String rest = line.text(profile.text().wordSpace()).strip();
+                boolean dash = DASHES.indexOf(previous.charAt(previous.length() - 1)) >= 0;
+                code.add(previous + (dash ? "" : " ") + rest);
+                return;
             } else {
-                int blanks = Math.round(gap / profile.code().linePitch()) - 1;
                 code.addAll(Collections.nCopies(Math.max(0, blanks), ""));
             }
         } else if (!code.isEmpty() && page != lastPage + 1) {
@@ -412,6 +509,7 @@ public final class ParagraphAssembler {
     }
 
     private void flushParagraph() {
+        noteSize = 0;
         if (!paragraph.isEmpty()) {
             blocks.add(paragraph.toString());
             paragraph.setLength(0);

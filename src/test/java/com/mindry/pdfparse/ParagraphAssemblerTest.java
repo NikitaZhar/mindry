@@ -233,6 +233,20 @@ class ParagraphAssemblerTest {
     }
 
     @Test
+    void notesSmallerThanBodyWithNumberInOtherStyleAreFootnotes() {
+        // Dynowski (§150): примечание главы — номер другой гарнитурой, текст мельче основного; продолжение — правее номера.
+        PageText page = new PageText(1, HEIGHT, List.of(
+                Lines.body("Text with a note", 42.5f, 100),
+                Lines.join(Lines.line("1", 42.5f, 300, "DejaVuSans", 9), Lines.line("First note text", 60.5f, 300, Lines.SERIF, 9)),
+                Lines.line("goes on.", 50, 312, Lines.SERIF, 9),
+                Lines.join(Lines.line("2", 42.5f, 330, "DejaVuSans", 9), Lines.line("Second note", 60.5f, 330, Lines.SERIF, 9))),
+                List.of());
+
+        assertThat(ParagraphAssembler.markdown(List.of(page), PROFILE, List.of()))
+                .isEqualTo("Text with a note\n\n[^1]: First note text goes on.\n\n[^2]: Second note\n");
+    }
+
+    @Test
     void listingKeepsIndentBlankLineAndGoesOnToNextPage() {
         // Mughal: отступ — в моноширинных буквах от края кода, пустая строка — промежуток в два шага, листинг на
         // следующей странице продолжается.
@@ -248,6 +262,44 @@ class ParagraphAssemblerTest {
         // Текст целиком: пустая строка внутри листинга — не граница блоков.
         assertThat(ParagraphAssembler.markdown(List.of(first, second), PROFILE, List.of()))
                 .isEqualTo("The code:\n\n```\nclass A {\n  int x;\n\n  void m() {}\n}\n```\n\nAfter it.\n");
+    }
+
+    @Test
+    void listingGoesOnOverOneBlankLineAndEndsAfterMore() {
+        // Boyarsky (§148): шаг кода 13,5, граница абзаца 21,25; пустая строка листинга — два шага кода (27), больше
+        // границы абзаца, — листинг не рвётся; три шага (40,5) — две пустые строки — листинг кончился (Mughal: соседние
+        // листинги — от трёх шагов).
+        BookProfile boyarsky = new BookProfile(new BookProfile.Text(12, "PT-Serif|12.0", 17.5f, 21.25f, Lines.SPACE),
+                new BookProfile.Code(13.5f, 6), new BookProfile.Columns(COLUMN, COLUMN), Set.of(),
+                new BookProfile.HeadingStyles(Map.of(), 0));
+        PageText page = new PageText(1, HEIGHT, List.of(
+                Lines.line("a();", 42.5f, 100, Lines.MONO),
+                Lines.line("b();", 42.5f, 127, Lines.MONO),
+                Lines.line("c();", 42.5f, 167.5f, Lines.MONO)), List.of());
+
+        assertThat(ParagraphAssembler.markdown(List.of(page), boyarsky, List.of()))
+                .isEqualTo("```\na();\n\nb();\n```\n\n```\nc();\n```\n");
+    }
+
+    @Test
+    void wrappedLineOfNumberedListingJoinsPreviousLineButNotSeparatorOrUnnumberedListing() {
+        // Boyarsky (§148): в листинге с номерами «19: …2025–02–» и «20T06:15» без номера — перенос, после тире без
+        // пробела; разделитель «-----» после строки с номером (вывод программы Mughal «3: …») — нет; без номеров строк
+        // (Mughal: строка с отступом и строка от края) — две строки.
+        String longWord = "x".repeat(70);
+        String numbered = "y".repeat(68) + "\u2013";
+        String output = "w".repeat(68);
+        String dashes = "-".repeat(70);
+        PageText page = new PageText(1, HEIGHT, List.of(
+                Lines.line(longWord, 54.5f, 100, Lines.MONO),
+                Lines.line("Season\");", 42.5f, 110, Lines.MONO),
+                Lines.line("19: " + numbered, 42.5f, 120, Lines.MONO),
+                Lines.line("20T06:15", 42.5f, 130, Lines.MONO),
+                Lines.line("3: " + output, 42.5f, 140, Lines.MONO),
+                Lines.line(dashes, 42.5f, 150, Lines.MONO)), List.of());
+
+        assertThat(ParagraphAssembler.markdown(List.of(page), PROFILE, List.of())).isEqualTo("```\n  " + longWord
+                + "\nSeason\");\n19: " + numbered + "20T06:15\n3: " + output + "\n" + dashes + "\n```\n");
     }
 
     @Test

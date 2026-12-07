@@ -42,10 +42,18 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
     private static final char CODE_QUOTE = '`';
     /** Метка выделения Markdown (§144): курсив и жирный не различаются — решение владельца 07.12. */
     private static final char EMPHASIS_MARK = '*';
-    /** Знак экранирования Markdown. */
-    private static final char ESCAPE = '\\';
     /** Строка набрана одним стилем, если им набрано не меньше этой доли букв не моноширинным шрифтом. */
     private static final double WHOLE_STYLE_SHARE = 0.95;
+    /** Цифра мельче этой доли основного размера — может быть ссылкой на сноску ({@link #isReference}). */
+    private static final float REFERENCE_SHARE = 0.85f;
+    /** Слово перед ссылкой — не меньше стольких букв (или букв и цифр перед знаком препинания): «d», «0.» — не слово. */
+    private static final int MIN_WORD_LETTERS = 2;
+    /** Знаки конца слова перед ссылкой на сноску. */
+    private static final String SENTENCE_MARKS = ".,;:!?)\u201d\u2019\"";
+    /** Ниже предыдущей буквы больше чем на эту долю её размера — нижний индекс, не ссылка. */
+    private static final float LOWERED_SHARE = 0.1f;
+    /** Знак экранирования Markdown. */
+    private static final char ESCAPE = '\\';
 
     /**
      * Строки страницы сверху вниз.
@@ -132,19 +140,19 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
         for (int index = 0; index < glyphs.size(); index++) {
             Kind kind = kinds.get(index);
             if (kind != open) {
-                text.append(open.mark);
+                text.append(open.close);
             }
             if (index > 0 && spaced(index, wordSpace)) {
                 text.append(' ');
             }
             if (kind != open) {
-                text.append(kind.mark);
+                text.append(kind.open);
             }
             open = kind;
             String letters = glyphs.get(index).text();
             text.append(kind == Kind.CODE ? letters : escaped(letters));
         }
-        return text.append(open.mark).toString();
+        return text.append(open.close).toString();
     }
 
     /** @return текст с экранированными звёздочкой и обратной косой чертой ({@link #markdown}) */
@@ -159,14 +167,17 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
         return text.toString();
     }
 
-    /** Вид буквы в строке Markdown и его метка. */
+    /** Вид буквы в строке Markdown и его метки до и после куска. */
     private enum Kind {
-        TEXT(""), CODE(String.valueOf(CODE_QUOTE)), EMPHASIS(String.valueOf(EMPHASIS_MARK));
+        TEXT("", ""), CODE(String.valueOf(CODE_QUOTE), String.valueOf(CODE_QUOTE)),
+        EMPHASIS(String.valueOf(EMPHASIS_MARK), String.valueOf(EMPHASIS_MARK)), REFERENCE("[^", "]");
 
-        private final String mark;
+        private final String open;
+        private final String close;
 
-        Kind(String mark) {
-            this.mark = mark;
+        Kind(String open, String close) {
+            this.open = open;
+            this.close = close;
         }
     }
 
@@ -180,9 +191,44 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
         for (int index = 0; index < own.size(); index++) {
             Kind kind = own.get(index);
             boolean inside = neighbour(own, index, -1) == Kind.EMPHASIS && neighbour(own, index, 1) == Kind.EMPHASIS;
-            kinds.add(kind != null ? kind : inside ? Kind.EMPHASIS : Kind.TEXT);
+            boolean reference = isReference(index, baseSize, index > 0 && kinds.get(index - 1) == Kind.REFERENCE);
+            kinds.add(reference ? Kind.REFERENCE : kind != null ? kind : inside ? Kind.EMPHASIS : Kind.TEXT);
         }
         return kinds;
+    }
+
+    /**
+     * @param index     номер буквы
+     * @param baseSize  основной размер ({@link #markdown})
+     * @param continued предыдущая буква — уже ссылка (номер из нескольких цифр)
+     * @return буква — цифра ссылки на сноску (§150): цифра не моноширинным шрифтом мельче {@link #REFERENCE_SHARE}
+     *         основного размера, прилеплена без пробела к слову (с кодом в строке) не меньше чем из
+     *         {@link #MIN_WORD_LETTERS} букв («architecture.³», «`yes`.⁶», «HTTP/1.1.³⁰») или кончающемуся знаком
+     *         препинания и не меньше чем из {@link #MIN_WORD_LETTERS} букв и цифр («1993.⁸», «2009,³⁹»); степень после
+     *         переменной или короткого числа («d²», «0.⁵», «10⁻²») и «(¹²» — не ссылки; не ниже предыдущей буквы (нижний
+     *         индекс «N₂», «EC₁» — не ссылка); или следующая цифра той же ссылки
+     */
+    private boolean isReference(int index, float baseSize, boolean continued) {
+        Glyph glyph = glyphs.get(index);
+        boolean digits = !glyph.text().isEmpty() && glyph.text().chars().allMatch(Character::isDigit);
+        if (!digits || Fonts.isMono(glyph.font()) || index == 0 || rounded(glyph.size()) >= REFERENCE_SHARE * baseSize
+                || spaced(index, Float.POSITIVE_INFINITY)) {
+            return false;
+        }
+        Glyph before = glyphs.get(index - 1);
+        StringBuilder word = new StringBuilder();
+        for (int at = index - 1; at >= 0; at--) {
+            word.insert(0, glyphs.get(at).text());
+            if (at == 0 || spaced(at, Float.POSITIVE_INFINITY)) {
+                break;
+            }
+        }
+        int end = word.isEmpty() ? ' ' : word.codePointAt(word.length() - 1);
+        boolean punctuated = SENTENCE_MARKS.indexOf(end) >= 0
+                && word.codePoints().filter(Character::isLetterOrDigit).count() >= MIN_WORD_LETTERS;
+        boolean wordEnd = word.codePoints().filter(Character::isLetter).count() >= MIN_WORD_LETTERS || punctuated;
+        boolean notLowered = glyph.area().bottom() <= before.area().bottom() + LOWERED_SHARE * before.size();
+        return continued || wordEnd && notLowered;
     }
 
     /** @return вид ближайшей буквы со своим видом в сторону {@code step} от {@code index}; её нет — {@code null} */
@@ -291,6 +337,17 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
         List<Glyph> text = glyphs.stream().filter(glyph -> !Fonts.isMono(glyph.font())).toList();
         return !text.isEmpty() && text.stream().filter(glyph -> styleOf(glyph).equals(style)).count()
                 >= WHOLE_STYLE_SHARE * text.size();
+    }
+
+    /** @return буквы не моноширинным шрифтом есть, и все — одного размера (с точностью до десятой) */
+    public boolean isOneSize() {
+        return glyphs.stream().filter(glyph -> !Fonts.isMono(glyph.font())).map(glyph -> rounded(glyph.size()))
+                .distinct().count() == 1;
+    }
+
+    /** @return хоть одна буква не моноширинным шрифтом набрана этим стилем ({@link #styleOf}) */
+    public boolean hasStyle(String style) {
+        return glyphs.stream().filter(glyph -> !Fonts.isMono(glyph.font())).anyMatch(glyph -> styleOf(glyph).equals(style));
     }
 
     /** @return стиль буквы — шрифт и размер с точностью до десятой */

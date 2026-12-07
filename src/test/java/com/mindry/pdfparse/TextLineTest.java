@@ -73,6 +73,22 @@ class TextLineTest {
     }
 
     @Test
+    void smallDigitAttachedToWordIsFootnoteReferenceButPowerAndSubscriptAreNot() {
+        // Dynowski (§150): «architecture.³» — ссылка на сноску; Mughal: степень «2⁸» (после цифры) и нижний индекс «N₂»
+        // (ниже буквы) — нет.
+        TextLine line = new TextLine(List.of(
+                new Glyph("architecture.", new Area(100, 88, 178, 100), 12, "PT-Serif"),
+                new Glyph("3", new Area(178, 92, 183, 98), 8.4f, "DejaVuSans"),
+                new Glyph("2", new Area(186, 88, 192, 100), 12, "PT-Serif"),
+                new Glyph("8", new Area(192, 90, 196, 95), 8.4f, "DejaVuSans"),
+                new Glyph("N", new Area(199, 88, 205, 100), 12, "PT-Serif"),
+                new Glyph("2", new Area(205, 96, 209, 103), 8.4f, "PT-Serif")),
+                List.of(new Area(183, 88, 186, 100), new Area(196, 88, 199, 100)), 103);
+
+        assertThat(line.markdown(SPACE, Lines.BODY_STYLE, Lines.SIZE)).isEqualTo("architecture.[^3] 28 N2");
+    }
+
+    @Test
     void firstWordAndRestOfLine() {
         TextLine line = Lines.body("1. Import the class", 48.3f, 100);
 

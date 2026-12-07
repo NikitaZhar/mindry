@@ -64,6 +64,25 @@ class HeadingFinderTest {
     }
 
     @Test
+    void codeWordInOtherStyleStaysInLargerHeadingButNotInBodySizeCaption() {
+        // Boyarsky (§148): «The for Loop» крупнее текста — «for» жирным курсивом, остальное жирным: заголовок; Mughal:
+        // подпись листинга основного размера «Example 1.1» жирным и название курсивом — нет; строка с буквой основного
+        // стиля — нет.
+        PageText page = new PageText(1, HEIGHT, List.of(
+                Lines.body("Text above.", 42.5f, 100),
+                Lines.join(Lines.line("The", 42.5f, 139, BOLD, 14), Lines.line("for", 66.5f, 139, "PT-Serif-BoldItalic", 14),
+                        Lines.line("Loop", 90.5f, 139, BOLD, 14)),
+                Lines.body("Text below.", 42.5f, 178),
+                Lines.join(Lines.line("Example 1.1", 42.5f, 217, BOLD, 12),
+                        Lines.line("Basic Elements", 117.5f, 217, "PT-Serif-Italic", 12)),
+                Lines.body("Text.", 42.5f, 256),
+                Lines.join(Lines.line("Bold", 42.5f, 295, BOLD, 14), Lines.body("plain", 72.5f, 295)),
+                Lines.body("Last.", 42.5f, 334)), List.of());
+
+        assertThat(HeadingFinder.find(page, PROFILE)).containsExactly(new HeadingFinder.Heading(1, 1, 3));
+    }
+
+    @Test
     void assemblerWritesHeadingsAsMarkdownLevels() {
         PageText page = new PageText(1, HEIGHT, List.of(
                 Lines.line("Using Type Patterns", 42.5f, 100, BOLD, 12),

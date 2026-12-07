@@ -62,14 +62,18 @@ public final class BookParser {
         }
     }
 
-    /** @return строки и закладки страницы, как она видна (с учётом {@code /Rotate}) */
+    /**
+     * @return строки и закладки страницы, как она видна (с учётом {@code /Rotate}); нарисованный маркер пункта — знаком
+     *         «•» в начале строки ({@link DrawnMarkers}, §149)
+     */
     private static PageText page(PDDocument document, int number, Map<Integer, List<Bookmark>> bookmarks)
             throws IOException {
         PDPage page = document.getPage(number - 1);
         PDRectangle box = page.getCropBox();
         int rotation = Math.floorMod(Math.round(page.getRotation() / (float) QUARTER) * QUARTER, FULL_TURN);
         float height = rotation % (2 * QUARTER) == 0 ? box.getHeight() : box.getWidth();
-        return new PageText(number, height, TextLine.of(GlyphReader.read(document, number, rotation, true).upright()),
+        List<TextLine> lines = TextLine.of(GlyphReader.read(document, number, rotation, true).upright());
+        return new PageText(number, height, DrawnMarkers.attach(lines, MarkReader.read(page, rotation)),
                 bookmarks.getOrDefault(number, List.of()));
     }
 }

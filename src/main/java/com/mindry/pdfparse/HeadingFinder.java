@@ -16,8 +16,11 @@ import java.util.function.IntPredicate;
  *   чем на {@link #TITLE_COVER} из слов названия (строка без слов — «}» конца листинга — не часть названия, §142), а
  *   первая не кончается точкой: конец абзаца над заголовком
  *   («p. 198). 3.7 Constructors», «thread. 3.4 Using Thread Builders…») — не его часть.</li>
- *   <li><b>По виду строки</b> (заголовка без закладки; решение владельца 07.12.2026). Строка набрана одним стилем
- *   ({@link TextLine#isWholeStyle}), не основным, размером не меньше основного, начинается от левого края колонки (с
+ *   <li><b>По виду строки</b> (заголовка без закладки; решение владельца 07.12.2026). Строка набрана одним размером
+ *   ({@link TextLine#isOneSize}), не меньше основного, ни одной буквой основного стиля ({@link TextLine#hasStyle}); крупнее
+ *   основного — может и разными начертаниями (код в заголовке бывает жирным курсивом — Boyarsky «The <i>for</i> Loop»,
+ *   §148), основного размера — одним стилем ({@link TextLine#isWholeStyle}: подпись листинга Mughal «<b>Example 1.1</b>
+ *   <i>Basic Elements…</i>» — выделение, не заголовок), начинается от левого края колонки (с
  *   допуском {@link #CODE_MARGIN_SPACES} пробела — поле фона кода: «`final` Parameters»), отделена промежутком больше
  *   границы абзаца сверху и снизу и не кончается точкой (абзац курсивом — не заголовок); строки того же стиля подряд
  *   на шаге строк — один заголовок. Уровень — по стилю
@@ -140,7 +143,8 @@ final class HeadingFinder {
     }
 
     private static boolean isCandidate(TextLine line, BookProfile.Text text, BookProfile.Column column) {
-        return !line.isCode() && line.isWholeStyle() && !line.style().equals(text.bodyStyle())
+        return !line.isCode() && line.isOneSize() && !line.hasStyle(text.bodyStyle())
+                && (line.textSize() > text.bodySize() || line.isWholeStyle())
                 && line.textSize() >= text.bodySize()
                 && Math.abs(line.left() - column.left()) <= CODE_MARGIN_SPACES * text.wordSpace();
     }
