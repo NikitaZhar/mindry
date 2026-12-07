@@ -60,7 +60,8 @@ public final class ParagraphAssembler {
     /** Маркер в Markdown знака, метки и пункта без маркера в книге (вложенный список без знаков, epub {@code ul.none}). */
     private static final String BULLET = "-";
 
-    private final BookProfile profile;
+    /** Профиль текущей страницы ({@link BookProfile#at}): величины вёрстки — от её основного размера (§147). */
+    private BookProfile profile;
     private final List<String> blocks = new ArrayList<>();
     private final StringBuilder paragraph = new StringBuilder();
     private final List<String> other = new ArrayList<>();
@@ -86,14 +87,18 @@ public final class ParagraphAssembler {
 
     /**
      * @param pages   страницы фрагмента по порядку
-     * @param profile профиль книги
+     * @param book    профиль книги; каждая страница — по своему основному размеру ({@link PageBody}, §147)
      * @param junk    шаблоны строк-мусора (водяные знаки, служебные надписи): строка, совпавшая целиком, убирается
      * @return текст Markdown: блоки через пустую строку
      */
-    public static String markdown(List<PageText> pages, BookProfile profile, List<Pattern> junk) {
-        ParagraphAssembler assembler = new ParagraphAssembler(profile);
-        float wordSpace = profile.text().wordSpace();
-        for (PageText page : pages) {
+    public static String markdown(List<PageText> pages, BookProfile book, List<Pattern> junk) {
+        ParagraphAssembler assembler = new ParagraphAssembler(book);
+        List<Float> bodySizes = PageBody.of(pages, book.text().bodySize());
+        for (int number = 0; number < pages.size(); number++) {
+            PageText page = pages.get(number);
+            BookProfile profile = book.at(bodySizes.get(number));
+            assembler.profile = profile;
+            float wordSpace = profile.text().wordSpace();
             List<TextLine> kept = page.lines().stream().filter(line -> {
                 String edge = Edges.key(line, page.height());
                 String text = line.text(wordSpace);

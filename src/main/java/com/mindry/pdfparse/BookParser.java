@@ -69,7 +69,7 @@ public final class BookParser {
         PDRectangle box = page.getCropBox();
         int rotation = Math.floorMod(Math.round(page.getRotation() / (float) QUARTER) * QUARTER, FULL_TURN);
         float height = rotation % (2 * QUARTER) == 0 ? box.getHeight() : box.getWidth();
-        return new PageText(number, height, TextLine.of(GlyphReader.read(document, number, rotation).upright()),
+        return new PageText(number, height, TextLine.of(GlyphReader.read(document, number, rotation, true).upright()),
                 bookmarks.getOrDefault(number, List.of()));
     }
 }

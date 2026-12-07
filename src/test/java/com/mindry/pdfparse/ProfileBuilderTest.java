@@ -37,6 +37,43 @@ class ProfileBuilderTest {
         assertThat(profile.column(2).right()).isEqualTo(375.5f);
     }
 
+    @Test
+    void pagesSetInOtherSizeGiveSameSharesOfBodySize() {
+        // Boyarsky 830 (§147): глава свёрстана другим размером — шаги строк и абзацев в той же доле размера. Страницы
+        // размера 6 с шагом 10,5 и промежутком абзацев 19,5 приводятся к основному размеру 12: шаг 21, граница 30.
+        ProfileBuilder builder = new ProfileBuilder();
+        for (int number = 1; number <= 3; number++) {
+            builder.add(page(number));
+        }
+        for (int number = 4; number <= 5; number++) {
+            builder.add(halfSizePage(number));
+        }
+
+        BookProfile profile = builder.build();
+
+        assertThat(profile.text().bodySize()).isEqualTo(12f);
+        assertThat(profile.text().linePitch()).isEqualTo(21f);
+        assertThat(profile.text().paragraphBreak()).isEqualTo(30f);
+        BookProfile half = profile.at(6);
+        assertThat(half.text().bodyStyle()).isEqualTo("PT-Serif|6.0");
+        assertThat(half.text().linePitch()).isEqualTo(10.5f);
+        assertThat(half.text().paragraphBreak()).isEqualTo(15f);
+        assertThat(half.column(1)).isEqualTo(profile.column(1));
+    }
+
+    /** Страница основным шрифтом размера 6: два абзаца по три строки, шаг 10,5, между абзацами 19,5. */
+    private static PageText halfSizePage(int number) {
+        List<TextLine> lines = new ArrayList<>();
+        float bottom = 140;
+        for (int paragraph = 0; paragraph < 2; paragraph++) {
+            for (int row = 0; row < 3; row++) {
+                lines.add(Lines.line("Line of smaller text", 42.5f, bottom, Lines.SERIF, 6));
+                bottom += row == 2 ? 19.5f : 10.5f;
+            }
+        }
+        return new PageText(number, HEIGHT, lines, List.of());
+    }
+
     /** Страница: раздел с закладкой, два абзаца по три строки (шаг 21, между абзацами 39), номер страницы внизу. */
     private static PageText page(int number) {
         List<TextLine> lines = new ArrayList<>();

@@ -14,7 +14,10 @@ import org.apache.pdfbox.text.TextPosition;
  * страницы ({@code /Rotate}, по часовой стрелке). Прямые буквы идут в текст: у них {@code getDir()} равно повороту
  * страницы, и их место по направлению текста ({@code getXDirAdj}, {@code getYDirAdj}) — место на видимой странице.
  * Повёрнутые на видимой странице — отдельно, с началом буквы на видимой странице ({@code getX}, {@code getY} — с учётом
- * поворота страницы, отсчёт от левого верхнего угла).
+ * поворота страницы, отсчёт от левого верхнего угла). Размер буквы — размер шрифта в состоянии текста, целым числом
+ * ({@code getFontSizeInPt}: без матрицы страницы, так его берёт нынешний разбор {@code com.mindry.pdf}) или размер,
+ * которым буква видна на странице ({@code getYScale}: матрица отрисовки — новый разбор, §147: Boyarsky 830 — главы
+ * свёрстаны разным размером, а размер шрифта в состоянии текста у всех 20).
  */
 public final class GlyphReader extends PDFTextStripper {
 
@@ -25,11 +28,13 @@ public final class GlyphReader extends PDFTextStripper {
     private static final String SUBSET_PREFIX = "^[A-Z]{6}\\+";
 
     private final int rotation;
+    private final boolean rendered;
     private final List<Glyph> upright = new ArrayList<>();
     private final List<TurnedGlyph> turned = new ArrayList<>();
 
-    private GlyphReader(int rotation) {
+    private GlyphReader(int rotation, boolean rendered) {
         this.rotation = rotation;
+        this.rendered = rendered;
     }
 
     /**
@@ -40,7 +45,19 @@ public final class GlyphReader extends PDFTextStripper {
      * @throws IOException если страница не читается
      */
     public static PageGlyphs read(PDDocument document, int number, int rotation) throws IOException {
-        GlyphReader reader = new GlyphReader(rotation);
+        return read(document, number, rotation, false);
+    }
+
+    /**
+     * @param document открытый файл PDF
+     * @param number   номер страницы, с 1
+     * @param rotation поворот страницы в градусах по часовой стрелке, кратный 90
+     * @param rendered размер буквы — каким она видна на странице; иначе — размер шрифта в состоянии текста
+     * @return буквы страницы: прямые и повёрнутые — отдельно
+     * @throws IOException если страница не читается
+     */
+    public static PageGlyphs read(PDDocument document, int number, int rotation, boolean rendered) throws IOException {
+        GlyphReader reader = new GlyphReader(rotation, rendered);
         reader.setStartPage(number);
         reader.setEndPage(number);
         reader.getText(document);
@@ -53,12 +70,13 @@ public final class GlyphReader extends PDFTextStripper {
             return;
         }
         // Верх буквы — линия строки минус размер шрифта: высота самой буквы (getHeightDir) меньше и разная у букв.
-        float top = position.getYDirAdj() - position.getFontSizeInPt();
+        float size = rendered ? position.getYScale() : position.getFontSizeInPt();
+        float top = position.getYDirAdj() - size;
         Area area = new Area(position.getXDirAdj(), top, position.getXDirAdj() + position.getWidthDirAdj(),
                 position.getYDirAdj());
         String font = position.getFont() == null || position.getFont().getName() == null
                 ? "" : position.getFont().getName().replaceFirst(SUBSET_PREFIX, "");
-        Glyph glyph = new Glyph(position.getUnicode(), area, position.getFontSizeInPt(), font);
+        Glyph glyph = new Glyph(position.getUnicode(), area, size, font);
         int dir = Math.floorMod(Math.round(position.getDir()) - rotation, FULL_TURN);
         if (dir == UPRIGHT) {
             upright.add(glyph);

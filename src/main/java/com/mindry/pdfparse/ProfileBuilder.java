@@ -3,6 +3,7 @@ package com.mindry.pdfparse;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -11,7 +12,10 @@ import java.util.function.Predicate;
 
 /**
  * Профиль книги ({@link BookProfile}) по всем её страницам: страницы добавляются по одной ({@link #add}) — в памяти
- * остаются только места строк, — затем {@link #build}. Каждая величина — самое частое значение по книге.
+ * остаются только места строк, — затем {@link #build}. Каждая величина — самое частое значение по книге. Основной текст
+ * строки — по основному размеру её страницы ({@link PageBody#sizes}: после всех страниц — с соседними); расстояния и ширины
+ * страницы, свёрстанной другим размером, приводятся к основному размеру книги (умножаются на основной размер книги и
+ * делятся на размер страницы): профиль хранит величины в долях основного размера (§147).
  * <ul>
  *   <li><b>Основной размер</b> — размер, которым набрано больше всего букв не моноширинным шрифтом.</li>
  *   <li><b>Колонтитулы и номера страниц</b> — строки у края страницы ({@link Edges}), которые без цифр повторяются
@@ -49,12 +53,13 @@ public final class ProfileBuilder {
     private final List<LineStat> lines = new ArrayList<>();
     private final Map<String, Set<Integer>> edgePages = new HashMap<>();
     private final Map<Float, Long> sizes = new HashMap<>();
-    /** Ширины символов пробела по размеру текста строки. */
-    private final Map<Float, Map<Float, Long>> spaces = new HashMap<>();
     private final Map<String, Long> styles = new HashMap<>();
     /** Стиль строки, совпавшей с закладкой, → глубина закладки → сколько раз. */
     private final Map<String, Map<Integer, Long>> headingDepths = new HashMap<>();
-    private final Map<Float, Long> monoWidths = new HashMap<>();
+    /** Ширины моноширинных букв по номеру страницы. */
+    private final Map<Integer, Map<Float, Long>> monoWidths = new HashMap<>();
+    /** Свой основной размер каждой страницы по порядку ({@link PageBody#of(PageText)}); нет — {@code null}. */
+    private final Map<Integer, Float> ownBody = new LinkedHashMap<>();
     private int deepest;
     private int pageCount;
 
@@ -67,14 +72,21 @@ public final class ProfileBuilder {
      * @param right  правый край
      * @param bottom линия строки
      * @param size   размер её текста ({@link TextLine#textSize}); у кода — 0
-     * @param code   строка — код ({@link TextLine#isCode})
+     * @param spaces ширины её символов пробела
      */
-    private record LineStat(int page, String edge, float left, float right, float bottom, float size, boolean code) {
+    private record LineStat(int page, String edge, float left, float right, float bottom, float size,
+                            List<Float> spaces) {
+
+        private boolean code() {
+            return size == 0;
+        }
     }
 
     /** @param page очередная страница книги, по порядку */
     public void add(PageText page) {
         pageCount++;
+        ownBody.put(page.number(), PageBody.of(page).orElse(null));
+        Map<Float, Long> mono = monoWidths.computeIfAbsent(page.number(), key -> new HashMap<>());
         for (TextLine line : page.lines()) {
             String edge = Edges.key(line, page.height());
             if (edge != null) {
@@ -85,11 +97,10 @@ public final class ProfileBuilder {
                 styles.merge(TextLine.styleOf(glyph), 1L, Long::sum);
             });
             line.glyphs().stream().filter(glyph -> Fonts.isMono(glyph.font()))
-                    .forEach(glyph -> monoWidths.merge(hundredth(glyph.area().width()), 1L, Long::sum));
+                    .forEach(glyph -> mono.merge(glyph.area().width(), 1L, Long::sum));
             float size = line.isCode() ? 0 : line.textSize();
-            Map<Float, Long> widths = spaces.computeIfAbsent(size, key -> new HashMap<>());
-            line.spaces().forEach(space -> widths.merge(Math.round(space.width() * TENTH) / TENTH, 1L, Long::sum));
-            lines.add(new LineStat(page.number(), edge, line.left(), line.right(), line.bottom(), size, line.isCode()));
+            lines.add(new LineStat(page.number(), edge, line.left(), line.right(), line.bottom(), size,
+                    line.spaces().stream().map(Area::width).toList()));
         }
         page.bookmarks().forEach(bookmark -> deepest = Math.max(deepest, bookmark.depth()));
         for (HeadingFinder.Heading heading : HeadingFinder.bookmarked(page.lines(), page.bookmarks())) {
@@ -110,30 +121,46 @@ public final class ProfileBuilder {
             }
         });
         float bodySize = mostCommon(sizes).orElseThrow(() -> new IllegalStateException("В файле нет текста"));
-        Predicate<LineStat> isBody = line -> line.size() == bodySize && (line.edge() == null || !edgeLines.contains(line.edge()));
+        List<Float> pageSizes = PageBody.sizes(new ArrayList<>(ownBody.values()), bodySize);
+        Map<Integer, Float> bodyOf = new HashMap<>();
+        List<Integer> numbers = new ArrayList<>(ownBody.keySet());
+        for (int index = 0; index < numbers.size(); index++) {
+            bodyOf.put(numbers.get(index), pageSizes.get(index));
+        }
+        Predicate<LineStat> isBody = line -> line.size() == bodyOf.get(line.page())
+                && (line.edge() == null || !edgeLines.contains(line.edge()));
         Map<Float, Long> gaps = new HashMap<>();
-        for (int index = 1; index < lines.size(); index++) {
-            LineStat upper = lines.get(index - 1);
+        Map<Float, Long> spaces = new HashMap<>();
+        for (int index = 0; index < lines.size(); index++) {
             LineStat lower = lines.get(index);
-            if (upper.page() == lower.page() && isBody.test(upper) && isBody.test(lower)) {
-                gaps.merge(halfPoint(lower.bottom() - upper.bottom()), 1L, Long::sum);
+            float share = bodySize / bodyOf.get(lower.page());
+            if (isBody.test(lower)) {
+                lower.spaces().forEach(width -> spaces.merge(Math.round(width * share * TENTH) / TENTH, 1L, Long::sum));
+            }
+            LineStat upper = index > 0 ? lines.get(index - 1) : null;
+            if (upper != null && upper.page() == lower.page() && isBody.test(upper) && isBody.test(lower)) {
+                gaps.merge(halfPoint((lower.bottom() - upper.bottom()) * share), 1L, Long::sum);
             }
         }
         float pitch = mostCommon(gaps).orElseThrow(() -> new IllegalStateException("В файле нет абзацев в несколько строк"));
         Map<Float, Long> wider = new HashMap<>(gaps);
         wider.keySet().removeIf(gap -> gap <= PITCH_TOLERANCE * pitch || gap > MAX_GAP_PITCHES * pitch);
         float paragraphBreak = mostCommon(wider).map(gap -> (pitch + gap) / 2).orElse(NO_GAP_BREAK * pitch);
-        float wordSpace = mostCommon(spaces.getOrDefault(bodySize, Map.of())).orElse(NO_SPACE_SHARE * bodySize);
+        float wordSpace = mostCommon(spaces).orElse(NO_SPACE_SHARE * bodySize);
         Map<Float, Long> codeGaps = new HashMap<>();
         for (int index = 1; index < lines.size(); index++) {
             LineStat upper = lines.get(index - 1);
             LineStat lower = lines.get(index);
             if (upper.page() == lower.page() && upper.code() && lower.code()) {
-                codeGaps.merge(halfPoint(lower.bottom() - upper.bottom()), 1L, Long::sum);
+                codeGaps.merge(halfPoint((lower.bottom() - upper.bottom()) * bodySize / bodyOf.get(upper.page())),
+                        1L, Long::sum);
             }
         }
+        Map<Float, Long> mono = new HashMap<>();
+        monoWidths.forEach((page, widths) -> widths.forEach((width, count) -> mono.merge(
+                Math.round(width * bodySize / bodyOf.get(page) * HUNDRED) / HUNDRED, count, Long::sum)));
         BookProfile.Code code = new BookProfile.Code(mostCommon(codeGaps).orElse(pitch),
-                mostCommon(monoWidths).orElse(NO_SPACE_SHARE * bodySize));
+                mostCommon(mono).orElse(NO_SPACE_SHARE * bodySize));
         BookProfile.Column odd = column(isBody, page -> page % 2 == 1);
         BookProfile.Column even = column(isBody, page -> page % 2 == 0);
         String bodyStyle = mostCommon(styles).orElseThrow();
@@ -164,10 +191,6 @@ public final class ProfileBuilder {
         float left = mostCommon(lefts).orElseThrow();
         return new BookProfile.Column(left, rights.get((int) Math.ceil((1 - RIGHT_OUTLIERS) * (rights.size() - 1))),
                 mostCommon(codeLefts).orElse(left));
-    }
-
-    private static float hundredth(float value) {
-        return Math.round(value * HUNDRED) / HUNDRED;
     }
 
     private static float halfPoint(float value) {

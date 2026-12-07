@@ -18,8 +18,12 @@ import java.util.stream.Collectors;
  */
 public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
 
-    /** Буквы, чьи линии ближе стольких размеров шрифта, — одна строка (код в строке стоит на той же линии). */
-    private static final float BASELINE_SHARE = 0.3f;
+    /**
+     * Буквы, чьи линии ближе стольких размеров шрифта, — одна строка: код в строке стоит на той же линии, степень и индекс
+     * подняты или опущены примерно на треть размера («2⁸», «–2⁷»). Размер — видимый ({@link GlyphReader}, §147); 0,4
+     * видимого — прежние 0,3 размера шрифта в состоянии текста (Mughal 12 и 16, Boyarsky 15 и 20).
+     */
+    private static final float BASELINE_SHARE = 0.4f;
     /** Просвет без символа пробела шире стольких пробелов книги — тоже пробел (поле фона кода плюс пробел). */
     private static final float WIDE_GAP_SPACES = 1.5f;
     /**

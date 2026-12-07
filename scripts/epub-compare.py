@@ -38,6 +38,7 @@ MIN_WORDS = 3            # абзац или пункт короче — не с
 DISTORTED_SHARE = 0.8    # столько слов на месте — «искажён», меньше — «потерян»
 TARGET_ZONE = "текст"
 EMPHASIS = {"em", "strong", "i", "b"}
+STYLES = {}             # роли классов CSS книги (read_styles)
 DOTS = re.compile(r"\.{3,}")
 
 
@@ -61,11 +62,61 @@ def classes(node):
     return (node.get("class") or "").split()
 
 
-def text_of(node, skip=()):
-    """Текст элемента без вложенных элементов из skip и без ссылок «Click here to view code image»."""
+def roles(node):
+    """Роли элемента по CSS книги (§146): «моно», «жирный», «курсив» — у epub без <pre>, <code>, <em> (Calibre:
+    классы со шрифтом из таблицы стилей)."""
+    return set().union(*(STYLES.get(name, set()) for name in classes(node)))
+
+
+def is_code(node):
+    return tag(node) == "code" or "моно" in roles(node)
+
+
+def is_code_block(node):
+    """Блок кода: <pre> или абзац моноширинного класса (строки — через <br>)."""
+    return tag(node) == "pre" or tag(node) in ("p", "div") and "моно" in roles(node)
+
+
+def is_emphasis(node):
+    return tag(node) in EMPHASIS or bool(roles(node) & {"жирный", "курсив"})
+
+
+def read_styles(book):
+    """Роли классов из таблиц стилей epub: моноширинный шрифт, жирный, курсив."""
+    found = defaultdict(set)
+    for name in book.namelist():
+        if not name.endswith(".css"):
+            continue
+        for selectors, body in re.findall(r"([^{}]+)\{([^}]*)\}", book.read(name).decode("utf-8", "ignore")):
+            role = set()
+            if re.search(r"font-family:[^;]*(monospace|courier|consolas|menlo)", body, re.I):
+                role.add("моно")
+            if re.search(r"font-weight:\s*(bold|[6-9]00)", body, re.I):
+                role.add("жирный")
+            if re.search(r"font-style:\s*italic", body, re.I):
+                role.add("курсив")
+            for selector in selectors.split(","):
+                match = re.fullmatch(r"\s*[a-z0-9]*\.([\w-]+)\s*", selector)
+                if match and role:
+                    found[match.group(1)] |= role
+    return found
+
+
+def lines_of(node):
+    """Текст блока кода: <br> — перевод строки."""
     parts = [node.text or ""]
     for child in node:
-        if tag(child) not in skip and "codelink" not in classes(child):
+        parts.append("\n" if tag(child) == "br" else lines_of(child))
+        parts.append(child.tail or "")
+    return "".join(parts)
+
+
+def text_of(node, skip=()):
+    """Текст элемента без вложенных элементов из skip (и блоков кода, если skip задан) и без ссылок «Click here to view
+    code image»."""
+    parts = [node.text or ""]
+    for child in node:
+        if tag(child) not in skip and not (skip and is_code_block(child)) and "codelink" not in classes(child):
             parts.append(text_of(child, skip))
         parts.append(child.tail or "")
     return "".join(parts)
@@ -75,9 +126,9 @@ def codes_of(node, skip=()):
     """Код в строке (<code>) элемента, кроме вложенных в элементы из skip."""
     found = []
     for child in node:
-        if tag(child) in skip or "codelink" in classes(child):
+        if tag(child) in skip or skip and is_code_block(child) or "codelink" in classes(child):
             continue
-        if tag(child) == "code":
+        if is_code(child):
             found.append(code_line("".join(child.itertext())))
         else:
             found.extend(codes_of(child, skip))
@@ -89,9 +140,9 @@ def emphasis_of(node, skip=()):
     (внутри кода в строке Markdown выделения не знает); код внутри выделения из его текста убирается."""
     found = []
     for child in node:
-        if tag(child) in skip or tag(child) == "code" or "codelink" in classes(child):
+        if tag(child) in skip or is_code(child) or "codelink" in classes(child):
             continue
-        if tag(child) in EMPHASIS:
+        if is_emphasis(child):
             found.append(text_of(child, skip + ("code",)))
         else:
             found.extend(emphasis_of(child, skip))
@@ -103,6 +154,7 @@ class Epub:
 
     def __init__(self, path, parts):
         self.book = zipfile.ZipFile(path)
+        STYLES.update(read_styles(self.book))
         self.blocks = []
         self.page = "?"
         self.zone = TARGET_ZONE
@@ -146,11 +198,11 @@ class Epub:
                 pass
             elif re.fullmatch(r"h[1-6]", name):
                 self.heading(child)
+            elif is_code_block(child):
+                self.add("код", lines_of(child))
             elif name == "p":
                 if not in_item and "codelink" not in classes(child):
                     self.add("абзац", "".join(child.itertext()), codes_of(child), emphasis_of(child))
-            elif name == "pre":
-                self.add("код", "".join(child.itertext()))
             elif name in ("ol", "ul"):
                 for item in child:
                     if tag(item) == "li":
@@ -217,7 +269,10 @@ class Markdown:
         self.bold = {words(text_) for kind, text_ in self.blocks if kind == "абзац" and text_.startswith("**")}
         self.joined = " ¶ ".join(key for _, key in keys)
         self.flat = " " + " ".join(key for _, key in keys) + " "
-        self.code_blocks = [[code_line(line) for line in text_.split("\n") if code_line(line)]
+        # Строки из одних точек не сравниваются и здесь, как в epub (§142, §146): «...» — пропуск кода, «.......» —
+        # разделитель файлов листинга; в epub они выброшены, и лишняя строка разбивала совпадение листинга подряд.
+        self.code_blocks = [[code_line(line) for line in text_.split("\n")
+                             if code_line(line) and not DOTS.fullmatch(code_line(line))]
                             for kind, text_ in self.blocks if kind == "код"]
         self.code_lines = Counter(line for block in self.code_blocks for line in block)
         self.inline = defaultdict(list)

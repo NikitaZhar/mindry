@@ -53,6 +53,21 @@ class ParagraphAssemblerTest {
     }
 
     @Test
+    void pageSetInOtherSizeSplitsParagraphsBySameShareOfItsSize() {
+        // Boyarsky 830 (§147): глава размером 6 при основном 12 — шаг 10,5, промежуток абзацев 19,5: по границе книги
+        // (30) это один абзац, по границе страницы (15) — два.
+        PageText page = new PageText(1, HEIGHT, List.of(
+                Lines.line("First paragraph line", 42.5f, 100, Lines.SERIF, 6),
+                Lines.line("goes on here", 42.5f, 110.5f, Lines.SERIF, 6),
+                Lines.line("and ends.", 42.5f, 121, Lines.SERIF, 6),
+                Lines.line("Second paragraph line", 42.5f, 140.5f, Lines.SERIF, 6),
+                Lines.line("ends too.", 42.5f, 151, Lines.SERIF, 6)), List.of());
+
+        assertThat(ParagraphAssembler.markdown(List.of(page), PROFILE, List.of()))
+                .isEqualTo("First paragraph line goes on here and ends.\n\nSecond paragraph line ends too.\n");
+    }
+
+    @Test
     void syllableBreakJoinsWithoutHyphenAndWordHyphenStays() {
         PageText page = new PageText(1, HEIGHT, List.of(
                 Lines.body("the tradi\u2010", 42.5f, 100),
