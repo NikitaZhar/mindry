@@ -525,16 +525,27 @@ function uploadImage(editor, image, start, end) {
 // абзац выше), открывается ближайшая к открытой страница, где они есть, найденная строка подсвечивается. Текст страниц
 // читается в фоне от открытой страницы в обе стороны; пока книга не прочитана, поиск идёт по прочитанным страницам и
 // повторяется по мере чтения; не нашлось — страницу листают ◀ ▶ или номером. Рамка мышью на
-// странице → «Вставить»: область рисуется заново крупнее (ORIGINAL_CROP_SCALE) и уходит на сервер как картинка из
-// буфера (uploadImage) — встаёт в текст на место курсора или вместо выделенного текста.
+// странице → «Вставить как картинку»: область рисуется заново крупнее (ORIGINAL_CROP_SCALE) и уходит на сервер как
+// картинка из буфера (uploadImage) — встаёт в текст на место курсора или вместо выделенного текста; «Распознать» (§156) —
+// таблица Markdown из текста рамки (recognizeTable) встаёт так же и остаётся выделенной: не устроила — «Вставить как
+// картинку» заменяет её картинкой. Пометка «проверить» открыта «Следующей» — страница её фрагмента, подсвечена строка
+// с первыми словами фрагмента (цитата пометки).
 const ORIGINAL_CROP_SCALE = 2;          // вырезка — 2 точки картинки на точку PDF (144 на дюйм): чётко и на Retina
 const ORIGINAL_SYNC_DELAY_MS = 300;     // синхронизация — через столько после последнего движения курсора
 const ORIGINAL_PROBE_WORDS = 8;         // столько первых слов абзаца ищется в книге
 const ORIGINAL_MIN_WORDS = 4;           // в абзаце меньше слов — ищется абзац выше (заголовок «5.2», рисунок)
 const ORIGINAL_MAX_PARAGRAPHS = 20;     // выше стольких абзацев не поднимаемся
+const ORIGINAL_EDGE_PX = 40;           // указатель ближе к краю колонки, пока рисуется рамка, — колонка прокручивается
+const ORIGINAL_SCROLL_PX = 12;          // на столько точек за кадр
 const ORIGINAL_MIN_FRAME_PX = 8;        // рамка уже — случайный щелчок, а не выделение
 const ORIGINAL_STATUS_EVERY = 25;       // строка состояния и повтор поиска — после стольких прочитанных страниц
 const ORIGINAL_PAGE_KEY = 'mindry.original.page.';
+const TABLE_ROW_SHARE = 0.5;            // куски текста, чьи линии ближе половины высоты строки, — одна строка таблицы
+const TABLE_GAP_SHARE = 0.8;            // просвет шире 0,8 высоты строки во всех строках рамки — граница столбцов
+const TABLE_RULE_SHARE = 0.25;          // линия сетки не толще четверти высоты строки
+const TABLE_INSIDE_PX = 3;              // линия сетки — дальше стольких точек от края рамки (край — рамка таблицы)
+const TABLE_SMALL_SHARE = 0.85;         // кусок мельче этой доли соседа слева ...
+const TABLE_RAISED_SHARE = 0.15;        // ... и поднятый выше его линии на эту долю его высоты — степень («2^63»)
 const BOOK_DATABASE = 'mindry-books';   // IndexedDB браузера: ссылка на файл книги каждого источника (§113)
 const BOOK_STORE = 'handles';
 const BOOK_TYPES = [{description: 'PDF', accept: {'application/pdf': ['.pdf']}}];
@@ -620,14 +631,230 @@ async function pageText(doc, number) {
     return {text, spots};
 }
 
+/**
+ * Кусок ячейки к тексту ячейки: через пробел; перенос по слогам (знак переноса U+2010 или мягкий: «Para‐» и «meter») —
+ * без знака и пробела; дефис слова («floating-» и «point») — остаётся, без пробела.
+ */
+function appendCell(cell, text) {
+    if (!cell) {
+        return text;
+    }
+    if (/[‐­]$/.test(cell) && /^\p{Ll}/u.test(text)) {
+        return cell.slice(0, -1) + text;
+    }
+    return /-$/.test(cell) && /^\p{L}/u.test(text) ? cell + text : cell + ' ' + text;
+}
+
+/**
+ * Нарисованное на странице (§158): рамки залитых и обведённых путей в точках вида страницы (viewport). Путь —
+ * constructPath из списка операций pdf.js (4.x: [операции, числа, рамка]); у каждого прямоугольника и каждого
+ * подпути — своя рамка (сетка таблицы бывает одним путём). Матрица — save/restore/transform.
+ */
+async function drawnBoxes(page, viewport, pdfjs) {
+    const {OPS, Util} = pdfjs;
+    const list = await page.getOperatorList();
+    const painting = new Set([OPS.fill, OPS.eoFill, OPS.stroke, OPS.fillStroke, OPS.eoFillStroke, OPS.closeStroke,
+        OPS.closeFillStroke, OPS.closeEOFillStroke]);
+    const boxes = [];
+    const stack = [];
+    let matrix = [1, 0, 0, 1, 0, 0];
+    let pending = [];
+    const toView = ([x0, y0, x1, y1]) => {
+        const corners = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(point => Util.applyTransform(point, matrix));
+        const xs = corners.map(point => point[0]);
+        const ys = corners.map(point => point[1]);
+        const [a, b, c, d] = viewport.convertToViewportRectangle([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
+        return {left: Math.min(a, c), top: Math.min(b, d), right: Math.max(a, c), bottom: Math.max(b, d)};
+    };
+    for (let index = 0; index < list.fnArray.length; index++) {
+        const fn = list.fnArray[index];
+        const args = list.argsArray[index];
+        if (fn === OPS.save) {
+            stack.push(matrix);
+        } else if (fn === OPS.restore) {
+            matrix = stack.pop() ?? matrix;
+        } else if (fn === OPS.transform) {
+            matrix = Util.transform(matrix, args);
+        } else if (fn === OPS.constructPath) {
+            const [ops, numbers] = args;
+            let at = 0;
+            let part = null;
+            for (const op of ops) {
+                if (op === OPS.rectangle) {
+                    const [x, y, width, height] = numbers.slice(at, at + 4);
+                    pending.push(toView([Math.min(x, x + width), Math.min(y, y + height), Math.max(x, x + width), Math.max(y, y + height)]));
+                    at += 4;
+                    part = null;
+                } else if (op === OPS.moveTo || op === OPS.lineTo) {
+                    const [x, y] = numbers.slice(at, at + 2);
+                    at += 2;
+                    if (op === OPS.moveTo || !part) {
+                        part = [x, y, x, y];
+                        pending.push(part);
+                    } else {
+                        part[0] = Math.min(part[0], x); part[1] = Math.min(part[1], y);
+                        part[2] = Math.max(part[2], x); part[3] = Math.max(part[3], y);
+                    }
+                } else if (op === OPS.curveTo) {
+                    at += 6;
+                } else if (op === OPS.curveTo2 || op === OPS.curveTo3) {
+                    at += 4;
+                }
+            }
+            pending = pending.map(each => Array.isArray(each) ? toView(each) : each);
+        } else if (painting.has(fn)) {
+            boxes.push(...pending);
+            pending = [];
+        } else if (fn === OPS.endPath) {
+            pending = [];
+        }
+    }
+    return boxes;
+}
+
+/**
+ * Таблица Markdown из кусков текста pdf.js в рамке (§156, §158): items — куски страницы (getTextContent), viewport —
+ * вид страницы, box — рамка в точках экрана от угла страницы, drawn — нарисованное (drawnBoxes). Кусок — в рамке, если
+ * его середина в ней.
+ * - Сетка нарисована (тонкие вертикали и горизонтали внутри рамки) — столбцы и строки по ней; кусок через границу
+ *   столбцов (pdf.js склеивает соседние ячейки: «Keyword Type», «-2,147,483,648 2,147,483,647») делится по словам.
+ * - Сетки нет — строки по линии (TABLE_ROW_SHARE), столбцы по просветам шире TABLE_GAP_SHARE высоты строки во всех
+ *   строках рамки; строка без первой ячейки или только с первой, начатой строчной буквой, продолжает предыдущую.
+ * Первая строка — шапка. Меньше двух столбцов или двух строк — null (таблицы не видно — картинкой).
+ */
+function recognizeTable(items, viewport, box, drawn = []) {
+    const inBox = (x, y) => x >= box.left && x <= box.left + box.width && y >= box.top && y <= box.top + box.height;
+    const pieces = [];
+    for (const item of items) {
+        const text = (item.str ?? '').trim();
+        if (!text) {
+            continue;
+        }
+        const height = item.height || Math.hypot(item.transform[2], item.transform[3]);
+        const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(
+            [item.transform[4], item.transform[5], item.transform[4] + item.width, item.transform[5] + height]);
+        const piece = {text, left: Math.min(x1, x2), right: Math.max(x1, x2), top: Math.min(y1, y2), bottom: Math.max(y1, y2)};
+        if (inBox((piece.left + piece.right) / 2, (piece.top + piece.bottom) / 2)) {
+            pieces.push(piece);
+        }
+    }
+    if (pieces.length === 0) {
+        return null;
+    }
+    const heights = pieces.map(piece => piece.bottom - piece.top).sort((a, b) => a - b);
+    const lineHeight = heights[Math.floor(heights.length / 2)];
+    const thin = TABLE_RULE_SHARE * lineHeight;
+    const merge = values => values.sort((a, b) => a - b).reduce((out, value) =>
+        out.length && value - out.at(-1) <= lineHeight ? out : [...out, value], []);
+    const verticals = merge(drawn.filter(each => each.right - each.left <= thin && each.bottom - each.top >= lineHeight
+        && each.bottom > box.top && each.top < box.top + box.height)
+        .map(each => (each.left + each.right) / 2)
+        .filter(x => x > box.left + TABLE_INSIDE_PX && x < box.left + box.width - TABLE_INSIDE_PX));
+    const horizontals = merge(drawn.filter(each => each.bottom - each.top <= thin && each.right - each.left >= 3 * lineHeight
+        && each.right > box.left && each.left < box.left + box.width)
+        .map(each => (each.top + each.bottom) / 2)
+        .filter(y => y > box.top + TABLE_INSIDE_PX && y < box.top + box.height - TABLE_INSIDE_PX));
+    let table = verticals.length && horizontals.length
+        ? gridCells(pieces, verticals, horizontals, lineHeight) : gutterCells(pieces, lineHeight);
+    // Пустые столбцы — за внешней линией таблицы (рамка шире таблицы).
+    const used = table?.[0]?.map((cell, column) => table.some(row => row[column])) ?? [];
+    table = table?.map(row => row.filter((cell, column) => used[column]));
+    if (!table || table.length < 2 || table[0].length < 2) {
+        return null;
+    }
+    const line = cells => '| ' + cells.map(cell => cell.replace(/\|/g, '\\|')).join(' | ') + ' |';
+    return [line(table[0]), line(table[0].map(() => '---')), ...table.slice(1).map(line)].join('\n');
+}
+
+/** Ячейки по нарисованной сетке: кусок через границу столбцов делится по словам (место слова — по доле знаков). */
+function gridCells(pieces, verticals, horizontals, lineHeight) {
+    const words = [];
+    for (const piece of pieces) {
+        if (!verticals.some(x => x > piece.left && x < piece.right)) {
+            words.push(piece);
+            continue;
+        }
+        const step = (piece.right - piece.left) / piece.text.length;
+        for (const match of piece.text.matchAll(/\S+/g)) {
+            words.push({...piece, text: match[0], left: piece.left + match.index * step,
+                right: piece.left + (match.index + match[0].length) * step});
+        }
+    }
+    const rows = horizontals.length + 1;
+    const columns = verticals.length + 1;
+    const cells = Array.from({length: rows}, () => Array.from({length: columns}, () => []));
+    for (const word of words) {
+        const row = horizontals.filter(y => y < (word.top + word.bottom) / 2).length;
+        const column = verticals.filter(x => x < (word.left + word.right) / 2).length;
+        cells[row][column].push(word);
+    }
+    return cells.map(row => row.map(parts => {
+        // Куски ячейки — сверху вниз, в строке слева направо; поднятый мельче (степень «2⁶³») — через «^».
+        parts.sort((a, b) => Math.abs(a.bottom - b.bottom) <= TABLE_ROW_SHARE * lineHeight ? a.left - b.left : a.bottom - b.bottom);
+        let text = '';
+        let previous = null;
+        for (const part of parts) {
+            const raised = previous && part.bottom - part.top < TABLE_SMALL_SHARE * (previous.bottom - previous.top)
+                && part.bottom < previous.bottom - TABLE_RAISED_SHARE * (previous.bottom - previous.top)
+                && part.left - previous.right < lineHeight;
+            text = raised ? text + '^' + part.text : appendCell(text, part.text);
+            previous = part;
+        }
+        return text;
+    })).filter(row => row.some(cell => cell));
+}
+
+/** Ячейки без сетки: строки по линии, столбцы по просветам во всех строках рамки (§156). */
+function gutterCells(pieces, lineHeight) {
+    const rows = [];
+    for (const piece of [...pieces].sort((a, b) => a.bottom - b.bottom)) {
+        const row = rows.at(-1);
+        if (row && piece.bottom - row.bottom <= TABLE_ROW_SHARE * lineHeight) {
+            row.pieces.push(piece);
+        } else {
+            rows.push({bottom: piece.bottom, pieces: [piece]});
+        }
+    }
+    const spans = pieces.map(piece => [piece.left, piece.right]).sort((a, b) => a[0] - b[0]);
+    const borders = [];
+    let reach = spans[0][1];
+    for (const [left, right] of spans.slice(1)) {
+        if (left - reach > TABLE_GAP_SHARE * lineHeight) {
+            borders.push((reach + left) / 2);
+        }
+        reach = Math.max(reach, right);
+    }
+    if (borders.length === 0) {
+        return null;
+    }
+    const table = [];
+    for (const row of rows) {
+        const cells = Array(borders.length + 1).fill('');
+        row.pieces.sort((a, b) => a.left - b.left).forEach(piece => {
+            const column = borders.filter(border => border < piece.left).length;
+            cells[column] = appendCell(cells[column], piece.text);
+        });
+        const previous = table.at(-1);
+        const onlyFirst = cells.slice(1).every(text => !text) && /^\p{Ll}/u.test(cells[0]);
+        if (previous && (!cells[0] || onlyFirst)) {
+            cells.forEach((text, column) => previous[column] = text ? appendCell(previous[column], text) : previous[column]);
+        } else {
+            table.push(cells);
+        }
+    }
+    return table;
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('section.original').forEach(pane => {
         const editor = pane.closest('.editor').querySelector('textarea');
         const preview = pane.closest('.editor').querySelector('.preview');
         const toggle = pane.closest('form').querySelector('.pane-toggle');
-        const [file, name, prev, next, pageField, count, status, view, sheet, canvas, mark, frame, insert] =
-            ['file', 'name', 'prev', 'next', 'page', 'count', 'status', 'view', 'sheet', 'canvas', 'mark',
-                'frame', 'insert'].map(key => pane.querySelector('[data-original-' + key + ']'));
+        const [file, name, prev, next, pageField, count, status, view, sheet, canvas, mark, frame, recognize, insert] =
+            ['file', 'name', 'prev', 'next', 'page', 'count', 'status', 'view', 'sheet', 'canvas', 'mark', 'frame',
+                'recognize', 'insert'].map(key => pane.querySelector('[data-original-' + key + ']'));
+        /** Кнопки рамки активны, только пока рамка есть (§158). */
+        const enableActions = enabled => [recognize, insert].forEach(button => button.disabled = !enabled);
         const [fileLabel, fileTitle] = [name.textContent, name.parentElement.title];
         const pageKey = ORIGINAL_PAGE_KEY + pane.dataset.sourceId;
         let pdfjs;
@@ -645,6 +872,7 @@ document.addEventListener('DOMContentLoaded', () => {
         let timer;
         let origin = null;          // начало рамки, пока кнопка мыши нажата
         let frameBox = null;        // рамка: {left, top, width, height} в точках экрана от угла страницы
+        let framePoints = null;     // та же рамка в точках PDF и её страница: переживает перерисовку (§157)
 
         const readNote = () => read < (doc?.numPages ?? 0) ? ' (прочитано ' + read + ' из ' + doc.numPages + ' стр.)' : '';
 
@@ -666,9 +894,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         function clearFrame() {
             frameBox = null;
+            framePoints = null;
             frame.hidden = true;
-            insert.hidden = true;
+            enableActions(false);
         }
+
 
         function drawFrame(box) {
             frameBox = box;
@@ -683,6 +913,9 @@ document.addEventListener('DOMContentLoaded', () => {
             current = Math.min(Math.max(number, 1), doc.numPages);
             pageField.value = current;
             storePage(current);
+            // Рамка той же страницы остаётся (возврат из «Предпросмотра» перерисовывает страницу): её место — в точках
+            // PDF, после перерисовки — снова в точках экрана по новому масштабу.
+            const kept = framePoints?.page === current ? framePoints : null;
             clearFrame();
             mark.hidden = true;
             const loaded = await doc.getPage(current);
@@ -706,6 +939,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (error?.name !== 'RenderingCancelledException') {
                     throw error;
                 }
+            }
+            if (kept && token === showToken) {
+                drawFrame({left: kept.left * scale, top: kept.top * scale, width: kept.width * scale,
+                    height: kept.height * scale});
+                framePoints = kept;
+                enableActions(true);
             }
         }
 
@@ -734,6 +973,20 @@ document.addEventListener('DOMContentLoaded', () => {
             if (spot) {
                 markLine(spot.item);
             }
+        }
+
+        /**
+         * Открывает страницу пометки и подсвечивает строку, где начинается её цитата (первые слова фрагмента, §156);
+         * цитаты нет или она не нашлась — только страница.
+         */
+        async function showQuote(number, quote) {
+            await show(number);
+            const needle = searchText(quote ?? '');
+            if (!needle || number !== current) {
+                return;
+            }
+            texts[number] ??= await pageText(doc, number);
+            await goTo(number, needle);
         }
 
         /** Номера прочитанных страниц, в тексте которых есть needle. */
@@ -923,38 +1176,76 @@ document.addEventListener('DOMContentLoaded', () => {
         ['keyup', 'mouseup', 'input'].forEach(eventName => editor.addEventListener(eventName, scheduleSync));
 
         // Рамка мышью. Нажатие не уводит фокус из поля текста: курсор и выделение там остаются местом вставки.
-        sheet.addEventListener('mousedown', event => {
-            if (!doc || event.button !== 0 || event.target === insert) {
-                return;
-            }
-            event.preventDefault();
+        // Указатель захватывается (setPointerCapture): отпускание за краем окна тоже кончает рамку — иначе рамка
+        // оставалась незаконченной, кнопки неактивными (§158). У верхнего и нижнего края колонки она прокручивается
+        // сама (ORIGINAL_EDGE_PX): таблица выше видимой части обводится целиком.
+        let pointer = null;         // последнее место указателя (точки окна), пока рамка рисуется
+        let scrolling = 0;          // кадр самопрокрутки или 0
+
+        function dragTo() {
             const box = sheet.getBoundingClientRect();
-            origin = {x: event.clientX - box.left, y: event.clientY - box.top};
-            insert.hidden = true;
-            drawFrame({left: origin.x, top: origin.y, width: 0, height: 0});
-        });
-        window.addEventListener('mousemove', event => {
+            const x = Math.min(Math.max(pointer.x - box.left, 0), box.width);
+            const y = Math.min(Math.max(pointer.y - box.top, 0), box.height);
+            drawFrame({left: Math.min(origin.x, x), top: Math.min(origin.y, y),
+                width: Math.abs(x - origin.x), height: Math.abs(y - origin.y)});
+        }
+
+        function autoScroll() {
+            scrolling = 0;
             if (!origin) {
                 return;
             }
+            const box = view.getBoundingClientRect();
+            const step = pointer.y > box.bottom - ORIGINAL_EDGE_PX ? ORIGINAL_SCROLL_PX
+                : pointer.y < box.top + ORIGINAL_EDGE_PX ? -ORIGINAL_SCROLL_PX : 0;
+            if (step) {
+                view.scrollTop += step;
+                dragTo();
+                scrolling = requestAnimationFrame(autoScroll);
+            }
+        }
+
+        sheet.addEventListener('pointerdown', event => {
+            if (!doc || event.button !== 0) {
+                return;
+            }
+            event.preventDefault();
+            sheet.setPointerCapture(event.pointerId);
             const box = sheet.getBoundingClientRect();
-            const x = Math.min(Math.max(event.clientX - box.left, 0), box.width);
-            const y = Math.min(Math.max(event.clientY - box.top, 0), box.height);
-            drawFrame({left: Math.min(origin.x, x), top: Math.min(origin.y, y),
-                width: Math.abs(x - origin.x), height: Math.abs(y - origin.y)});
+            origin = {x: event.clientX - box.left, y: event.clientY - box.top};
+            pointer = {x: event.clientX, y: event.clientY};
+            enableActions(false);
+            drawFrame({left: origin.x, top: origin.y, width: 0, height: 0});
         });
-        window.addEventListener('mouseup', () => {
+        sheet.addEventListener('pointermove', event => {
+            if (!origin) {
+                return;
+            }
+            pointer = {x: event.clientX, y: event.clientY};
+            dragTo();
+            if (!scrolling) {
+                scrolling = requestAnimationFrame(autoScroll);
+            }
+        });
+        const finish = () => {
             if (!origin) {
                 return;
             }
             origin = null;
+            cancelAnimationFrame(scrolling);
+            scrolling = 0;
             if (frameBox.width < ORIGINAL_MIN_FRAME_PX || frameBox.height < ORIGINAL_MIN_FRAME_PX) {
                 clearFrame();
                 return;
             }
-            Object.assign(insert.style, {left: frameBox.left + frameBox.width + 'px', top: frameBox.top + frameBox.height + 'px'});
-            insert.hidden = false;
-        });
+            framePoints = {page: current, left: frameBox.left / scale, top: frameBox.top / scale,
+                width: frameBox.width / scale, height: frameBox.height / scale};
+            enableActions(true);
+        };
+        // Колесо мыши во время рамки прокручивает колонку — рамка тянется за указателем и тогда.
+        view.addEventListener('scroll', () => origin && dragTo());
+        sheet.addEventListener('pointerup', finish);
+        sheet.addEventListener('pointercancel', finish);
 
         /** Область рамки, нарисованная заново в ORIGINAL_CROP_SCALE: картинка PNG. */
         async function crop(box) {
@@ -970,19 +1261,43 @@ document.addEventListener('DOMContentLoaded', () => {
         insert.addEventListener('click', async () => {
             const start = editor.selectionStart;
             const end = editor.selectionEnd;
-            insert.disabled = true;
+            enableActions(false);
             try {
                 await uploadImage(editor, await crop(frameBox), start, end);
                 clearFrame();
             } finally {
-                insert.disabled = false;
+                enableActions(Boolean(frameBox));   // не вставилось — рамка осталась, кнопки снова активны
             }
+        });
+
+        // «Распознать» (§156): таблица встаёт вместо выделенного (пометки, выделенной «Следующей») и остаётся
+        // выделенной, рамка — на месте: не устроила — «Вставить как картинку» заменит таблицу картинкой.
+        recognize.addEventListener('click', async () => {
+            const start = editor.selectionStart;
+            const end = editor.selectionEnd;
+            let table;
+            try {
+                const viewport = page.getViewport({scale});
+                const content = await page.getTextContent();
+                table = recognizeTable(content.items, viewport, frameBox, await drawnBoxes(page, viewport, pdfjs));
+            } catch (error) {
+                status.textContent = 'Распознать не удалось: ' + error.message;
+                return;
+            }
+            if (!table) {
+                status.textContent = 'В рамке не видно таблицы (нужно не меньше двух столбцов и двух строк) — вставьте картинкой.';
+                return;
+            }
+            insertText(editor, start, end, table);
+            editor.setSelectionRange(start, start + table.length);
+            status.textContent = 'Таблица вставлена и выделена. Не устраивает — «Вставить как картинку» заменит её.';
         });
 
         // Пометка «проверить» открыта из списка над редактором — колонка «Оригинал» на её странице (без файла — откроется
         // на ней, когда файл выбран).
         pane.addEventListener('original-page', event => {
-            pane.dataset.startPage = event.detail;
+            const {page: number, quote} = event.detail;
+            pane.dataset.startPage = number;
             if (pane.hidden) {
                 pane.hidden = false;
                 preview.hidden = true;
@@ -991,7 +1306,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             if (doc) {
                 lastProbe = null;
-                show(event.detail);
+                showQuote(number, quote);
             } else if (linkable) {
                 openLinked(false);  // книга источника уже выбиралась (в «Оригинале» или в окне «Добавить», §116)
             }
@@ -1088,7 +1403,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const line = editor.value.slice(0, match.index).split('\n').length - 1;
             editor.scrollTop = Math.max(0, (lineOffsets(editor)[line] || 0) - editor.clientHeight / 3);
             if (match[1] && pane) {
-                pane.dispatchEvent(new CustomEvent('original-page', {detail: Number(match[1])}));
+                pane.dispatchEvent(new CustomEvent('original-page', {detail: {page: Number(match[1]), quote: match[3]}}));
             }
         };
         const goNext = () => {

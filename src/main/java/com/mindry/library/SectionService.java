@@ -228,6 +228,41 @@ public class SectionService {
         return id;
     }
 
+    /**
+     * «Вернуть в узел выше» (§160) — обратное к {@link #promote}: узел снова заголовок внутри текста узла выше. Узел
+     * не переносился (родитель и место среди соседей те же — {@link #promote} ставит только отметку «своя страница»),
+     * поэтому встаёт на прежнее место на странице узла выше; текст, номер и ссылки — при нём.
+     *
+     * @return номер узла выше — его страница
+     * @throws ImportException          если у узла нет своей страницы, узла выше со своей страницей нет, у узла свой
+     *                                  блок вопросов (блок — только у узла со своей страницей) или под ним есть узлы
+     *                                  со своей страницей (под заголовком внутри текста они пропали бы из листания,
+     *                                  {@link Outline#pages})
+     * @throws SectionNotFoundException если раздела нет
+     */
+    public long demote(long id) {
+        Section section = section(id);
+        Section parent = section.position().parentId() == null ? null : section(section.position().parentId());
+        String title = "«" + section.heading().title() + "»";
+        if (!section.page() || parent == null || !parent.page()) {
+            throw new ImportException("Вернуть можно узел со своей страницей, если узел выше — тоже со своей страницей");
+        }
+        if (section.quiz()) {
+            throw new ImportException("У " + title + " свой блок вопросов — блок бывает только у узла со своей "
+                    + "страницей: сначала уберите вопросы блока или разделите его по разделам");
+        }
+        if (hasPage(Outline.childrenOf(sections.findBySource(section.position().sourceId()), id))) {
+            throw new ImportException("Под " + title + " есть узлы со своей страницей — сначала верните их");
+        }
+        sections.unmarkPage(id);
+        return parent.id();
+    }
+
+    /** @return среди узлов или под ними есть узел со своей страницей */
+    private static boolean hasPage(List<OutlineNode> nodes) {
+        return nodes.stream().anyMatch(node -> node.section().page() || hasPage(node.children()));
+    }
+
     /** Ставит или снимает флажок «Вопросы»; правила флажка проверяет тот, кто вызывает (пакет {@code quiz}). */
     public void setQuiz(long id, boolean quiz) {
         sections.updateQuiz(id, quiz);

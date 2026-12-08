@@ -37,6 +37,9 @@ a:hover { text-decoration: underline; }
 main { max-width: 880px; margin: 0 auto; padding: 24px 32px 48px; }
 
 .page-title { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+/* Кнопки страницы — одним рядом справа, не переносятся; длинный заголовок переносится сам (§160). */
+.page-title h1 { min-width: 0; }
+.page-title .actions { flex: none; flex-wrap: nowrap; }
 h1 { font-size: 28px; margin: 8px 0 16px; }
 h2 { font-size: 18px; margin: 28px 0 8px; }
 
@@ -50,7 +53,11 @@ h2 { font-size: 18px; margin: 28px 0 8px; }
 .card dt { color: var(--muted); }
 .card dd { margin: 0; overflow-wrap: anywhere; }
 
-.actions { display: flex; gap: 8px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Надпись кнопки — в одну строку (§160: длинная надпись делала кнопку двухэтажной). */
+.actions button { white-space: nowrap; }
+/* Кнопка-форма в ряду кнопок («Вернуть в узел выше», §160): форма не ломает ряд. */
+.actions .inline-action { display: contents; }
 /* «Выделить в отдельный узел» под заголовком внутри текста — мелкая кнопка. */
 .part-action { margin: -6px 0 10px; }
 .part-action button { font-size: 0.8rem; padding: 2px 10px; }
@@ -148,7 +155,8 @@ dialog.fit form { flex: 1; min-height: 0; display: flex; flex-direction: column;
 .dialog-head .pane-toggle { flex: 1; }
 dialog.fit .editor { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
 dialog.fit .actions { margin-top: 12px; }
-.editor { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
+/* Колонки — ровно пополам: длинное имя файла книги в «Оригинале» не раздвигает колонку (minmax(0, …), §158). */
+.editor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin-top: 8px; }
 .editor textarea {
     width: 100%; height: 100%; padding: 8px; resize: none;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.5;
@@ -178,25 +186,34 @@ dialog.fit .actions { margin-top: 12px; }
 .doubts button { padding: 2px 8px; font-size: 13px; }
 .doubts .doubts-note { color: var(--muted); }
 .pane-toggle button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+/* Переключатель колонки — компактно, как кнопки пометок рядом (§158). */
+.pane-toggle > button { padding: 4px 12px; font-size: 14px; }
 .original { display: flex; flex-direction: column; height: 100%; border: 1px solid var(--line); border-radius: 6px; }
 .original[hidden] { display: none; }
-.original-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; border-bottom: 1px solid var(--line); font-size: 14px; }
+/* Шапка «Оригинала» (§158): две строки одной высоты, без переноса — 1) файл (сжимается) и листание; 2) состояние
+   (сокращается) и кнопки рамки справа. Все элементы одного размера. */
+.original-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; padding: 5px 8px; font-size: 13px; }
+.original-tools { padding-top: 0; border-bottom: 1px solid var(--line); }
+.original-bar button { padding: 3px 9px; font-size: 13px; line-height: 1.4; }
+.original-nav { display: inline-flex; align-items: center; gap: 4px; flex: none; white-space: nowrap; }
+.original-actions { display: inline-flex; gap: 6px; flex: none; }
+.original-actions button { white-space: nowrap; }
 /* Панель «Оригинал» внутри формы: поля и подписи — в строку, а не по правилам формы (.source-form: блоком на всю ширину). */
-.source-form .original-bar label { display: inline-flex; align-items: center; gap: 4px; margin: 0; color: var(--text); font-size: 14px; }
-.source-form .original-bar input { display: inline-block; width: auto; margin: 0; padding: 4px 6px; }
+.source-form .original-bar label { display: inline-flex; align-items: center; gap: 4px; margin: 0; color: var(--text); font-size: 13px; }
+.source-form .original-bar input { display: inline-block; width: auto; margin: 0; padding: 2px 4px; font-size: 13px; }
 .source-form .original-bar input[hidden] { display: none; }
-.source-form .original-bar input[type="number"] { width: 5em; }
-.original-file { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer;
-    max-width: 18em; white-space: nowrap; overflow: hidden; }
+.source-form .original-bar input[type="number"] { width: 4.5em; }
+.original-file { padding: 3px 9px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer;
+    flex: 1 1 auto; min-width: 4em; line-height: 1.4; white-space: nowrap; overflow: hidden; }
+.source-form .original-bar .original-file { display: flex; }
 .original-file span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.original-status { margin: 0; padding: 2px 6px; min-height: 1.6em; font-size: 13px; color: var(--muted);
+.original-status { flex: 1; min-width: 0; margin: 0; font-size: 12px; color: var(--muted);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .original-view { flex: 1; overflow-x: auto; overflow-y: scroll; }
 .original-sheet { position: relative; cursor: crosshair; user-select: none; }
 .original-sheet canvas { display: block; }
 .original-mark { position: absolute; background: rgba(255, 213, 0, .35); pointer-events: none; }
 .original-frame { position: absolute; border: 2px dashed var(--accent); background: rgba(0, 102, 255, .08); pointer-events: none; }
-.original-insert { position: absolute; transform: translate(-100%, 4px); cursor: pointer; }
 
 /* Раздел текста: переходы к подразделам в начале страницы и подразделы подряд. */
 .contents { display: flex; flex-direction: column; gap: 2px; margin: 0 0 24px; padding: 10px 14px;

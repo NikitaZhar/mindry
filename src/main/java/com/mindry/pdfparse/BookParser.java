@@ -2,6 +2,7 @@ package com.mindry.pdfparse;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -64,8 +65,8 @@ public final class BookParser {
 
     /**
      * @return строки и закладки страницы, как она видна (с учётом {@code /Rotate}); нарисованный маркер пункта — знаком
-     *         «•» в начале строки ({@link DrawnMarkers}, §149); буквы таблиц ({@link Tables}, §156) — не в строках, а
-     *         таблицы — артефактами
+     *         «•» в начале строки ({@link DrawnMarkers}, §149); буквы таблиц ({@link Tables}, §156) и надписи на
+     *         рисунках ({@link Figures}, §157) — не в строках, а таблицы и рисунки — артефактами
      */
     private static PageText page(PDDocument document, int number, Map<Integer, List<Bookmark>> bookmarks)
             throws IOException {
@@ -76,11 +77,20 @@ public final class BookParser {
         float height = upright ? box.getHeight() : box.getWidth();
         float width = upright ? box.getWidth() : box.getHeight();
         List<Glyph> glyphs = GlyphReader.read(document, number, rotation, true).upright();
-        List<Area> shapes = MarkReader.read(page, rotation);
-        List<Artifact> tables = Tables.find(glyphs, shapes, width, height);
-        List<TextLine> lines = TextLine.of(glyphs.stream()
-                .filter(glyph -> tables.stream().noneMatch(table -> Tables.inside(glyph, table.area()))).toList());
-        return new PageText(number, height, DrawnMarkers.attach(lines, shapes), bookmarks.getOrDefault(number, List.of()),
-                tables);
+        MarkReader.Drawing drawing = MarkReader.read(page, rotation);
+        List<Artifact> tables = Tables.find(glyphs, drawing.shapes(), width, height);
+        List<TextLine> text = TextLine.of(outside(glyphs, tables));
+        List<Artifact> artifacts = new ArrayList<>(tables);
+        artifacts.addAll(Figures.find(drawing.images(), text, tables, width, height));
+        artifacts.sort(Comparator.comparingDouble(artifact -> artifact.area().top()));
+        List<TextLine> lines = TextLine.of(outside(glyphs, artifacts));
+        return new PageText(number, height, DrawnMarkers.attach(lines, drawing.shapes()),
+                bookmarks.getOrDefault(number, List.of()), List.copyOf(artifacts));
+    }
+
+    /** @return буквы вне артефактов */
+    private static List<Glyph> outside(List<Glyph> glyphs, List<Artifact> artifacts) {
+        return glyphs.stream()
+                .filter(glyph -> artifacts.stream().noneMatch(artifact -> Tables.inside(glyph, artifact.area()))).toList();
     }
 }

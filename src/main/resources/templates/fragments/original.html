@@ -17,6 +17,9 @@
          th:with="pdfjs='/webjars/pdfjs-dist/4.10.38/build/'"
          th:attr="data-pdfjs-url=@{${pdfjs + 'pdf.min.mjs'}}, data-worker-url=@{${pdfjs + 'pdf.worker.min.mjs'}},
                   data-source-id=${sourceId}, data-start-page=${startPage}">
+    <!-- Шапка «Оригинала» (§158) — две строки одной высоты, раскладка не зависит от ширины колонки: 1) файл книги
+         (на всю оставшуюся ширину, имя сокращается многоточием) и листание; 2) строка состояния (сокращается) и кнопки
+         рамки справа. -->
     <div class="original-bar">
         <!-- Выбор файла — кнопкой с понятной надписью вместо стандартного «Choose File / No file chosen»; после выбора
              на кнопке — имя файла (app.js). Файл открывается в браузере, на сервер не загружается. -->
@@ -25,19 +28,31 @@
             <span data-original-name>Открыть PDF книги…</span>
         </label>
         <!-- Страница книги идёт за курсором в тексте всегда (§100); не нашлась — листать или ввести номер. -->
-        <button type="button" class="secondary" data-original-prev title="Предыдущая страница книги">◀</button>
-        <label title="Номер страницы книги (Enter — перейти)">стр. <input type="number" min="1" data-original-page>
-            <span data-original-count></span></label>
-        <button type="button" class="secondary" data-original-next title="Следующая страница книги">▶</button>
+        <span class="original-nav">
+            <button type="button" class="secondary" data-original-prev title="Предыдущая страница книги">◀</button>
+            <label title="Номер страницы книги (Enter — перейти)">стр. <input type="number" min="1" data-original-page>
+                <span data-original-count></span></label>
+            <button type="button" class="secondary" data-original-next title="Следующая страница книги">▶</button>
+        </span>
     </div>
-    <!-- Строка состояния: что происходит с книгой (открывается, прочитана, найдено). Высота постоянная — колонка не прыгает. -->
-    <p class="original-status" data-original-status></p>
+    <div class="original-bar original-tools">
+        <!-- Строка состояния: что происходит с книгой (открывается, прочитана, найдено). -->
+        <p class="original-status" data-original-status></p>
+        <!-- Кнопки рамки (§156, §158) неактивны, пока на странице нет рамки мышью: «Распознать» — таблица Markdown из
+             рамки на место выделенного в тексте (результат выделен: не устроил — «Вставить как картинку» заменит
+             его); «Вставить как картинку» — вырезка рамки картинкой. -->
+        <span class="original-actions">
+            <button type="button" class="secondary" disabled data-original-recognize
+                    title="Обведите таблицу мышью на странице — таблица встанет на место выделенного в тексте">Распознать</button>
+            <button type="button" class="secondary" disabled data-original-insert
+                    title="Обведите область мышью на странице — картинка встанет на место выделенного в тексте">Вставить как картинку</button>
+        </span>
+    </div>
     <div class="original-view" data-original-view>
         <div class="original-sheet" data-original-sheet>
             <canvas data-original-canvas></canvas>
             <div class="original-mark" hidden data-original-mark></div>
             <div class="original-frame" hidden data-original-frame></div>
-            <button type="button" class="original-insert" hidden data-original-insert>Вставить</button>
         </div>
     </div>
 </section>

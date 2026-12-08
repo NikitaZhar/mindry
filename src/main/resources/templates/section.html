@@ -46,6 +46,14 @@
             </th:block>
             <button type="button"
                     onclick="document.getElementById('edit-dialog').showModal()">Изменить</button>
+            <!-- «Вернуть в узел выше» (§160) — обратное к «Выделить в отдельный узел»: заголовок снова внутри текста
+                 узла выше, на прежнем месте. -->
+            <form method="post" class="inline-action" th:if="${planTopic == null and reading.parentPage() != null}"
+                  th:action="@{/sections/{id}/demote(id=${reading.section().id()})}">
+                <button type="submit" class="secondary"
+                        th:title="'Обратно к «Выделить в отдельный узел»: снова заголовок внутри текста «'
+                                  + ${reading.parentPage().heading().title()} + '», на прежнем месте'">Вернуть в узел выше</button>
+            </form>
             <button type="button" class="danger" th:if="${planTopic == null}"
                     onclick="document.getElementById('delete-dialog').showModal()">Удалить</button>
         </div>

@@ -262,6 +262,30 @@ class SectionServiceTest {
         assertThatThrownBy(() -> service.promote(3)).isInstanceOf(ImportException.class);
     }
 
+    @Test
+    void nodeReturnsIntoTextOfPageAboveUnlessItHasBlockOrPagesBelow() {
+        // §160: узел со своей страницей под главой — снова заголовок внутри её текста; с блоком вопросов, с отдельным
+        // узлом под ним, без узла выше и заголовок внутри текста — нет.
+        Section chapter = text(1, null, 0, "Chapter");
+        Section node = text(2, 1L, 0, "Node");
+        Section heading = inline(text(3, 2L, 0, "Heading"));
+        Section block = flagged(text(4, 1L, 1, "Block"));
+        Section withPage = text(5, 1L, 2, "With page");
+        Section pageBelow = text(6, 5L, 0, "Page below");
+        List<Section> all = List.of(chapter, node, heading, block, withPage, pageBelow);
+        all.forEach(each -> when(sections.findById(each.id())).thenReturn(Optional.of(each)));
+        when(sections.findBySource(SOURCE)).thenReturn(all);
+
+        assertThat(service.demote(2)).isEqualTo(1);
+
+        verify(sections).unmarkPage(2);
+        assertThatThrownBy(() -> service.demote(4)).isInstanceOf(ImportException.class).hasMessageContaining("блок вопросов");
+        assertThatThrownBy(() -> service.demote(5)).isInstanceOf(ImportException.class).hasMessageContaining("сначала верните");
+        assertThatThrownBy(() -> service.demote(1)).isInstanceOf(ImportException.class);
+        assertThatThrownBy(() -> service.demote(3)).isInstanceOf(ImportException.class);
+        verify(sections, never()).unmarkPage(4);
+    }
+
     /** HTML разделов (текст с сайта, без Markdown) — и по одному ({@code findContent}), и пачкой ({@code findTexts}). */
     private void html(Map<Long, String> contents) {
         contents.forEach((id, content) -> when(sections.findContent(id)).thenReturn(Optional.of(content)));

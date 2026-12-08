@@ -10,12 +10,14 @@ import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
+import org.apache.pdfbox.util.Matrix;
 
 /**
  * Нарисованные фигуры страницы (§149): рамка каждого пути, который рисуется (заливкой или линией), на видимой странице
  * (с учётом {@code /Rotate}, отсчёт от левого верхнего угла, как у букв {@link GlyphReader}). Из них маленькие у начала
  * строки — маркеры пунктов ({@link DrawnMarkers}): Boyarsky 830 рисует маркер кружком или квадратиком, а не набирает.
- * Путь, который не рисуется (обрезка), не учитывается; картинки и заливки областей — тоже.
+ * Путь, который не рисуется (обрезка), не учитывается; заливки областей — тоже. Рамки картинок — отдельно
+ * ({@link Drawing#images}, §157): из них рисунки ({@link Figures}).
  */
 final class MarkReader extends PDFGraphicsStreamEngine {
 
@@ -24,6 +26,7 @@ final class MarkReader extends PDFGraphicsStreamEngine {
     private final PDRectangle box;
     private final int rotation;
     private final List<Area> shapes = new ArrayList<>();
+    private final List<Area> images = new ArrayList<>();
     private final Point2D.Float current = new Point2D.Float();
     /** Рамка текущего пути; {@code null} — путь пуст. */
     private Area path;
@@ -35,15 +38,24 @@ final class MarkReader extends PDFGraphicsStreamEngine {
     }
 
     /**
+     * Нарисованное на видимой странице.
+     *
+     * @param shapes рамки нарисованных путей
+     * @param images рамки картинок
+     */
+    record Drawing(List<Area> shapes, List<Area> images) {
+    }
+
+    /**
      * @param page     страница
      * @param rotation поворот страницы в градусах по часовой стрелке, кратный 90
-     * @return рамки нарисованных путей на видимой странице
+     * @return рамки нарисованных путей и картинок на видимой странице
      * @throws IOException если страница не читается
      */
-    static List<Area> read(PDPage page, int rotation) throws IOException {
+    static Drawing read(PDPage page, int rotation) throws IOException {
         MarkReader reader = new MarkReader(page, rotation);
         reader.processPage(page);
-        return List.copyOf(reader.shapes);
+        return new Drawing(List.copyOf(reader.shapes), List.copyOf(reader.images));
     }
 
     @Override
@@ -108,9 +120,18 @@ final class MarkReader extends PDFGraphicsStreamEngine {
         // Обрезка не рисует; путь отбросит endPath.
     }
 
+    /** Картинка рисуется в единичный квадрат, перенесённый матрицей: её рамка — рамка четырёх углов квадрата. */
     @Override
     public void drawImage(PDImage image) {
-        // Картинки — не маркеры.
+        Matrix matrix = getGraphicsState().getCurrentTransformationMatrix();
+        Area saved = path;
+        path = null;
+        for (Point2D.Float corner : List.of(matrix.transformPoint(0, 0), matrix.transformPoint(1, 0),
+                matrix.transformPoint(0, 1), matrix.transformPoint(1, 1))) {
+            extend(corner.x, corner.y);
+        }
+        images.add(path);
+        path = saved;
     }
 
     @Override

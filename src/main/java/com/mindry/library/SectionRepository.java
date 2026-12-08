@@ -179,6 +179,11 @@ public class SectionRepository {
         jdbc.sql("update lib_section set page = true where id = :id").param("id", id).update();
     }
 
+    /** Узел — снова заголовок внутри текста узла выше: без своей страницы ({@link Section#page}, §160). */
+    public void unmarkPage(long id) {
+        jdbc.sql("update lib_section set page = false where id = :id").param("id", id).update();
+    }
+
     /** Ставит или снимает флажок «Вопросы» ({@link Section#quiz}). */
     public void updateQuiz(long id, boolean quiz) {
         jdbc.sql("update lib_section set quiz = :quiz where id = :id").param("quiz", quiz).param("id", id).update();

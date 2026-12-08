@@ -26,6 +26,15 @@ public record SectionReading(Section section, Block block, String html, List<Par
     }
 
     /**
+     * @return узел выше, если у него своя страница, — в него узел можно вернуть («Вернуть в …», §160); иначе
+     *         {@code null}
+     */
+    public Section parentPage() {
+        List<Section> trail = navigation.trail();
+        return section.page() && !trail.isEmpty() && trail.getLast().page() ? trail.getLast() : null;
+    }
+
+    /**
      * Хлебные крошки страницы, открытой из учебного плана: разделы над страницей, начиная с раздела из плана.
      *
      * @param planSectionId раздел, на который ссылается план

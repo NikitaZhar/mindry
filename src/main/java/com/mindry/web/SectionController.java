@@ -132,6 +132,20 @@ public class SectionController {
         }
     }
 
+    /**
+     * «Вернуть в узел выше» (§160): узел снова заголовок внутри текста узла выше; открывается страница узла выше на
+     * этом заголовке. Отказ — строкой на странице узла.
+     */
+    @PostMapping("/sections/{id}/demote")
+    public String demote(@PathVariable long id, RedirectAttributes redirect) {
+        try {
+            return "redirect:/sections/" + sections.demote(id) + "#section-" + id;
+        } catch (ImportException refused) {
+            redirect.addFlashAttribute("blockProblems", List.of(refused.getMessage()));
+            return "redirect:/sections/" + id;
+        }
+    }
+
     /** Удаляет раздел с подразделами и рисунками; возвращает в раздел уровнем выше или в источник. */
     @PostMapping("/sections/{id}/delete")
     public String delete(@PathVariable long id) {

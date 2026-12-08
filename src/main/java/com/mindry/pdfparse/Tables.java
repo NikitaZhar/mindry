@@ -22,6 +22,7 @@ import java.util.stream.Collectors;
  *   строки или после просвета шире {@link #CELL_GAP_SIZES} размера. Рамка врезки с абзацами (отступ первой строки
  *   меньше), листинг на фоне (моноширинный) и строки кода в строке на фоне (уже области) — не таблицы.</li>
  * </ul>
+ * Таблица с нарисованной сеткой — сразу таблицей Markdown ({@link TableText}, §158), прочие — пометкой.
  * Проба (pdfplumber, эталон — {@code <table>} epub): Boyarsky 830 — 119 из ≈131 таблиц, лишних нет (3 «лишних» —
  * таблицы и схемы, в epub картинками); Mughal (каждая третья страница) — 65, лишние — схемы. Не находятся: таблица
  * целиком кодом, таблица, где залиты только чётные строки (Mughal), рамка «Exam Objectives» (список в рамке).
@@ -66,13 +67,15 @@ final class Tables {
      */
     static List<Artifact> find(List<Glyph> glyphs, List<Area> shapes, float width, float height) {
         List<Artifact> found = new ArrayList<>();
-        for (Area region : regions(shapes, width, height)) {
+        for (List<Area> group : regions(shapes, width, height)) {
+            Area region = group.stream().reduce(Area::union).orElseThrow();
             if (region.width() < WIDTH_SHARE * width) {
                 continue;
             }
             List<TextLine> lines = TextLine.of(glyphs.stream().filter(glyph -> inside(glyph, region)).toList());
             if (hasColumn(lines, region)) {
-                found.add(new Artifact(Artifact.TABLE, region, quote(lines)));
+                found.add(new Artifact(Artifact.TABLE, region, quote(lines),
+                        TableText.markdown(lines, group, region).orElse("")));
             }
         }
         found.sort((a, b) -> Float.compare(a.area().top(), b.area().top()));
@@ -80,7 +83,7 @@ final class Tables {
     }
 
     /** @return первые {@link #QUOTE_WORDS} слов строк, без кавычек «» (ими пометка ограничивает цитату) */
-    private static String quote(List<TextLine> lines) {
+    static String quote(List<TextLine> lines) {
         String text = lines.stream().map(line -> line.text(QUOTE_SPACE_SIZES * line.glyphs().getFirst().size()))
                 .collect(Collectors.joining(" ")).replaceAll("[«»]", "");
         return Arrays.stream(text.split("\\s+")).filter(word -> !word.isEmpty()).limit(QUOTE_WORDS)
@@ -95,7 +98,7 @@ final class Tables {
     }
 
     /** @return области — группы касающихся фигур, без фона страницы */
-    private static List<Area> regions(List<Area> shapes, float width, float height) {
+    private static List<List<Area>> regions(List<Area> shapes, float width, float height) {
         List<Area> parts = shapes.stream().filter(shape -> shape.width() * shape.height() <= BACKGROUND_SHARE * width * height
                 && shape.height() <= BACKGROUND_HEIGHT_SHARE * height).toList();
         int[] group = new int[parts.size()];
@@ -107,9 +110,9 @@ final class Tables {
                 }
             }
         }
-        Map<Integer, Area> regions = new HashMap<>();
+        Map<Integer, List<Area>> regions = new HashMap<>();
         for (int index = 0; index < parts.size(); index++) {
-            regions.merge(root(group, index), parts.get(index), Area::union);
+            regions.computeIfAbsent(root(group, index), key -> new ArrayList<>()).add(parts.get(index));
         }
         return List.copyOf(regions.values());
     }
