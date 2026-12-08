@@ -83,6 +83,22 @@ class HeadingFinderTest {
     }
 
     @Test
+    void bodySizeLineOfOtherFamilyInTwoFacesIsHeading() {
+        // Boyarsky (§153): «Avoiding a NullPointerException» основного размера — LiberationSans-Bold и -BoldItalic при
+        // основном шрифте другого семейства: заголовок; два семейства в строке — нет.
+        PageText page = new PageText(1, HEIGHT, List.of(
+                Lines.body("Text above.", 42.5f, 100),
+                Lines.join(Lines.line("Avoiding a", 42.5f, 139, "LiberationSans-Bold", 12),
+                        Lines.line("NullPointerException", 105.5f, 139, "LiberationSans-BoldItalic", 12)),
+                Lines.body("Text below.", 42.5f, 178),
+                Lines.join(Lines.line("Mixed", 42.5f, 217, "LiberationSans-Bold", 12),
+                        Lines.line("families", 75.5f, 217, "Arial,Italic", 12)),
+                Lines.body("Last.", 42.5f, 256)), List.of());
+
+        assertThat(HeadingFinder.find(page, PROFILE)).containsExactly(new HeadingFinder.Heading(1, 1, 3));
+    }
+
+    @Test
     void assemblerWritesHeadingsAsMarkdownLevels() {
         PageText page = new PageText(1, HEIGHT, List.of(
                 Lines.line("Using Type Patterns", 42.5f, 100, BOLD, 12),

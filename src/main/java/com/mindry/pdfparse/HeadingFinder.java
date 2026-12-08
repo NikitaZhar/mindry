@@ -20,11 +20,14 @@ import java.util.function.IntPredicate;
  *   ({@link TextLine#isOneSize}), не меньше основного, ни одной буквой основного стиля ({@link TextLine#hasStyle}); крупнее
  *   основного — может и разными начертаниями (код в заголовке бывает жирным курсивом — Boyarsky «The <i>for</i> Loop»,
  *   §148), основного размера — одним стилем ({@link TextLine#isWholeStyle}: подпись листинга Mughal «<b>Example 1.1</b>
- *   <i>Basic Elements…</i>» — выделение, не заголовок), начинается от левого края колонки (с
+ *   <i>Basic Elements…</i>» — выделение, не заголовок) или разными начертаниями одного семейства, отличного от семейства
+ *   основного текста ({@link TextLine#family}; §153: Boyarsky «Avoiding a <i>NullPointerException</i>» —
+ *   {@code LiberationSans-Bold} и {@code -BoldItalic} при основном {@code LiberationSerif}; подпись Mughal — семейство
+ *   основного текста {@code PT-Serif}), начинается от левого края колонки (с
  *   допуском {@link #CODE_MARGIN_SPACES} пробела — поле фона кода: «`final` Parameters»), отделена промежутком больше
  *   границы абзаца сверху и снизу и не кончается точкой (абзац курсивом — не заголовок); строки того же стиля подряд
  *   на шаге строк — один заголовок. Уровень — по стилю
- *   ({@link BookProfile.HeadingStyles#levelOf}). Имя шрифта не разбирается (П-3): стиль — сам шрифт и размер.</li>
+ *   ({@link BookProfile.HeadingStyles#levelOf}). Из имени шрифта — только семейство (П-3): стиль — сам шрифт и размер.</li>
  * </ul>
  * Mughal (стр. 237–950): по виду строки — 360 заголовков без закладок, лишних ≈5; подразделы h4 и h5 набраны одинаково —
  * один уровень, различие правится в дереве заголовков.
@@ -144,9 +147,15 @@ final class HeadingFinder {
 
     private static boolean isCandidate(TextLine line, BookProfile.Text text, BookProfile.Column column) {
         return !line.isCode() && line.isOneSize() && !line.hasStyle(text.bodyStyle())
-                && (line.textSize() > text.bodySize() || line.isWholeStyle())
+                && (line.textSize() > text.bodySize() || line.isWholeStyle() || isOtherFamily(line, text))
                 && line.textSize() >= text.bodySize()
                 && Math.abs(line.left() - column.left()) <= CODE_MARGIN_SPACES * text.wordSpace();
+    }
+
+    /** @return строка набрана одним семейством шрифта, и это не семейство основного текста */
+    private static boolean isOtherFamily(TextLine line, BookProfile.Text text) {
+        String bodyFont = text.bodyStyle().substring(0, text.bodyStyle().lastIndexOf('|'));
+        return line.family().filter(family -> !family.equals(Fonts.family(bodyFont))).isPresent();
     }
 
     /** @return промежуток между линиями строки {@code index} и строки над ней */

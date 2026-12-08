@@ -19,6 +19,10 @@ epub ищется в Markdown; вид ошибки — склеен с сосе�
 обеих сторон не сравнивается.
 Подраздел без закладки PDF выходит жирным абзацем — отдельный вид «жирным абзацем (нет закладки)», правится по дереву
 заголовков. Сноски: epub, где их нет (Mughal), их не меряет.
+Форматирование — не ошибка (решение владельца 08.12): расхождение, которое правится только концом строки или пробелом,
+— отдельный вид «форматирование (не ошибка)», в цель не входит: строки кода, разделённые или склеенные переносом;
+абзац (заголовок, пункт), склеенный с соседним или разорванный на блоки того же вида; слова, разделённые или склеенные
+пробелом («Chapter 1Building Blocks»). Ошибка — неверно распознанный (другой вид блока) или потерянный фрагмент.
 """
 import json
 import re
@@ -40,6 +44,8 @@ TARGET_ZONE = "текст"
 EMPHASIS = {"em", "strong", "i", "b"}
 STYLES = {}             # роли классов CSS книги (read_styles)
 DOTS = re.compile(r"\.{3,}")
+FORMATTING = "форматирование (не ошибка)"
+NOT_ERRORS = ("верно", "жирным абзацем (нет закладки)", FORMATTING)
 
 
 def words(text):
@@ -271,12 +277,22 @@ class Markdown:
         self.bold = {words(text_) for kind, text_ in self.blocks if kind == "абзац" and text_.startswith("**")}
         self.joined = " ¶ ".join(key for _, key in keys)
         self.flat = " " + " ".join(key for _, key in keys) + " "
+        # Блоки по месту в flat: (начало, конец, вид) — вид блоков, на которые лёг фрагмент epub.
+        self.spans = []
+        start = 1
+        for kind, key in keys:
+            self.spans.append((start, start + len(key), kind))
+            start += len(key) + 1
+        self.unspaced = defaultdict(set)
+        for kind, key in keys:
+            self.unspaced[key.replace(" ", "")].add(kind)
         # Строки из одних точек не сравниваются и здесь, как в epub (§142, §146): «...» — пропуск кода, «.......» —
         # разделитель файлов листинга; в epub они выброшены, и лишняя строка разбивала совпадение листинга подряд.
         self.code_blocks = [[code_line(line) for line in text_.split("\n")
                              if code_line(line) and not DOTS.fullmatch(code_line(line))]
                             for kind, text_ in self.blocks if kind == "код"]
         self.code_lines = Counter(line for block in self.code_blocks for line in block)
+        self.code_texts = ["".join(block) for block in self.code_blocks]
         self.inline = defaultdict(list)
         self.emphasis = defaultdict(list)
         for kind, text_ in self.blocks:
@@ -286,11 +302,17 @@ class Markdown:
                 plain = plain.replace("\\\\", " ").replace("\\*", " ")
                 self.emphasis[words(text_)].append(words(" ".join(re.findall(r"\*{1,2}([^*\n]+?)\*{1,2}", plain))))
 
+    def kinds_at(self, start, end):
+        """Виды блоков, на которые ложится отрезок flat [start, end)."""
+        return {kind for span_start, span_end, kind in self.spans if span_start < end and span_end > start + 1}
+
 
 def judge_code(lines, md):
     if any(block[start:start + len(lines)] == lines for block in md.code_blocks
            for start in range(len(block) - len(lines) + 1)):
         return "верно", ""
+    if any("".join(lines) in text for text in md.code_texts):
+        return FORMATTING, lines[0]
     if all(md.code_lines[line] for line in lines):
         return "разбит или перемешан", lines[0]
     missing = [line for line in lines if not md.code_lines[line]]
@@ -305,8 +327,13 @@ def judge_text(kind, key, md):
         return "верно"
     if kind == "заголовок" and key in md.bold:
         return "жирным абзацем (нет закладки)"
+    if kind in md.unspaced.get(key.replace(" ", ""), set()):
+        return FORMATTING
     if found:
         return "другим блоком: " + "/".join(sorted(found))
+    starts = [found_.start() for found_ in re.finditer(re.escape(" " + key) + "(?= )", md.flat)]
+    if any(md.kinds_at(start, start + 1 + len(key)) == {kind} for start in starts):
+        return FORMATTING
     if md.flat.find(" " + key) >= 0:
         return "склеен с соседним" if md.joined.find(key) >= 0 else "разорван"
     present = sum(1 for word in key.split() if " " + word + " " in md.flat)
@@ -343,7 +370,7 @@ def compare(epub, md, result, cases):
 def report(result, pages):
     for zone in sorted(result, key=lambda name: name != TARGET_ZONE):
         errors = sum(count for kinds in result[zone].values() for verdict, count in kinds.items()
-                     if verdict not in ("верно", "жирным абзацем (нет закладки)"))
+                     if verdict not in NOT_ERRORS)
         tail = f" — ошибок {errors}, на 100 страниц {100 * errors / pages:.1f}" if zone == TARGET_ZONE else f" — ошибок {errors}"
         print(f"\n== {zone}{tail} (в цель {'входит' if zone == TARGET_ZONE else 'не входит'})")
         for kind, verdicts in sorted(result[zone].items()):

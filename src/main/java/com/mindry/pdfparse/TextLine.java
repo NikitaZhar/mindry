@@ -128,13 +128,31 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
      * черта перед меткой отменяет её («\\Line terminator» курсивом, Mughal).
      *
      * @param wordSpace ширина пробела книги ({@link BookProfile.Text#wordSpace})
-     * @param baseStyle стиль, который не выделение: основной стиль книги для абзаца, стиль строки для заголовка
-     *                  ({@link #style})
+     * @param baseStyle стиль, который не выделение: основной стиль книги для абзаца, стиль строки для подписи
+     *                  ({@link #style}); заголовок — без выделения ({@link #headingMarkdown})
      * @param baseSize  размер этого стиля ({@link #textSize})
      * @return текст строки Markdown
      */
     public String markdown(float wordSpace, String baseStyle, float baseSize) {
-        List<Kind> kinds = kinds(baseStyle, baseSize);
+        return rendered(wordSpace, kinds(baseStyle, baseSize));
+    }
+
+    /**
+     * Текст заголовка Markdown (§154, решение владельца 08.12): как {@link #markdown} со стилем и размером строки, но без
+     * выделения — начертание внутри заголовка — его оформление; основной стиль строки — по большинству букв
+     * ({@link #style}), и где слово кода длиннее текста, выделение легло бы на текст («*Avoiding a*
+     * NullPointerException», Boyarsky). Код в строке и ссылки на сноски — остаются.
+     *
+     * @param wordSpace ширина пробела книги ({@link BookProfile.Text#wordSpace})
+     * @return текст заголовка Markdown
+     */
+    public String headingMarkdown(float wordSpace) {
+        return rendered(wordSpace, kinds(style(), textSize()).stream()
+                .map(kind -> kind == Kind.EMPHASIS ? Kind.TEXT : kind).toList());
+    }
+
+    /** @return текст строки Markdown по видам букв ({@link #kinds}) */
+    private String rendered(float wordSpace, List<Kind> kinds) {
         StringBuilder text = new StringBuilder();
         Kind open = Kind.TEXT;
         for (int index = 0; index < glyphs.size(); index++) {
@@ -337,6 +355,15 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
         List<Glyph> text = glyphs.stream().filter(glyph -> !Fonts.isMono(glyph.font())).toList();
         return !text.isEmpty() && text.stream().filter(glyph -> styleOf(glyph).equals(style)).count()
                 >= WHOLE_STYLE_SHARE * text.size();
+    }
+
+    /**
+     * @return семейство шрифта ({@link Fonts#family}), если все буквы не моноширинным шрифтом набраны им; иначе пусто
+     */
+    public Optional<String> family() {
+        List<String> families = glyphs.stream().filter(glyph -> !Fonts.isMono(glyph.font()))
+                .map(glyph -> Fonts.family(glyph.font())).distinct().toList();
+        return families.size() == 1 ? Optional.of(families.get(0)) : Optional.empty();
     }
 
     /** @return буквы не моноширинным шрифтом есть, и все — одного размера (с точностью до десятой) */

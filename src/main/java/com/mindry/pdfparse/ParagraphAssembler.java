@@ -151,8 +151,7 @@ public final class ParagraphAssembler {
         flushAll();
         items.clear();
         StringBuilder text = new StringBuilder("#".repeat(Math.min(level, MAX_LEVEL)));
-        lines.forEach(line -> text.append(' ').append(line.markdown(profile.text().wordSpace(), line.style(),
-                line.textSize())));
+        lines.forEach(line -> text.append(' ').append(line.headingMarkdown(profile.text().wordSpace())));
         blocks.add(text.toString());
         lastPage = page;
         last = lines.getLast();

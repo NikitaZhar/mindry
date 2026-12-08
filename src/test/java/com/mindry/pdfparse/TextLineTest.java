@@ -110,4 +110,17 @@ class TextLineTest {
         assertThat(code.isBody(Lines.SIZE)).isFalse();
         assertThat(Lines.body("Plain text", 42.5f, 300).isBody(Lines.SIZE)).isTrue();
     }
+
+    @Test
+    void headingMarkdownKeepsCodeButNoEmphasis() {
+        // Boyarsky (§154): слово кода жирным курсивом длиннее текста — основной стиль строки — курсив, выделение легло бы
+        // на текст; заголовок — без выделения, моноширинное — кодом.
+        // В тестовой строке слово — одна «буква»: курсивом два слова, жирным одно.
+        TextLine title = Lines.join(Lines.line("Using", 42.5f, 100, "LiberationSans-Bold", 12),
+                Lines.line("Arrays mismatch", 78.5f, 100, "LiberationSans-BoldItalic", 12),
+                Lines.line("now", 171.5f, 100, Lines.MONO, 12));
+
+        assertThat(title.markdown(SPACE, title.style(), title.textSize())).isEqualTo("*Using* Arrays mismatch `now`");
+        assertThat(title.headingMarkdown(SPACE)).isEqualTo("Using Arrays mismatch `now`");
+    }
 }
