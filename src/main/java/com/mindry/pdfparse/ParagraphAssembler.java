@@ -130,20 +130,42 @@ public final class ParagraphAssembler {
             }).toList());
             List<HeadingFinder.Heading> headings = HeadingFinder.find(
                     new PageText(page.number(), page.height(), kept, page.bookmarks()), profile);
+            List<Artifact> artifacts = new ArrayList<>(page.artifacts());
             int index = 0;
             for (HeadingFinder.Heading heading : headings) {
                 for (; index < heading.first(); index++) {
+                    assembler.artifactsAbove(page.number(), kept.get(index), artifacts);
                     assembler.add(page.number(), kept.get(index));
                 }
+                assembler.artifactsAbove(page.number(), kept.get(heading.first()), artifacts);
                 assembler.heading(page.number(), kept.subList(heading.first(), heading.last() + 1), heading.level());
                 index = heading.last() + 1;
             }
             for (; index < kept.size(); index++) {
+                assembler.artifactsAbove(page.number(), kept.get(index), artifacts);
                 assembler.add(page.number(), kept.get(index));
             }
+            artifacts.forEach(artifact -> assembler.artifact(page.number(), artifact));
         }
         assembler.flushAll();
         return String.join("\n\n", assembler.blocks) + "\n";
+    }
+
+    /** Артефакты страницы выше строки {@code line} — пометками на своих местах; выведенные убираются из списка. */
+    private void artifactsAbove(int page, TextLine line, List<Artifact> artifacts) {
+        while (!artifacts.isEmpty() && artifacts.getFirst().area().top() < line.top()) {
+            artifact(page, artifacts.removeFirst());
+        }
+    }
+
+    /**
+     * Артефакт (§156) — пометкой «проверить» отдельным блоком, как пометки прежнего разбора (§90): «Следующая» в
+     * редакторе выделяет её и открывает страницу в «Оригинале»; абзац, код и список перед ней кончаются.
+     */
+    private void artifact(int page, Artifact artifact) {
+        flushAll();
+        items.clear();
+        blocks.add("<!-- проверить: стр. " + page + " — " + artifact.kind() + ": «" + artifact.quote() + "» -->");
     }
 
     /** Заголовок — отдельным блоком {@code #}… уровня, строки — через пробел; абзац перед ним кончается. */

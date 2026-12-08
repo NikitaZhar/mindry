@@ -64,16 +64,23 @@ public final class BookParser {
 
     /**
      * @return строки и закладки страницы, как она видна (с учётом {@code /Rotate}); нарисованный маркер пункта — знаком
-     *         «•» в начале строки ({@link DrawnMarkers}, §149)
+     *         «•» в начале строки ({@link DrawnMarkers}, §149); буквы таблиц ({@link Tables}, §156) — не в строках, а
+     *         таблицы — артефактами
      */
     private static PageText page(PDDocument document, int number, Map<Integer, List<Bookmark>> bookmarks)
             throws IOException {
         PDPage page = document.getPage(number - 1);
         PDRectangle box = page.getCropBox();
         int rotation = Math.floorMod(Math.round(page.getRotation() / (float) QUARTER) * QUARTER, FULL_TURN);
-        float height = rotation % (2 * QUARTER) == 0 ? box.getHeight() : box.getWidth();
-        List<TextLine> lines = TextLine.of(GlyphReader.read(document, number, rotation, true).upright());
-        return new PageText(number, height, DrawnMarkers.attach(lines, MarkReader.read(page, rotation)),
-                bookmarks.getOrDefault(number, List.of()));
+        boolean upright = rotation % (2 * QUARTER) == 0;
+        float height = upright ? box.getHeight() : box.getWidth();
+        float width = upright ? box.getWidth() : box.getHeight();
+        List<Glyph> glyphs = GlyphReader.read(document, number, rotation, true).upright();
+        List<Area> shapes = MarkReader.read(page, rotation);
+        List<Artifact> tables = Tables.find(glyphs, shapes, width, height);
+        List<TextLine> lines = TextLine.of(glyphs.stream()
+                .filter(glyph -> tables.stream().noneMatch(table -> Tables.inside(glyph, table.area()))).toList());
+        return new PageText(number, height, DrawnMarkers.attach(lines, shapes), bookmarks.getOrDefault(number, List.of()),
+                tables);
     }
 }
