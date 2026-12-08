@@ -1441,8 +1441,54 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         refresh();
         render();
+        // Открыто ссылкой строки «Не проверено» (?check, §161): окно уже открыто — первая пометка выделена.
+        if (document.body.dataset.checkFirst && list.closest('dialog')?.open) {
+            editor.setSelectionRange(0, 0);
+            goNext();
+        }
     });
 });
+
+// Сохранение с пометками «проверить» (§161): окно с текстом (импорт «Проверьте текст» или «Изменить») не сохраняется
+// молча — сначала вопрос «Осталось N непроверенных мест». «Сохранить» — сохраняет (пометки остаются в тексте, их видно
+// строкой «Не проверено» на странице); «Вернуться к проверке» — окно с текстом остаётся. Перехват — в фазе захвата:
+// раньше, чем окно «Идёт загрузка» закроет редактор.
+document.addEventListener('submit', event => {
+    const form = event.target;
+    const editor = form.querySelector('[data-doubts]') && form.querySelector('textarea[data-preview]');
+    if (!editor || form.dataset.marksConfirmed) {
+        return;
+    }
+    const total = Array.from(editor.value.matchAll(DOUBT)).length;
+    if (total === 0) {
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const submitter = event.submitter;
+    const question = element('dialog', 'confirm-close');
+    const save = element('button', '', 'Сохранить');
+    const back = element('button', 'secondary', 'Вернуться к проверке');
+    [save, back].forEach(button => button.type = 'button');
+    const actions = element('div', 'actions');
+    actions.append(save, back);
+    question.append(element('h2', '', 'Осталось непроверенных мест: ' + total),
+        element('p', '', 'Сохранить с ними? Пометки останутся в тексте — их будет видно строкой «Не проверено» на '
+            + 'странице узла и источника.'), actions);
+    save.addEventListener('click', () => {
+        question.close();
+        form.dataset.marksConfirmed = 'true';
+        if (submitter) {
+            form.requestSubmit(submitter);
+        } else {
+            form.requestSubmit();
+        }
+    });
+    back.addEventListener('click', () => question.close());
+    question.addEventListener('close', () => question.remove());
+    document.body.append(question);
+    question.showModal();
+}, true);
 
 // Правка с места чтения (§96, с ⌥ — §106): ⌥ + двойной щелчок по слову на странице узла (<article data-edit-dialog="…">) открывает окно
 // «Изменить» с этим словом, выделенным в тексте Markdown. Страница показывает сохранённый HTML без номеров строк, а

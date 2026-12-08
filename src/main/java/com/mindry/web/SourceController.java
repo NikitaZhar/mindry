@@ -218,6 +218,7 @@ public class SourceController {
     private String render(long id, Model model, String openDialog) {
         model.addAttribute("source", sources.get(id));
         model.addAttribute("outline", sections.outline(id));
+        model.addAttribute("unchecked", sections.uncheckedInSource(id));
         model.addAttribute("due", quiz.due(id));
         model.addAttribute("kinds", SourceKind.values());
         model.addAttribute("technologies", sources.technologies());

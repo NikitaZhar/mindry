@@ -1,0 +1,11 @@
+<!--
+  Непроверенное (§161): пометки «проверить» разбора PDF остаются в тексте узлов после сохранения; строка на странице
+  узла и источника показывает, где они: «Не проверено мест: N — узел (3), узел (1)». Ссылка открывает страницу узла
+  с окном «Изменить» на первой пометке (?check). items — SectionService.Unchecked по порядку оглавления.
+-->
+<p th:fragment="line(items)" class="unchecked" th:unless="${#lists.isEmpty(items)}">
+    Не проверено мест: <strong th:text="${#aggregates.sum(items.![count()])}">4</strong> —
+    <th:block th:each="item, state : ${items}"><a th:href="@{/sections/{id}(id=${item.page().id()}, check=1)}"
+            th:text="${item.page().heading().title()}" title="Открыть «Изменить» на первой пометке">2.3 Operators</a>
+        (<span th:text="${item.count()}">3</span>)<th:block th:unless="${state.last}">, </th:block></th:block>
+</p>

@@ -37,6 +37,7 @@
             <button type="button" onclick="document.getElementById('import-dialog').showModal()">Добавить раздел</button>
         </div>
         <p th:if="${outline.isEmpty()}" class="empty">Оглавление не загружено.</p>
+        <p th:replace="~{fragments/unchecked :: line(${unchecked})}"></p>
         <!-- Сначала пререквизиты источника под своим подзаголовком, затем остальные разделы (выборка SpEL .?[…]). -->
         <th:block th:with="prerequisites=${outline.?[section().prerequisite()]}, main=${outline.?[!section().prerequisite()]}">
             <th:block th:unless="${prerequisites.isEmpty()}">

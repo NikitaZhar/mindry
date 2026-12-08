@@ -284,3 +284,6 @@ button.link:hover { text-decoration: underline; }
 .plan-current { background: #fff3c4; border-radius: 3px; }
 .crumbs-aside { float: right; }
 
+/* Непроверенное (§161): строка «Не проверено мест» на странице узла и источника. */
+.unchecked { margin: 8px 0; font-size: 14px; color: var(--danger); }
+.unchecked a { color: var(--danger); }

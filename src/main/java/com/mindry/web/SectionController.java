@@ -66,7 +66,8 @@ public class SectionController {
      */
     @GetMapping("/sections/{id}")
     public String show(@PathVariable long id, @RequestParam(required = false) Long plan,
-                       @RequestParam(required = false) Long from, Model model) {
+                       @RequestParam(required = false) Long from, @RequestParam(required = false) String check,
+                       Model model) {
         // Открыт из учебного плана (?plan=тема&from=раздел из плана): листание только внутри раздела из плана,
         // ссылки страницы несут ту же пометку, за последней страницей — «Вернуться в план».
         String planQuery = planQuery(plan, from, id);
@@ -83,6 +84,11 @@ public class SectionController {
         model.addAttribute("planQuery", planQuery);
         // Текст для окна «Изменить» — текст узла с заголовками внутри (отдельные узлы под ним — на своих страницах).
         model.addAttribute("editForm", SectionForm.of(sections.editorMarkdown(id), reading.ownBlock()));
+        // ?check — окно «Изменить» сразу, на первой пометке «проверить» (§161; ссылки строки «Не проверено»).
+        if (check != null && plan == null) {
+            model.addAttribute("openDialog", "edit-dialog");
+            model.addAttribute("checkFirst", true);
+        }
         // Окно и ошибки после загрузки вопросов приходят из перенаправления (flash-атрибуты).
         return render(model, reading, (String) model.getAttribute("openDialog"));
     }
@@ -155,6 +161,9 @@ public class SectionController {
 
     private String render(Model model, SectionReading reading, String openDialog) {
         model.addAttribute("reading", reading);
+        // Непроверенное (§161): строка «Не проверено мест» под кнопками; из учебного плана — нет.
+        model.addAttribute("unchecked", model.containsAttribute("planTopic") ? List.of()
+                : sections.unchecked(reading.section().id()));
         if (!model.containsAttribute("planQuery")) {
             model.addAttribute("planQuery", "");
         }

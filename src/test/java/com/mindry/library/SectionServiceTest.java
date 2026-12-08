@@ -286,6 +286,31 @@ class SectionServiceTest {
         verify(sections, never()).unmarkPage(4);
     }
 
+    @Test
+    void uncheckedMarksAreCountedPerPageWithHeadingsInsideItsText() {
+        // §161: пометка заголовка внутри текста — у узла со своей страницей (она в тексте его «Изменить»); узел без
+        // пометок — не в списке; порядок — оглавления.
+        Section chapter = text(1, null, 0, "Chapter");
+        Section inside = inline(text(2, 1L, 0, "Inside"));
+        Section clean = text(3, 1L, 1, "Clean");
+        Section marked = text(4, 1L, 2, "Marked");
+        List<Section> all = List.of(chapter, inside, clean, marked);
+        when(sections.findById(1L)).thenReturn(Optional.of(chapter));
+        when(sections.findBySource(SOURCE)).thenReturn(all);
+        String mark = "<!-- проверить: стр. 5 — таблица: «Method» -->";
+        Map<Long, String> markdown = Map.of(1L, "Text.\n\n" + mark, 2L, mark + "\n\n" + mark, 3L, "Clean text.", 4L, mark);
+        when(sections.findTexts(any())).thenAnswer(call -> {
+            Map<Long, SectionRepository.SectionText> texts = new HashMap<>();
+            call.<Collection<Long>>getArgument(0).forEach(id -> texts.put(id, new SectionRepository.SectionText(markdown.get(id), null)));
+            return texts;
+        });
+
+        assertThat(service.unchecked(1)).containsExactly(new SectionService.Unchecked(chapter, 3),
+                new SectionService.Unchecked(marked, 1));
+        assertThat(service.uncheckedInSource(SOURCE)).containsExactly(new SectionService.Unchecked(chapter, 3),
+                new SectionService.Unchecked(marked, 1));
+    }
+
     /** HTML разделов (текст с сайта, без Markdown) — и по одному ({@code findContent}), и пачкой ({@code findTexts}). */
     private void html(Map<Long, String> contents) {
         contents.forEach((id, content) -> when(sections.findContent(id)).thenReturn(Optional.of(content)));

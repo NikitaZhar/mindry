@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments/layout :: head(${reading.section().heading().title()})}"></head>
-<body th:attr="data-open-dialog=${openDialog}">
+<body th:attr="data-open-dialog=${openDialog}, data-check-first=${checkFirst}">
 <header th:replace="~{fragments/layout :: menu}"></header>
 
 <main th:with="section=${reading.section()}, heading=${reading.section().heading()},
@@ -58,6 +58,7 @@
                     onclick="document.getElementById('delete-dialog').showModal()">Удалить</button>
         </div>
     </div>
+    <p th:replace="~{fragments/unchecked :: line(${unchecked})}"></p>
     <!-- Страница внутри блока вопросов узла выше: вопросы готовятся и проходятся там. -->
     <p class="hint" th:if="${reading.block().owner() != null and !reading.ownBlock() and planTopic == null}">
         Вопросы — в блоке
