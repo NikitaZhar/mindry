@@ -1,5 +1,6 @@
 package com.mindry.pdfparse;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -11,6 +12,8 @@ import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.rendering.ImageType;
+import org.apache.pdfbox.rendering.PDFRenderer;
 
 /**
  * Новый разбор книги PDF (правила разбора PDF §0, технический проект §5а): профиль по всем страницам файла, затем
@@ -29,21 +32,26 @@ public final class BookParser {
      * Результат разбора.
      *
      * @param profile  профиль книги
-     * @param markdown текст фрагмента
+     * @param markdown текст фрагмента; картинки артефактов — ссылками {@code ![](figure:N)}
+     * @param figures  картинки артефактов PNG по номерам: N-я — {@code figures.get(N - 1)}
      */
-    public record Result(BookProfile profile, String markdown) {
+    public record Result(BookProfile profile, String markdown, List<byte[]> figures) {
     }
+
+    /** Ссылка на картинку артефакта в тексте фрагмента до сохранения: {@code figure:N} (как у нынешнего разбора). */
+    public static final String FIGURE_LINK = "figure:";
 
     /**
      * @param pdf  содержимое файла
      * @param from первая страница фрагмента, с 1
      * @param to   последняя страница включительно
      * @param junk шаблоны строк-мусора
-     * @return профиль книги и текст фрагмента
+     * @param dpi  разрешение картинок артефактов ({@code mindry.pdf.image-dpi})
+     * @return профиль книги, текст фрагмента и картинки его артефактов
      * @throws IOException              если файл не читается
      * @throws IllegalArgumentException если страниц с такими номерами в файле нет
      */
-    public static Result parse(byte[] pdf, int from, int to, List<Pattern> junk) throws IOException {
+    public static Result parse(byte[] pdf, int from, int to, List<Pattern> junk, float dpi) throws IOException {
         try (PDDocument document = Loader.loadPDF(pdf)) {
             int count = document.getNumberOfPages();
             if (from < 1 || to > count || from > to) {
@@ -56,17 +64,55 @@ public final class BookParser {
             }
             BookProfile profile = builder.build();
             List<PageText> pages = new ArrayList<>();
+            PDFRenderer renderer = new PDFRenderer(document);
+            List<byte[]> figures = new ArrayList<>();
             for (int number = from; number <= to; number++) {
-                pages.add(page(document, number, bookmarks));
+                pages.add(pictured(page(document, number, bookmarks), renderer, dpi, figures));
             }
-            return new Result(profile, ParagraphAssembler.markdown(pages, profile, junk));
+            return new Result(profile, ParagraphAssembler.markdown(pages, profile, junk), List.copyOf(figures));
+        }
+    }
+
+    /**
+     * Картинки артефактов страницы без распознанного текста (§175): страница рисуется один раз, область каждого — в
+     * {@code figures}, артефакт получает её номер; распознанные (таблица с сеткой, §158) — без картинки.
+     *
+     * @return страница с пронумерованными артефактами
+     */
+    private static PageText pictured(PageText page, PDFRenderer renderer, float dpi, List<byte[]> figures)
+            throws IOException {
+        if (page.artifacts().stream().noneMatch(artifact -> artifact.markdown().isEmpty())) {
+            return page;
+        }
+        BufferedImage rendered = renderer.renderImageWithDPI(page.number() - 1, dpi, ImageType.RGB);
+        List<Artifact> numbered = new ArrayList<>();
+        for (Artifact artifact : page.artifacts()) {
+            if (artifact.markdown().isEmpty()) {
+                figures.add(Crops.png(rendered, artifact.area(), dpi, artifact.picture().turns()));
+                numbered.add(artifact.withFigure(figures.size()));
+            } else {
+                numbered.add(artifact);
+            }
+        }
+        return new PageText(page.number(), page.height(), page.lines(), page.bookmarks(), List.copyOf(numbered));
+    }
+
+    /**
+     * @param pdf содержимое файла
+     * @return страниц в файле — импорт по нему понимает «до конца файла» и проверяет страницы фрагмента (§171)
+     * @throws IOException если файл не читается
+     */
+    public static int pageCount(byte[] pdf) throws IOException {
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            return document.getNumberOfPages();
         }
     }
 
     /**
      * @return строки и закладки страницы, как она видна (с учётом {@code /Rotate}); нарисованный маркер пункта — знаком
      *         «•» в начале строки ({@link DrawnMarkers}, §149); буквы таблиц ({@link Tables}, §156) и надписи на
-     *         рисунках ({@link Figures}, §157) — не в строках, а таблицы и рисунки — артефактами
+     *         рисунках ({@link Figures}, §157) и схемах ({@link Figures#drawn}, §178) — не в строках, а таблицы и
+     *         рисунки — артефактами
      */
     private static PageText page(PDDocument document, int number, Map<Integer, List<Bookmark>> bookmarks)
             throws IOException {
@@ -76,12 +122,17 @@ public final class BookParser {
         boolean upright = rotation % (2 * QUARTER) == 0;
         float height = upright ? box.getHeight() : box.getWidth();
         float width = upright ? box.getWidth() : box.getHeight();
-        List<Glyph> glyphs = GlyphReader.read(document, number, rotation, true).upright();
+        PageGlyphs read = GlyphReader.read(document, number, rotation, true);
+        List<Glyph> glyphs = read.upright();
         MarkReader.Drawing drawing = MarkReader.read(page, rotation);
         List<Artifact> tables = Tables.find(glyphs, drawing.shapes(), width, height);
         List<TextLine> text = TextLine.of(outside(glyphs, tables));
         List<Artifact> artifacts = new ArrayList<>(tables);
         artifacts.addAll(Figures.find(drawing.images(), text, tables, width, height));
+        // Схемы, нарисованные линиями, с подписью «Figure N» (§178): после таблиц и картинок — не задевают их.
+        artifacts.addAll(Figures.drawn(drawing.shapes(), text, List.copyOf(artifacts), width, height));
+        // Повёрнутый текст (§179) — таблицей с картинкой, повёрнутой для чтения; задевает таблицу или рисунок — их часть.
+        artifacts.addAll(Turned.artifacts(read.turned(), List.copyOf(artifacts)));
         artifacts.sort(Comparator.comparingDouble(artifact -> artifact.area().top()));
         List<TextLine> lines = TextLine.of(outside(glyphs, artifacts));
         return new PageText(number, height, DrawnMarkers.attach(lines, drawing.shapes()),

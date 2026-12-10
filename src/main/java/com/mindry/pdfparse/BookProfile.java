@@ -13,7 +13,8 @@ import java.util.Set;
  * @param text      основной текст
  * @param code      код
  * @param columns   колонки текста нечётных и чётных страниц
- * @param edgeLines ключи колонтитулов и номеров страниц ({@link Edges#key}) — такие строки убираются
+ * @param edgeLines ключи колонтитулов и номеров страниц — по тексту ({@link Edges#key}) и по месту и стилю
+ *                  ({@link Edges#styleKey}, §174) — такие строки убираются
  * @param headings  стили заголовков
  */
 public record BookProfile(Text text, Code code, Columns columns, Set<String> edgeLines, HeadingStyles headings) {

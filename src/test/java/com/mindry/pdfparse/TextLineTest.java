@@ -2,6 +2,7 @@ package com.mindry.pdfparse;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -98,6 +99,46 @@ class TextLineTest {
             assertThat(rest.left()).isEqualTo(48.3f + 2 * 6 + SPACE);
         });
         assertThat(Lines.body("Alone", 48.3f, 100).withoutFirstWord(SPACE)).isEmpty();
+    }
+
+    /** JLS стр. 22 (§173): строка выровнена по ширине — символ пробела заходит под следующую букву на 0,82 pt. */
+    @Test
+    void spaceCharacterOverlappingNextLetterIsStillSpace() {
+        TextLine line = new TextLine(List.of(
+                new Glyph("On", new Area(72, 100, 84.2f, 111), 11, "Times-Roman"),
+                new Glyph("a", new Area(86.2f, 100, 91.1f, 111), 11, "Times-Roman")),
+                List.of(new Area(84.2f, 100, 87.02f, 111)), 111);
+
+        assertThat(line.text(2.8f)).isEqualTo("On a");
+    }
+
+    /** Boyarsky 829 стр. 137: символ пробела без просвета, целиком под следующей буквой, — не пробел («-true»). */
+    @Test
+    void spaceCharacterUnderNextLetterIsNotSpace() {
+        TextLine line = new TextLine(List.of(
+                new Glyph("-t", new Area(72, 100, 82.8f, 109), 9, Lines.MONO),
+                new Glyph("rue", new Area(82.8f, 100, 99, 109), 9, Lines.MONO)),
+                List.of(new Area(82.8f, 100, 88.2f, 109)), 109);
+
+        assertThat(line.text(2.8f)).isEqualTo("-true");
+    }
+
+    /**
+     * JLS (§173): код в тексте — Courier 8 (буква 4,8), листинг — Courier 9 (5,4); столбцы листинга — по ширине его букв,
+     * а не книги: иначе пробелы внутри слов («args.le ngth»).
+     */
+    @Test
+    void listingColumnsUseWidthOfItsOwnLetters() {
+        List<Glyph> glyphs = new ArrayList<>();
+        String code = "    i++;";
+        for (int index = 0; index < code.length(); index++) {
+            if (code.charAt(index) != ' ') {
+                glyphs.add(new Glyph(String.valueOf(code.charAt(index)),
+                        new Area(108 + index * 5.4f, 100, 108 + (index + 1) * 5.4f, 109), 9, Lines.MONO));
+            }
+        }
+
+        assertThat(new TextLine(glyphs, List.of(), 109).codeText(108, 4.8f, 2.8f)).isEqualTo("    i++;");
     }
 
     @Test

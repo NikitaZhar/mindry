@@ -20,7 +20,7 @@ import java.util.function.Predicate;
  *   <li><b>Основной размер</b> — размер, которым набрано больше всего букв не моноширинным шрифтом.</li>
  *   <li><b>Колонтитулы и номера страниц</b> — строки у края страницы ({@link Edges}), которые без цифр повторяются
  *   не меньше чем на {@link #EDGE_REPEAT_SHARE} страниц: есть на части страниц — есть на всех (решение владельца
- *   07.12.2026).</li>
+ *   07.12.2026); и стиль самой верхней (нижней) строки у края, не основной стиль страницы, повторённый так же (§174).</li>
  *   <li><b>Шаг строк</b> — самое частое расстояние между линиями соседних строк основного текста страницы.</li>
  *   <li><b>Граница абзаца</b> — середина между шагом строк и промежутком абзацев (самое частое расстояние больше шага,
  *   до {@link #MAX_GAP_PITCHES} шагов); промежутка нет (абзацы только отступом) — {@link #NO_GAP_BREAK} шага.</li>
@@ -91,6 +91,10 @@ public final class ProfileBuilder {
             String edge = Edges.key(line, page.height());
             if (edge != null) {
                 edgePages.computeIfAbsent(edge, key -> new HashSet<>()).add(page.number());
+            }
+            String styleEdge = Edges.styleKey(line, page.lines(), page.height());
+            if (styleEdge != null) {
+                edgePages.computeIfAbsent(styleEdge, key -> new HashSet<>()).add(page.number());
             }
             line.glyphs().stream().filter(glyph -> !Fonts.isMono(glyph.font())).forEach(glyph -> {
                 sizes.merge(TextLine.rounded(glyph.size()), 1L, Long::sum);

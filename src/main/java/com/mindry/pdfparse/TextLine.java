@@ -36,7 +36,11 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
     private static final float SIZE_STEP = 10;
     /** Строка, где моноширинных букв не меньше этой доли, — код (правила разбора Р5). */
     private static final double CODE_SHARE = 0.9;
-    /** Символ пробела стоит между буквами, если заходит на них не больше чем на столько пунктов. */
+    /**
+     * Символ пробела стоит между буквами, если его середина — в просвете между ними (с допуском столько пунктов).
+     * Середина, а не весь символ (§173): в строке, выровненной по ширине, пробел заходит под следующую букву (JLS: на
+     * 0,82 pt); пробел без просвета, целиком под следующей буквой («-t rue», Boyarsky 829), — по-прежнему не пробел.
+     */
     private static final float SPACE_OVERLAP = 0.5f;
     /** Кавычка кода в строке Markdown. */
     private static final char CODE_QUOTE = '`';
@@ -264,19 +268,33 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
      * отступ и выравнивание сохраняются; между словами — не меньше одного пробела ({@link #text}).
      *
      * @param codeLeft  левый край кода страницы ({@link BookProfile.Column#codeLeft})
-     * @param charWidth ширина моноширинной буквы ({@link BookProfile.Code#charWidth})
+     * @param charWidth ширина моноширинной буквы книги ({@link BookProfile.Code#charWidth}) — если в строке нет
+     *                  моноширинных букв; есть — ширина её букв ({@link #monoWidth}, §173)
      * @param wordSpace ширина пробела книги
      * @return текст строки с пробелами отступа
      */
     public String codeText(float codeLeft, float charWidth, float wordSpace) {
+        float width = monoWidth().orElse(charWidth);
         StringBuilder text = new StringBuilder();
         for (int index = 0; index < glyphs.size(); index++) {
-            int column = Math.max(0, Math.round((glyphs.get(index).area().x0() - codeLeft) / charWidth));
+            int column = Math.max(0, Math.round((glyphs.get(index).area().x0() - codeLeft) / width));
             int least = index > 0 && spaced(index, wordSpace) ? text.length() + 1 : text.length();
             text.append(" ".repeat(Math.max(column, least) - text.length()));
             text.append(glyphs.get(index).text());
         }
         return text.toString();
+    }
+
+    /**
+     * @return самая частая ширина моноширинной буквы строки (с точностью до десятой); моноширинных нет — пусто. Код в
+     *         книге бывает разного размера (§173, JLS: в тексте — Courier 8, ширина 4,8; листинги — Courier 9, 5,4):
+     *         по ширине книги буквы листинга легли бы в узкие столбцы с пробелами внутри слов («args.le ngth»)
+     */
+    Optional<Float> monoWidth() {
+        Map<Float, Long> widths = glyphs.stream().filter(glyph -> Fonts.isMono(glyph.font()) && !glyph.text().isBlank())
+                .collect(Collectors.groupingBy(glyph -> Math.round(glyph.area().width() / glyph.text().length() * SIZE_STEP)
+                        / SIZE_STEP, Collectors.counting()));
+        return widths.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey);
     }
 
     /** @return ширина первого слова строки — от первой буквы до первого пробела ({@link #text}) */
@@ -313,7 +331,8 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
         float to = after.area().x0();
         boolean styleChange = !before.font().equals(after.font()) && !Fonts.isMono(before.font()) && !Fonts.isMono(after.font());
         return to - from > WIDE_GAP_SPACES * wordSpace || styleChange && to - from > STYLE_GAP_SPACES * wordSpace
-                || spaces.stream().anyMatch(space -> space.x0() >= from - SPACE_OVERLAP && space.x1() <= to + SPACE_OVERLAP);
+                || spaces.stream().anyMatch(space -> (space.x0() + space.x1()) / 2 >= from - SPACE_OVERLAP
+                        && (space.x0() + space.x1()) / 2 <= to + SPACE_OVERLAP);
     }
 
     /** @return строка — код: моноширинных букв не меньше {@link #CODE_SHARE} (шрифт — по имени, {@link Fonts}) */

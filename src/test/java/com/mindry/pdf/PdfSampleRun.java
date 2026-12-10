@@ -25,7 +25,7 @@ class PdfSampleRun {
     @Test
     @EnabledIfSystemProperty(named = "pdf", matches = ".+")
     void convertsPagesToFile() throws Exception {
-        PdfReader reader = new PdfReader(new PdfProperties(MAX_PAGES, IMAGE_DPI, List.of()));
+        PdfReader reader = new PdfReader(new PdfProperties(MAX_PAGES, IMAGE_DPI, List.of(), null));
         List<PdfPage> pages = reader.read(Files.readAllBytes(Path.of(System.getProperty("pdf"))),
                 Integer.parseInt(System.getProperty("from", "1")), Integer.parseInt(System.getProperty("to", "0")));
         List<Pattern> junk = List.of("^\\s*©.*", ".*t\\.me/.*", ".*doi\\.org/.*", "Click here to view code image").stream()

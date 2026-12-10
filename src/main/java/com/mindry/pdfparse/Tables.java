@@ -22,10 +22,13 @@ import java.util.stream.Collectors;
  *   строки или после просвета шире {@link #CELL_GAP_SIZES} размера. Рамка врезки с абзацами (отступ первой строки
  *   меньше), листинг на фоне (моноширинный) и строки кода в строке на фоне (уже области) — не таблицы.</li>
  * </ul>
- * Таблица с нарисованной сеткой — сразу таблицей Markdown ({@link TableText}, §158), прочие — пометкой.
+ * Таблица с нарисованной сеткой — сразу таблицей Markdown ({@link TableText}, §158), прочие — пометкой. Область с
+ * нарисованной сеткой ({@link TableText#hasGrid}) — таблица и без второго столбца обычным шрифтом (§176: столбцы кодом —
+ * Boyarsky, таблица 1.1 «Setup procedure by operating system»), но только пометкой с картинкой: сеткой нарисованы и
+ * рисунки (Lauret).
  * Проба (pdfplumber, эталон — {@code <table>} epub): Boyarsky 830 — 119 из ≈131 таблиц, лишних нет (3 «лишних» —
  * таблицы и схемы, в epub картинками); Mughal (каждая третья страница) — 65, лишние — схемы. Не находятся: таблица
- * целиком кодом, таблица, где залиты только чётные строки (Mughal), рамка «Exam Objectives» (список в рамке).
+ * целиком кодом без сетки, таблица, где залиты только чётные строки (Mughal), рамка «Exam Objectives» (список в рамке).
  */
 final class Tables {
 
@@ -73,9 +76,15 @@ final class Tables {
                 continue;
             }
             List<TextLine> lines = TextLine.of(glyphs.stream().filter(glyph -> inside(glyph, region)).toList());
-            if (hasColumn(lines, region)) {
+            if (lines.size() < MIN_COLUMN_LINES) {
+                continue;
+            }
+            boolean column = hasColumn(lines, region);
+            // Найдена только по сетке (§176) — пометкой с картинкой, без сборки: сеткой нарисованы и рисунки (Lauret,
+            // рисунки 2.2, 3.8, 4.15 — «канвасы»), собранные в таблицу Markdown, они стали бы мусором без пометки.
+            if (column || TableText.hasGrid(group, region, lines.getFirst().glyphs().getFirst().size())) {
                 found.add(new Artifact(Artifact.TABLE, region, quote(lines),
-                        TableText.markdown(lines, group, region).orElse("")));
+                        column ? TableText.markdown(lines, group, region).orElse("") : ""));
             }
         }
         found.sort((a, b) -> Float.compare(a.area().top(), b.area().top()));
@@ -98,7 +107,7 @@ final class Tables {
     }
 
     /** @return области — группы касающихся фигур, без фона страницы */
-    private static List<List<Area>> regions(List<Area> shapes, float width, float height) {
+    static List<List<Area>> regions(List<Area> shapes, float width, float height) {
         List<Area> parts = shapes.stream().filter(shape -> shape.width() * shape.height() <= BACKGROUND_SHARE * width * height
                 && shape.height() <= BACKGROUND_HEIGHT_SHARE * height).toList();
         int[] group = new int[parts.size()];

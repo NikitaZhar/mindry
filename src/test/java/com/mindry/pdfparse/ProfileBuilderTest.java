@@ -31,7 +31,8 @@ class ProfileBuilderTest {
         // стиль, которого у закладок нет, — уровень 3.
         assertThat(profile.headings().levels()).containsExactly(Map.entry("PT-Serif-Bold|13.5", 2));
         assertThat(profile.headings().levelOf("PT-Serif-Bold|12.0")).isEqualTo(3);
-        assertThat(profile.edgeLines()).containsExactly("низ:#");
+        // Номер страницы внизу: по тексту («низ:#») и по месту и стилю — самая нижняя строка своим шрифтом (§174).
+        assertThat(profile.edgeLines()).containsExactlyInAnyOrder("низ:#", "низ-стиль:Georgia|12.0");
         assertThat(profile.column(1).left()).isEqualTo(42.5f);
         // Правый край колонки — правее него кончается не больше 1 % строк: полные строки кончаются на 375,5.
         assertThat(profile.column(2).right()).isEqualTo(375.5f);

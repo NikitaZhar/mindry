@@ -39,6 +39,13 @@ final class HeadingFinder {
     private static final int EXTRA_WORDS = 2;
     /** Строка начинается от левого края колонки, если её начало не дальше стольких пробелов книги. */
     private static final float CODE_MARGIN_SPACES = 1.5f;
+    /**
+     * Слова строки при сверке с закладкой разделяет и просвет шире половины размера шрифта (§174): номер и название
+     * раздела бывают разделены просветом без символа пробела (Lauret: «1.3» и «When» — 18,8 pt при размере 12,5); без
+     * этого «3when» не совпадает со словами закладки «3», «when». Пробел книги профиль ещё не знает (сверка нужна и ему,
+     * {@link ProfileBuilder}), поэтому — доля размера: {@link TextLine#text} ставит пробел в просвет шире 1,5 пробела.
+     */
+    private static final float TITLE_GAP_SIZES = 0.5f / 1.5f;
     /** Заголовок не кончается точкой (вопрос — бывает: «Is a Thread Virtual?»). */
     private static final char SENTENCE_END = '.';
 
@@ -126,7 +133,8 @@ final class HeadingFinder {
             Heading best = null;
             long bestCovered = 0;
             for (int last = first; last < Math.min(lines.size(), first + MAX_TITLE_LINES) && !taken[last]; last++) {
-                List<String> line = words(lines.get(last).text(Float.POSITIVE_INFINITY));
+                TextLine candidate = lines.get(last);
+                List<String> line = words(candidate.text(TITLE_GAP_SIZES * candidate.glyphs().getFirst().size()));
                 block.addAll(line);
                 if (line.isEmpty() || block.size() > title.size() + EXTRA_WORDS
                         || line.stream().filter(title::contains).count() < TITLE_COVER * line.size()) {

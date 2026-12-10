@@ -199,6 +199,7 @@
 |---|---|
 | `MINDRY_DB_PORT`, `MINDRY_DB_USER`, `MINDRY_DB_PASSWORD` | база (5435, mindry, mindry) |
 | `MINDRY_PORT` | порт приложения (8080) |
+| `mindry.pdf.parser` | разбор фрагмента PDF: `old` — нынешний (`com.mindry.pdf`), `new` — новый (`com.mindry.pdfparse`, §5а); по умолчанию `old`; переход — стенограмма §170–§171 |
 | `mindry.pdf.max-pages` | страниц за один фрагмент PDF (200) |
 | `mindry.pdf.image-dpi` | разрешение вырезки рисунков и таблиц (120) |
 | `mindry.pdf.junk-patterns` | мусор книг (регулярные выражения): водяные знаки, авторские права |

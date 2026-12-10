@@ -79,6 +79,8 @@ public final class ParagraphAssembler {
     /** Профиль текущей страницы ({@link BookProfile#at}): величины вёрстки — от её основного размера (§147). */
     private BookProfile profile;
     private final List<String> blocks = new ArrayList<>();
+    /** Страница каждого блока ({@link #block}) — для пометки «сноска без текста» ({@link MissingNotes}, §181). */
+    private final List<Integer> pages = new ArrayList<>();
     private final StringBuilder paragraph = new StringBuilder();
     private final List<String> other = new ArrayList<>();
     private final List<String> code = new ArrayList<>();
@@ -124,8 +126,10 @@ public final class ParagraphAssembler {
             float wordSpace = profile.text().wordSpace();
             List<TextLine> kept = RaisedNumbers.join(page.lines().stream().filter(line -> {
                 String edge = Edges.key(line, page.height());
+                String styleEdge = Edges.styleKey(line, page.lines(), page.height());
                 String text = line.text(wordSpace);
                 return (edge == null || !profile.edgeLines().contains(edge))
+                        && (styleEdge == null || !profile.edgeLines().contains(styleEdge))
                         && junk.stream().noneMatch(pattern -> pattern.matcher(text).matches());
             }).toList());
             List<HeadingFinder.Heading> headings = HeadingFinder.find(
@@ -148,7 +152,7 @@ public final class ParagraphAssembler {
             artifacts.forEach(artifact -> assembler.artifact(page.number(), artifact));
         }
         assembler.flushAll();
-        return String.join("\n\n", assembler.blocks) + "\n";
+        return String.join("\n\n", MissingNotes.mark(assembler.blocks, assembler.pages)) + "\n";
     }
 
     /** Артефакты страницы выше строки {@code line} — пометками на своих местах; выведенные убираются из списка. */
@@ -159,15 +163,22 @@ public final class ParagraphAssembler {
     }
 
     /**
-     * Артефакт (§156) — распознанным текстом (таблица с сеткой, §158) или пометкой «проверить» отдельным блоком, как пометки прежнего разбора (§90): «Следующая» в
+     * Артефакт (§156) — распознанным текстом (таблица с сеткой, §158) или пометкой «проверить» отдельным блоком и
+     * картинкой под ней (§175), как пометки прежнего разбора (§90): «Следующая» в
      * редакторе выделяет её и открывает страницу в «Оригинале»; абзац, код и список перед ней кончаются.
      */
     private void artifact(int page, Artifact artifact) {
         flushAll();
         items.clear();
-        blocks.add(artifact.markdown().isEmpty()
-                ? "<!-- проверить: стр. " + page + " — " + artifact.kind() + ": «" + artifact.quote() + "» -->"
-                : artifact.markdown());
+        if (!artifact.markdown().isEmpty()) {
+            block(artifact.markdown());
+            return;
+        }
+        block("<!-- проверить: стр. " + page + " — " + artifact.kind() + ": «" + artifact.quote() + "» -->");
+        // Под пометкой — картинка артефакта (§175): её видно в предпросмотре.
+        if (artifact.figure() > 0) {
+            block("![](" + BookParser.FIGURE_LINK + artifact.figure() + ")");
+        }
     }
 
     /** Заголовок — отдельным блоком {@code #}… уровня, строки — через пробел; абзац перед ним кончается. */
@@ -176,8 +187,8 @@ public final class ParagraphAssembler {
         items.clear();
         StringBuilder text = new StringBuilder("#".repeat(Math.min(level, MAX_LEVEL)));
         lines.forEach(line -> text.append(' ').append(line.headingMarkdown(profile.text().wordSpace())));
-        blocks.add(text.toString());
         lastPage = page;
+        block(text.toString());
         last = lines.getLast();
     }
 
@@ -454,7 +465,8 @@ public final class ParagraphAssembler {
             flushCode();
         }
         float codeLeft = profile.column(page).codeLeft();
-        float charWidth = profile.code().charWidth();
+        // Ширина буквы — этой строки (§173): листинг бывает набран другим размером, чем код книги в среднем.
+        float charWidth = line.monoWidth().orElse(profile.code().charWidth());
         if (code.isEmpty()) {
             int column = Math.max(0, Math.round((line.left() - codeLeft - shift) / charWidth));
             codeShift = shift == 0 ? 0 : line.left() - column * charWidth - codeLeft;
@@ -531,10 +543,16 @@ public final class ParagraphAssembler {
         return last == CODE_QUOTE || last == EMPHASIS_MARK && escapes % 2 == 0 ? last : 0;
     }
 
+    /** Блок текста; его страница — последней строки, вошедшей в него ({@link #lastPage}). */
+    private void block(String text) {
+        blocks.add(text);
+        pages.add(lastPage);
+    }
+
     private void flushParagraph() {
         noteSize = 0;
         if (!paragraph.isEmpty()) {
-            blocks.add(paragraph.toString());
+            block(paragraph.toString());
             paragraph.setLength(0);
         }
     }
@@ -551,14 +569,14 @@ public final class ParagraphAssembler {
             List<String> lines = new ArrayList<>(List.of(prefix + FENCE));
             code.forEach(line -> lines.add(line.isEmpty() ? line : prefix + line));
             lines.add(prefix + FENCE);
-            blocks.add(String.join("\n", lines));
+            block(String.join("\n", lines));
             code.clear();
         }
     }
 
     private void flushOther() {
         if (!other.isEmpty()) {
-            blocks.add(String.join("\n", other));
+            block(String.join("\n", other));
             other.clear();
         }
     }

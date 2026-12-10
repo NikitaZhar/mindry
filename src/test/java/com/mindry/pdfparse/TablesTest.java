@@ -38,6 +38,26 @@ class TablesTest {
                 "Method Description add() Adds element to the end"));
     }
 
+    /**
+     * Boyarsky, таблица 1.1 (§176): столбцы — кодом, второго столбца обычным шрифтом нет, но нарисована сетка (тонкие
+     * линии рамки, внутренняя вертикаль и горизонталь) — таблица, пометкой (без сборки в Markdown).
+     */
+    @Test
+    void gridWithCodeColumnsIsTableMarkOnly() {
+        List<Glyph> glyphs = new ArrayList<>();
+        glyphs.addAll(Lines.join(Lines.line("cd C:\\temp", 50, 100, Lines.MONO), Lines.line("cd /tmp", 200, 100, Lines.MONO)).glyphs());
+        glyphs.addAll(Lines.join(Lines.line("javac A", 50, 130, Lines.MONO), Lines.line("javac B", 200, 130, Lines.MONO)).glyphs());
+        List<Area> shapes = List.of(new Area(45, 85, 550, 86), new Area(45, 144, 550, 145), new Area(45, 85, 46, 145),
+                new Area(549, 85, 550, 145), new Area(190, 85, 191, 145), new Area(45, 114.5f, 550, 115.5f));
+
+        List<Artifact> found = Tables.find(glyphs, shapes, WIDTH, HEIGHT);
+
+        assertThat(found).singleElement().satisfies(table -> {
+            assertThat(table.area()).isEqualTo(new Area(45, 85, 550, 145));
+            assertThat(table.markdown()).isEmpty();
+        });
+    }
+
     @Test
     void framedProseListingAndNarrowCodeBackgroundAreNotTables() {
         // Врезка в рамке: отступ первой строки меньше трёх размеров шрифта; код с комментарием справа — моноширинный;
@@ -64,5 +84,17 @@ class TablesTest {
 
         assertThat(ParagraphAssembler.markdown(List.of(page), PROFILE, List.of())).isEqualTo(
                 "Above the table.\n\n<!-- проверить: стр. 7 — таблица: «Method Description» -->\n\nBelow the table.\n");
+    }
+
+    /** §175: у артефакта с картинкой — пометка и под ней ссылка на его картинку во фрагменте. */
+    @Test
+    void assemblerPutsPictureUnderCheckMark() {
+        PageText page = new PageText(7, HEIGHT, List.of(Lines.body("Above the table.", 42.5f, 100),
+                Lines.body("Below the table.", 42.5f, 300)), List.of(),
+                List.of(new Artifact(Artifact.TABLE, new Area(45, 150, 550, 250), "Method Description", "", new Artifact.Picture(3, 0))));
+
+        assertThat(ParagraphAssembler.markdown(List.of(page), PROFILE, List.of())).isEqualTo(
+                "Above the table.\n\n<!-- проверить: стр. 7 — таблица: «Method Description» -->\n\n![](figure:3)\n\n"
+                        + "Below the table.\n");
     }
 }

@@ -11,6 +11,8 @@ class FiguresTest {
 
     private static final float WIDTH = 612;
     private static final float HEIGHT = 792;
+    /** Подпись рисунка — своим шрифтом (Lauret: FranklinGothic-Demi 8). */
+    private static final String CAPTION_FONT = "FranklinGothic-Demi";
 
     @Test
     void imageBiggerThanIconIsFigureQuotedByCaptionBelow() {
@@ -32,5 +34,49 @@ class FiguresTest {
 
         assertThat(Figures.find(images, List.of(), List.of(table), WIDTH, HEIGHT)).containsExactly(
                 new Artifact(Artifact.FIGURE, new Area(77, 600, 535, 750), ""));
+    }
+
+    /** Схема Lauret (§178): блоки и стрелки, касающиеся друг друга; короткие надписи; под схемой — «Figure 1.2 …». */
+    private static final List<Area> DIAGRAM = List.of(new Area(100, 100, 250, 160), new Area(250, 128, 350, 132),
+            new Area(350, 100, 500, 160));
+
+    @Test
+    void drawnDiagramWithCaptionIsFigure() {
+        List<TextLine> lines = List.of(Lines.body("Consumer", 120, 135), Lines.body("Provider", 370, 135),
+                Lines.line("Figure 1.2 A web API", 100, 180, CAPTION_FONT, 8),
+                Lines.body("Text under the figure.", 100, 400), Lines.body("Second line of the text.", 100, 421));
+
+        assertThat(Figures.drawn(DIAGRAM, lines, List.of(), WIDTH, HEIGHT)).containsExactly(
+                new Artifact(Artifact.FIGURE, new Area(100, 100, 500, 160), "Figure 1.2 A web API"));
+    }
+
+    /** Строка абзаца «Figure 1.2 shows a call…» (Lauret) — основным стилем страницы — не подпись. */
+    @Test
+    void bodyLineStartingWithFigureIsNotCaption() {
+        List<TextLine> lines = List.of(Lines.body("Consumer", 120, 135), Lines.body("Provider", 370, 135),
+                Lines.body("Figure 1.2 shows a call", 100, 180), Lines.body("Text under the figure.", 100, 400));
+
+        assertThat(Figures.drawn(DIAGRAM, lines, List.of(), WIDTH, HEIGHT)).isEmpty();
+    }
+
+    /** Без подписи — врезка или схема, не различить: текст остаётся текстом. */
+    @Test
+    void drawnFrameWithoutCaptionIsNotFigure() {
+        List<TextLine> lines = List.of(Lines.body("Consumer", 120, 135), Lines.body("Provider", 370, 135),
+                Lines.body("Text under the frame.", 100, 400));
+
+        assertThat(Figures.drawn(DIAGRAM, lines, List.of(), WIDTH, HEIGHT)).isEmpty();
+    }
+
+    /** Врезка с абзацем рядом с подписью рисунка (Boyarsky 830, стр. 196) — не схема. */
+    @Test
+    void framedProseNearCaptionIsNotFigure() {
+        List<Area> frame = List.of(new Area(70, 100, 540, 101), new Area(70, 199, 540, 200), new Area(70, 100, 71, 200),
+                new Area(539, 100, 540, 200));
+        String prose = "While possible it is a bad idea to reassign a pattern variable in code ok";
+        List<TextLine> lines = List.of(Lines.body(prose, 80, 130), Lines.body(prose, 80, 150),
+                Lines.line("Figure 3.4 Pattern matching", 80, 220, CAPTION_FONT, 8));
+
+        assertThat(Figures.drawn(frame, lines, List.of(), WIDTH, HEIGHT)).isEmpty();
     }
 }

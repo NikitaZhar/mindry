@@ -19,11 +19,14 @@ class BookParseRun {
     private static final List<Pattern> JUNK = List.of("^\\s*©.*", ".*t\\.me/.*", ".*doi\\.org/.*",
             "Click here to view code image").stream().map(Pattern::compile).toList();
 
+    /** Разрешение картинок артефактов — как {@code mindry.pdf.image-dpi}; в файл прогона картинки не пишутся. */
+    private static final float IMAGE_DPI = 120;
+
     @Test
     @EnabledIfSystemProperty(named = "pdf", matches = ".+")
     void parsesBookToFile() throws Exception {
         BookParser.Result result = BookParser.parse(Files.readAllBytes(Path.of(System.getProperty("pdf"))),
-                Integer.parseInt(System.getProperty("from")), Integer.parseInt(System.getProperty("to")), JUNK);
+                Integer.parseInt(System.getProperty("from")), Integer.parseInt(System.getProperty("to")), JUNK, IMAGE_DPI);
         Path out = Path.of(System.getProperty("out"));
         Files.createDirectories(out.toAbsolutePath().getParent());
         Files.writeString(out, result.markdown());

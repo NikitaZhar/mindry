@@ -45,12 +45,8 @@ final class TableText {
             return Optional.empty();
         }
         float size = lines.getFirst().glyphs().getFirst().size();
-        List<Float> columns = borders(shapes.stream().filter(shape -> shape.width() <= RULE_WIDTH
-                && shape.height() >= size).map(shape -> (shape.x0() + shape.x1()) / 2)
-                .filter(x -> x > region.x0() + INSIDE && x < region.x1() - INSIDE).toList(), size);
-        List<Float> rows = borders(shapes.stream().filter(shape -> shape.height() <= RULE_WIDTH
-                && shape.width() >= MIN_RULE_SIZES * size).map(shape -> (shape.top() + shape.bottom()) / 2)
-                .filter(y -> y > region.top() + INSIDE && y < region.bottom() - INSIDE).toList(), size);
+        List<Float> columns = columns(shapes, region, size);
+        List<Float> rows = rows(shapes, region, size);
         if (columns.isEmpty() || rows.isEmpty()) {
             return Optional.empty();
         }
@@ -79,6 +75,31 @@ final class TableText {
         out.add(row(Arrays.stream(filled.getFirst()).map(cell -> "---").toArray(String[]::new)));
         filled.stream().skip(1).forEach(line -> out.add(row(line)));
         return Optional.of(String.join("\n", out));
+    }
+
+    /**
+     * @param shapes нарисованные пути области
+     * @param region область
+     * @param size   размер шрифта текста области
+     * @return в области нарисована сетка — хотя бы одна внутренняя вертикаль и горизонталь ({@link #markdown}): по ней
+     *         таблица находится и без второго столбца обычным шрифтом (§176: столбцы кодом — Boyarsky, таблица 1.1)
+     */
+    static boolean hasGrid(List<Area> shapes, Area region, float size) {
+        return !columns(shapes, region, size).isEmpty() && !rows(shapes, region, size).isEmpty();
+    }
+
+    /** @return границы столбцов — тонкие вертикали внутри области */
+    private static List<Float> columns(List<Area> shapes, Area region, float size) {
+        return borders(shapes.stream().filter(shape -> shape.width() <= RULE_WIDTH
+                && shape.height() >= size).map(shape -> (shape.x0() + shape.x1()) / 2)
+                .filter(x -> x > region.x0() + INSIDE && x < region.x1() - INSIDE).toList(), size);
+    }
+
+    /** @return границы строк — тонкие горизонтали внутри области, не короче {@link #MIN_RULE_SIZES} размеров */
+    private static List<Float> rows(List<Area> shapes, Area region, float size) {
+        return borders(shapes.stream().filter(shape -> shape.height() <= RULE_WIDTH
+                && shape.width() >= MIN_RULE_SIZES * size).map(shape -> (shape.top() + shape.bottom()) / 2)
+                .filter(y -> y > region.top() + INSIDE && y < region.bottom() - INSIDE).toList(), size);
     }
 
     /** @return границы — середины линий, ближе размера шрифта — одна граница */

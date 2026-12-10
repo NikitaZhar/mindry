@@ -37,6 +37,22 @@ class HeadingFinderTest {
                 new HeadingFinder.Heading(3, 3, 3));
     }
 
+    /**
+     * Lauret стр. 48 (§174): номер «1.3» и название разделены просветом 18,8 pt без символа пробела; по символам пробела
+     * строка — «1.3When to design…», «3when» не совпадает с закладкой — заголовок пропадал (у «1.1» спасала совпавшая
+     * «1»).
+     */
+    @Test
+    void bookmarkedTitleWithNumberApartByGapWithoutSpaceCharacter() {
+        TextLine title = Lines.join(Lines.line("1.3", 57.2f, 428, BOLD, 12.5f),
+                Lines.line("When to design web APIs?", 93.2f, 428, BOLD, 12.5f));
+        PageText page = new PageText(48, HEIGHT, List.of(
+                Lines.body("Text before.", 42.5f, 400), title, Lines.body("Text after it.", 42.5f, 460)),
+                List.of(new Bookmark("1.3 When to design web APIs?", 1)));
+
+        assertThat(HeadingFinder.bookmarked(page.lines(), page.bookmarks())).containsExactly(new HeadingFinder.Heading(1, 1, 1));
+    }
+
     @Test
     void paragraphEndAboveTitleCodeStartAndItalicSentence() {
         // Mughal: «p. 198). 3.7 Constructors» — конец абзаца над разделом не входит в заголовок; «`final` Parameters» —
