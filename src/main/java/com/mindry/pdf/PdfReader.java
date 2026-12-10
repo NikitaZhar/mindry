@@ -837,12 +837,17 @@ public class PdfReader {
         float height = view.height();
         BodyStyle body = view.body();
         List<PdfMarkdown.Line> captions = PdfMarkdown.lines(glyphs).stream().filter(line -> body.isCaption(line, TABLE_CAPTION)).toList();
-        List<Area> tables = new ArrayList<>(Tables.find(shapes.rectangles, width, height).stream()
+        List<Area> tables = new ArrayList<>();
+        // Сетка из вертикальных линий ячеек и горизонтальных линеек (Boyarsky 830, таблица 5.1, §162): каждая граница
+        // столбца — своя группа, extendDown по линейкам строк доводит все до одной области — это одна таблица, а не
+        // столько картинок, сколько границ. Область, касающаяся уже найденной, объединяется с ней.
+        Tables.find(shapes.rectangles, width, height).stream()
                 .filter(table -> !Tables.codeBacked(table, shapes.rectangles, glyphs))
                 .map(table -> Tables.extendDown(table, shapes.segments, width, height,
                         captionBelow(captions, table.bottom())))
                 .map(table -> belowCaption(table, captions))
-                .filter(table -> Tables.isTable(inside(glyphs, table), captioned(captions, table))).toList());
+                .filter(table -> Tables.isTable(inside(glyphs, table), captioned(captions, table)))
+                .forEach(table -> addOrJoin(tables, table));
         // Шапка из 2–3 ячеек — таблица, только если под ней строки линейками (продолжение таблицы без подписи).
         for (Area header : Tables.headers(shapes.rectangles, width, height)) {
             Area table = belowCaption(Tables.extendDown(header, shapes.segments, width, height,
@@ -880,6 +885,17 @@ public class PdfReader {
         }
         // Метки строк на поле слева вплотную к таблице — её часть (§135).
         return new ArrayList<>(Tables.withEdgeLabels(tables, glyphs));
+    }
+
+    /** Добавляет таблицу или объединяет её с уже найденной, которой она касается (§162). */
+    static void addOrJoin(List<Area> tables, Area table) {
+        for (int index = 0; index < tables.size(); index++) {
+            if (tables.get(index).touches(table, 0)) {
+                tables.set(index, tables.get(index).union(table));
+                return;
+            }
+        }
+        tables.add(table);
     }
 
     /**

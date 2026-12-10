@@ -159,6 +159,26 @@ class PdfMarkdownTest {
                 """);
     }
 
+    /**
+     * Mughal стр. 364 (§167): шаблон синтаксиса — две строки курсивом 8,6 при тексте 12; первая целиком мелкая, над второй
+     * с просветом 3 пункта — своя строка, а не буквы вперемешку со второй («re(tfuorrnm_atyl_ppea…»).
+     */
+    @Test
+    void smallLineAboveAnotherStaysItsOwnLine() {
+        // Середина первой строки (224,2) — в окне 1,2 основного размера над низом второй (238 − 14,4 = 223,6): прежнее
+        // правило приклеивало её ко второй; по высоте строки не пересекаются (низ первой 228,5 < 229,4 — верх второй).
+        Type italic = new Type("TimesNewRoman-Italic", 8.6f, 4.3f);
+        List<Glyph> glyphs = new ArrayList<>(word("method_modifiers return_type method_name", italic, 50, 228.5f));
+        glyphs.addAll(word("(", new Type(MONO, 8.6f, 5.2f), 117.5f, 238));
+        glyphs.addAll(word("formal_parameter_list", italic, 122.7f, 238));
+        glyphs.addAll(word(") // Method header", new Type(MONO, 8.6f, 5.2f), 214, 238));
+
+        List<String> lines = PdfMarkdown.lines(glyphs, 12).stream()
+                .map(line -> line.glyphs().stream().map(Glyph::text).collect(java.util.stream.Collectors.joining())).toList();
+
+        assertThat(lines).containsExactly("method_modifiersreturn_typemethod_name", "(formal_parameter_list)//Methodheader");
+    }
+
     @Test
     void raisedSmallDigitIsFootnoteAndFootnoteTextGoesBeforeNextHeading() {
         List<Glyph> glyphs = new ArrayList<>();

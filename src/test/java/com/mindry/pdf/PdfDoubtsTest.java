@@ -105,6 +105,21 @@ class PdfDoubtsTest {
                 + "\n\n\nA second paragraph line that follows the picture on the page.\n");
     }
 
+    /** Текст картинкой (§165): пометка с цитатой первых слов, без текста картинки внутри. */
+    @Test
+    void picturedTextIsMarkedWithoutTextInside() {
+        List<Glyph> glyphs = new ArrayList<>(word(PROSE, 100));
+        Doubt pictured = new Doubt(Doubt.PICTURED, "Java SE 17 Developer Exam Objectives\n[3.2] Createclassesandrecords",
+                new Area(LEFT, 200, 400, 300));
+        String markdown = PROSE + "\n\n![](figure:1)\n";
+
+        String marked = PdfDoubts.mark(markdown, List.of(new PdfPage(glyphs, List.of(), HEIGHT, List.of(),
+                new PageMarks(List.of(), List.of(), List.of(pictured)))), 238, List.of());
+
+        assertThat(marked).contains("<!-- проверить: стр. 238 — текст вставлен картинкой: "
+                + "«Java SE 17 Developer Exam Objectives» -->").doesNotContain("Createclassesandrecords");
+    }
+
     @Test
     void codeSpaceWithoutGapAndFootnoteNumberDoNotMarkPresentLines() {
         // «-t rue»: символ пробела без просвета между буквами кода (Boyarsky 829, стр. 137); в собранном коде — «-true».

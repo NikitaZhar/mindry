@@ -31,7 +31,8 @@ import java.util.regex.Pattern;
  *   недалеко после опоры, целыми словами («4 what» не находится в «14 what»). Колонтитул (строка в крайней
  *   {@link #EDGE_SHARE} страницы, повторённая на двух страницах или не основным шрифтом), номер страницы и строки-мусор
  *   по шаблонам не проверяются;</li>
- *   <li><b>рисунок режет строку</b>, <b>текст картинкой</b> — замечает {@code PdfReader} ({@link Doubt});</li>
+ *   <li><b>рисунок режет строку</b>, <b>текст вставлен картинкой</b> — замечает {@code PdfReader} ({@link Doubt});
+ *   у второй исправления в пометке нет (§165);</li>
  *   <li><b>сноска без текста</b> — ссылка {@code [^N]} без текста сноски: чаще всего верхний индекс («2[^31]»);</li>
  *   <li><b>код прерван строкой</b> — между двумя блоками кода одна строка целиком кодом (вариант ответа кодом стал
  *   пунктом списка).</li>
@@ -110,7 +111,9 @@ public final class PdfDoubts {
             items.sort(Comparator.comparingDouble(item -> item instanceof Doubt doubt ? doubt.area().top() : PdfMarkdown.top((PdfMarkdown.Line) item)));
             for (Object item : items) {
                 if (item instanceof Doubt doubt) {
-                    places.add(new Place(text.after(search.end), number, doubt.reason(), doubt.text(), Fix.PROSE));
+                    // Текст картинкой — без исправления (§165): «Исправить» оставляет картинку и снимает пометку.
+                    places.add(new Place(text.after(search.end), number, doubt.reason(), doubt.text(),
+                            Doubt.PICTURED.equals(doubt.reason()) ? Fix.NONE : Fix.PROSE));
                     continue;
                 }
                 PdfMarkdown.Line line = (PdfMarkdown.Line) item;

@@ -444,8 +444,11 @@ public final class PdfMarkdown {
     }
 
     /**
-     * @return строка, в высоту которой попадает середина куска мелких букв и до которой кусок достаёт по ширине (не
-     *         дальше трёх основных размеров от её края); {@code null} — такой нет
+     * @return строка, в высоту которой попадает середина куска мелких букв, с которой кусок пересекается по высоте и до
+     *         которой достаёт по ширине (не дальше трёх основных размеров от её края); {@code null} — такой нет.
+     *         Пересечение по высоте (§167): поднятый номер сноски и метка подписи на линии строки заходят в её высоту;
+     *         строка, целиком набранная мелким шрифтом над другой (шаблон синтаксиса Mughal, стр. 364: курсив 8,6 при
+     *         тексте 12, просвет 3 пункта), — нет: она остаётся своей строкой, а не перемешивается с нижней по x.
      */
     private static List<Glyph> hostRow(List<List<Glyph>> rows, List<Glyph> run, float bodySize) {
         double top = run.stream().mapToDouble(glyph -> glyph.area().top()).min().orElse(0);
@@ -455,9 +458,11 @@ public final class PdfMarkdown {
         double end = run.getLast().area().x1();
         for (List<Glyph> row : rows) {
             float bottom = row.getFirst().area().bottom();
+            double rowTop = row.stream().mapToDouble(each -> each.area().top()).min().orElse(bottom);
+            double rowLow = row.stream().mapToDouble(each -> each.area().bottom()).max().orElse(bottom);
             double left = row.stream().mapToDouble(each -> each.area().x0()).min().orElse(0);
             double right = row.stream().mapToDouble(each -> each.area().x1()).max().orElse(0);
-            if (middle >= bottom - 1.2 * bodySize && middle <= bottom + 1
+            if (middle >= bottom - 1.2 * bodySize && middle <= bottom + 1 && low > rowTop && top < rowLow
                     && end >= left - 3 * bodySize && start <= right + 3 * bodySize) {
                 return row;
             }

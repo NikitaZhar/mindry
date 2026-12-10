@@ -152,7 +152,7 @@ dialog.fit form { flex: 1; min-height: 0; display: flex; flex-direction: column;
 .dialog-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
 .dialog-head h2 { margin: 0; }
 .dialog-head .checkbox, .dialog-head .hint { margin: 0; }
-.dialog-head .pane-toggle { flex: 1; }
+.dialog-head .pane-toggle { flex: 1; min-width: 0; }   /* min-width: 0 — строка пометок может сжаться (§164) */
 dialog.fit .editor { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
 dialog.fit .actions { margin-top: 12px; }
 /* Колонки — ровно пополам: длинное имя файла книги в «Оригинале» не раздвигает колонку (minmax(0, …), §158). */
@@ -179,12 +179,14 @@ dialog.fit .actions { margin-top: 12px; }
 
 /* Колонка «Оригинал» редактора (§86): страница PDF по ширине колонки, рамка выделения и подсветка строки поверх. */
 .pane-toggle { display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
-/* Пометки «проверить» (§90, §92): число и «Следующая» над редактором — к месту в тексте и странице оригинала. */
-.doubts { display: flex; align-items: center; gap: 8px; margin-right: auto; font-size: 13px; }
+/* Пометки «проверить» (§90, §92): число и «Следующая» над редактором — к месту в тексте и странице оригинала.
+   Строка — всегда в одну линию (§164): число и кнопки не переносятся, надпись обрезается многоточием, целиком — при
+   наведении (title). */
+.doubts { display: flex; align-items: center; gap: 8px; margin-right: auto; font-size: 13px; min-width: 0; flex: 1 1 auto; }
 .doubts[hidden] { display: none; }
-.doubts .doubts-title { font-weight: 600; color: var(--danger); align-self: center; }
-.doubts button { padding: 2px 8px; font-size: 13px; }
-.doubts .doubts-note { color: var(--muted); }
+.doubts .doubts-title { font-weight: 600; color: var(--danger); align-self: center; white-space: nowrap; }
+.doubts button { padding: 2px 8px; font-size: 13px; white-space: nowrap; flex: none; }
+.doubts .doubts-note { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }   /* подсказка — цветом текста, не бледной (§165) */
 .pane-toggle button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 /* Переключатель колонки — компактно, как кнопки пометок рядом (§158). */
 .pane-toggle > button { padding: 4px 12px; font-size: 14px; }

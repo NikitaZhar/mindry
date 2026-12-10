@@ -144,6 +144,11 @@ document.addEventListener('DOMContentLoaded', () => {
             preview.addEventListener(name, () => leader = preview, {passive: true}));
         editor.addEventListener('scroll', () => leader === editor && sync());
         preview.addEventListener('scroll', () => leader === preview && sync());
+        // «Следующая» прокрутила поле к пометке (§163) — предпросмотр идёт за полем, даже если мышь была над ним.
+        editor.addEventListener('preview-follow', () => {
+            leader = editor;
+            sync();
+        });
         editor.addEventListener('input', () => {
             clearTimeout(timer);
             timer = setTimeout(refresh, PREVIEW_DELAY_MS);
@@ -873,6 +878,7 @@ document.addEventListener('DOMContentLoaded', () => {
         let origin = null;          // начало рамки, пока кнопка мыши нажата
         let frameBox = null;        // рамка: {left, top, width, height} в точках экрана от угла страницы
         let framePoints = null;     // та же рамка в точках PDF и её страница: переживает перерисовку (§157)
+        let pendingMark = null;     // пометка «Следующей» при предпросмотре: {number, quote} — для «Оригинала» (§163)
 
         const readNote = () => read < (doc?.numPages ?? 0) ? ' (прочитано ' + read + ' из ' + doc.numPages + ' стр.)' : '';
 
@@ -1070,7 +1076,13 @@ document.addEventListener('DOMContentLoaded', () => {
             pane.hidden = !original;
             preview.hidden = original;
             toggle.querySelectorAll('[data-pane]').forEach(each => each.setAttribute('aria-pressed', String(each === button)));
-            if (original && doc) {
+            if (original && doc && pendingMark) {
+                // Пометка, выбранная «Следующей» при предпросмотре (§163), — её страница и первые слова.
+                const {number, quote} = pendingMark;
+                pendingMark = null;
+                lastProbe = null;
+                showQuote(number, quote);
+            } else if (original && doc) {
                 lastProbe = null;   // ширина колонки могла смениться — страница рисуется заново, затем синхронизация
                 show(current).then(syncNow);
             } else if (original && linkable) {
@@ -1102,6 +1114,7 @@ document.addEventListener('DOMContentLoaded', () => {
             texts = [];
             read = 0;
             lastProbe = null;
+            pendingMark = null;     // книга открывается на странице пометки (startPage) — запомненная больше не нужна
             await show(Number(pane.dataset.startPage) || storedPage() || 1);
             status.textContent = 'Книга открыта: текст страниц читается для синхронизации.';
             readTexts(reading);
@@ -1259,8 +1272,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         insert.addEventListener('click', async () => {
-            const start = editor.selectionStart;
-            const end = editor.selectionEnd;
+            const {start, end} = replaceRange(editor.value, editor.selectionStart, editor.selectionEnd);
             enableActions(false);
             try {
                 await uploadImage(editor, await crop(frameBox), start, end);
@@ -1273,8 +1285,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // «Распознать» (§156): таблица встаёт вместо выделенного (пометки, выделенной «Следующей») и остаётся
         // выделенной, рамка — на месте: не устроила — «Вставить как картинку» заменит таблицу картинкой.
         recognize.addEventListener('click', async () => {
-            const start = editor.selectionStart;
-            const end = editor.selectionEnd;
+            const {start, end} = replaceRange(editor.value, editor.selectionStart, editor.selectionEnd);
             let table;
             try {
                 const viewport = page.getViewport({scale});
@@ -1293,17 +1304,17 @@ document.addEventListener('DOMContentLoaded', () => {
             status.textContent = 'Таблица вставлена и выделена. Не устраивает — «Вставить как картинку» заменит её.';
         });
 
-        // Пометка «проверить» открыта из списка над редактором — колонка «Оригинал» на её странице (без файла — откроется
-        // на ней, когда файл выбран).
+        // Пометка «проверить» открыта из списка над редактором. Справа предпросмотр (§163) — он остаётся, а страница
+        // пометки запоминается: «Оригинал», открытый потом, откроется на ней. Справа «Оригинал» — сразу её страница (без
+        // файла — откроется на ней, когда файл выбран).
         pane.addEventListener('original-page', event => {
             const {page: number, quote} = event.detail;
             pane.dataset.startPage = number;
             if (pane.hidden) {
-                pane.hidden = false;
-                preview.hidden = true;
-                toggle.querySelectorAll('[data-pane]').forEach(each =>
-                    each.setAttribute('aria-pressed', String(each.dataset.pane === 'original')));
+                pendingMark = {number, quote};
+                return;
             }
+            pendingMark = null;
             if (doc) {
                 lastProbe = null;
                 showQuote(number, quote);
@@ -1330,6 +1341,23 @@ document.addEventListener('DOMContentLoaded', () => {
 const DOUBT = /<!-- проверить: (?:стр\. (\d+) — )?(.+?): «([^»\n]*)»(?: -->|\n([\s\S]*?)\n-->)/g;
 const DOUBT_DELAY_MS = 500;
 const DOUBT_MISSING = 'строки нет в тексте';   // PdfDoubts.MISSING
+/** Текст вставлен картинкой (Doubt.PICTURED; «текст картинкой» — пометки, сохранённые до §165, с текстом внутри). */
+const DOUBT_PICTURED = /^текст (?:вставлен )?картинкой/;
+/** Картинка в начале куска текста (после пустых строк): ![подпись](адрес). */
+const LEADING_PICTURE = /^\s*!\[[^\]]*\]\([^)]*\)/;
+
+/**
+ * Что заменяет вставка из «Оригинала» — «Распознать», «Вставить как картинку» (§168): выделенное в тексте; выделена
+ * пометка «текст вставлен картинкой» («Следующей») — пометка вместе с картинкой сразу после неё: распознанная таблица
+ * или новая картинка встаёт вместо прежней картинки, пометка удаляется.
+ *
+ * @return {start, end} — кусок текста поля
+ */
+function replaceRange(text, start, end) {
+    const match = Array.from(text.matchAll(DOUBT)).find(each => each.index === start && each.index + each[0].length === end);
+    const picture = match && DOUBT_PICTURED.test(match[2]) ? LEADING_PICTURE.exec(text.slice(end)) : null;
+    return {start, end: picture ? end + picture[0].length : end};
+}
 
 /**
  * Есть ли строка книги в тексте — по словам, без разметки Markdown: курсив и жирный внутри слова («balance*s*»), код
@@ -1344,6 +1372,12 @@ function containsLine(text, line) {
 function doubtFix(text, match) {
     const [marker, , reason, quote, fix] = match;
     const end = match.index + marker.length;
+    if (DOUBT_PICTURED.test(reason)) {
+        // «Оставить картинкой» (§165): пометка снимается вместе с текстом внутри (если он есть), картинка остаётся; пустая
+        // строка после пометки — тоже, чтобы не оставалось двух подряд.
+        const blank = text.startsWith('\n\n', end) && text.slice(0, match.index).endsWith('\n\n') ? 2 : 0;
+        return {from: match.index, to: end + blank, insert: '', note: 'Пометка снята — картинка осталась.'};
+    }
     if (fix !== undefined && reason.startsWith(DOUBT_MISSING) && containsLine(text.replace(DOUBT, ' '), fix)) {
         return {from: match.index, to: end, insert: '', note: 'Строка уже есть в тексте — пометка снята, текст не менялся.'};
     }
@@ -1385,11 +1419,47 @@ document.addEventListener('DOMContentLoaded', () => {
         [next, fix].forEach(button => button.type = 'button');
         list.append(count, next, fix, note);
         let timer;
-        // «Исправить» доступна только у пометки, выделенной «Следующей» (§115): после исправления — недоступна, к
+        /** Надпись справа от кнопок — в одну строку (app.css, §164); целиком — при наведении. */
+        const setNote = text => {
+            note.textContent = text;
+            note.title = text;
+        };
+        // «Исправить» доступна только у пометки, выделенной «Следующей» (§115), и только если у неё есть готовое
+        // исправление (§164): иначе исправлять нечем — исправляют в «Оригинале». После исправления — недоступна, к
         // следующей пометке ведёт «Следующая».
         const selected = () => Array.from(editor.value.matchAll(DOUBT)).find(each => each.index === editor.selectionStart
             && each.index + each[0].length === editor.selectionEnd);
-        const refresh = () => fix.disabled = !selected();
+        const fixable = match => Boolean(match && doubtFix(editor.value, match));
+        const preview = document.getElementById(editor.dataset.preview);
+        const lineAt = offset => editor.value.slice(0, offset).split('\n').length - 1;
+        // Что исправит «Исправить» — подсвечено в предпросмотре жёлтым, как блок после правки (.edited, §97; §168): блоки,
+        // которые начинаются в исправляемом куске; нет таких (пометку предпросмотр не показывает) — у текста картинкой
+        // картинка после пометки, у остальных — блок, где начинается кусок (абзац, где нет строки или стоит сноска).
+        const highlight = match => {
+            preview?.querySelectorAll('.edited').forEach(block => block.classList.remove('edited'));
+            const change = fixable(match) ? doubtFix(editor.value, match) : null;
+            if (!preview || !change) {
+                return;
+            }
+            const blocks = Array.from(preview.querySelectorAll('[data-line]')).filter(block => !block.closest('.footnotes'));
+            const from = lineAt(change.from);
+            const to = lineAt(Math.max(change.from, change.to - 1));
+            let chosen = blocks.filter(block => Number(block.dataset.line) >= from && Number(block.dataset.line) <= to);
+            if (chosen.length === 0) {
+                const near = DOUBT_PICTURED.test(match[2])
+                    ? blocks.find(block => Number(block.dataset.line) > to)
+                    : blocks.findLast(block => Number(block.dataset.line) <= from);
+                chosen = near ? [near] : [];
+            }
+            chosen.forEach(block => block.classList.add('edited'));
+        };
+        // Кнопка называется по действию (§165): у текста картинкой исправление — оставить картинку.
+        const refresh = () => {
+            const match = selected();
+            fix.disabled = !fixable(match);
+            fix.textContent = match && DOUBT_PICTURED.test(match[2]) ? 'Оставить картинкой' : 'Исправить';
+            highlight(match);
+        };
         const render = () => {
             const total = Array.from(editor.value.matchAll(DOUBT)).length;
             list.hidden = total === 0;
@@ -1398,10 +1468,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const select = match => {
             editor.focus();
             editor.setSelectionRange(match.index, match.index + match[0].length);
-            note.textContent = '';
+            setNote(fixable(match) ? '' : 'Исправить нечем — обведите место в «Оригинале»');
             refresh();
             const line = editor.value.slice(0, match.index).split('\n').length - 1;
             editor.scrollTop = Math.max(0, (lineOffsets(editor)[line] || 0) - editor.clientHeight / 3);
+            editor.dispatchEvent(new CustomEvent('preview-follow'));
             if (match[1] && pane) {
                 pane.dispatchEvent(new CustomEvent('original-page', {detail: {page: Number(match[1]), quote: match[3]}}));
             }
@@ -1417,19 +1488,15 @@ document.addEventListener('DOMContentLoaded', () => {
         next.addEventListener('click', goNext);
         fix.addEventListener('click', () => {
             const match = selected();
-            if (!match) {
+            if (!fixable(match)) {
                 refresh();
                 return;
             }
             const change = doubtFix(editor.value, match);
-            if (!change) {
-                note.textContent = 'Готового исправления нет — поправьте по оригиналу и удалите пометку.';
-                return;
-            }
             insertText(editor, change.from, change.to, change.insert);
-            // Вставленное — выделено: видно, что встало в текст; страница книги уже открыта «Следующей».
+            // Вставленное — выделено: видно, что встало в текст; предпросмотр обновится по вводу (input).
             editor.setSelectionRange(change.from, change.from + change.insert.length);
-            note.textContent = change.insert ? 'Вставлено и выделено — сверьте место с оригиналом.' : change.note;
+            setNote(change.insert ? 'Вставлено и выделено — сверьте с предпросмотром и оригиналом.' : change.note);
             refresh();
             render();
         });
