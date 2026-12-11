@@ -71,8 +71,9 @@ mvn spring-boot:run      # приложение на http://localhost:8080 (др
 
 Параметры подключения меняются переменными окружения `MINDRY_DB_PORT`, `MINDRY_DB_USER`, `MINDRY_DB_PASSWORD`, `MINDRY_PORT`
 (значения по умолчанию — в `src/main/resources/application.yml` и `compose.yaml`).
-Разбор фрагмента PDF выбирается в `application.yml`: `mindry.pdf.parser: old` — нынешний (по умолчанию), `new` — новый,
-таблицы и рисунки — пометкой и картинкой под ней, пометок сомнений пока нет (переход — `docs/next-step.md`).
+Разбор фрагмента PDF выбирается в `application.yml`: `mindry.pdf.parser: new` — новый (по умолчанию; профиль книги
+хранится у источника, таблицы и рисунки — пометкой и картинкой под ней), `old` — прежний, запасной путь для книг с
+таблицами без сетки (Boyarsky 829) и кодом по фону строки (переход — `docs/next-step.md`).
 Импорт обращается к `learn.microsoft.com` — приложению нужен выход в интернет.
 
 ## Документы

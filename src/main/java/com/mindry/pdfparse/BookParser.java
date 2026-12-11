@@ -16,8 +16,8 @@ import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
 
 /**
- * Новый разбор книги PDF (правила разбора PDF §0, технический проект §5а): профиль по всем страницам файла, затем
- * шесть обязательных объектов на страницах фрагмента. Сделано: абзацы и заголовки ({@link ParagraphAssembler}).
+ * Новый разбор книги PDF (правила разбора PDF §0, технический проект §5а): профиль по всем страницам файла
+ * ({@link #profile}; импорт хранит его у источника, §183), затем шесть обязательных объектов на страницах фрагмента. Сделано: абзацы и заголовки ({@link ParagraphAssembler}).
  * Закладки PDF ({@link Bookmarks}) — опора заголовков.
  */
 public final class BookParser {
@@ -42,6 +42,8 @@ public final class BookParser {
     public static final String FIGURE_LINK = "figure:";
 
     /**
+     * Профиль и текст фрагмента за одно чтение файла — для прогона на книге ({@code BookParseRun}).
+     *
      * @param pdf  содержимое файла
      * @param from первая страница фрагмента, с 1
      * @param to   последняя страница включительно
@@ -49,28 +51,82 @@ public final class BookParser {
      * @param dpi  разрешение картинок артефактов ({@code mindry.pdf.image-dpi})
      * @return профиль книги, текст фрагмента и картинки его артефактов
      * @throws IOException              если файл не читается
+     * @throws IllegalStateException    если профиль не строится (в файле нет текста)
      * @throws IllegalArgumentException если страниц с такими номерами в файле нет
      */
     public static Result parse(byte[] pdf, int from, int to, List<Pattern> junk, float dpi) throws IOException {
         try (PDDocument document = Loader.loadPDF(pdf)) {
-            int count = document.getNumberOfPages();
-            if (from < 1 || to > count || from > to) {
-                throw new IllegalArgumentException("В файле страницы 1–" + count + "; указано " + from + "–" + to);
-            }
-            Map<Integer, List<Bookmark>> bookmarks = Bookmarks.read(document);
-            ProfileBuilder builder = new ProfileBuilder();
-            for (int number = 1; number <= count; number++) {
-                builder.add(page(document, number, bookmarks));
-            }
-            BookProfile profile = builder.build();
-            List<PageText> pages = new ArrayList<>();
-            PDFRenderer renderer = new PDFRenderer(document);
-            List<byte[]> figures = new ArrayList<>();
-            for (int number = from; number <= to; number++) {
-                pages.add(pictured(page(document, number, bookmarks), renderer, dpi, figures));
-            }
-            return new Result(profile, ParagraphAssembler.markdown(pages, profile, junk), List.copyOf(figures));
+            return fragment(document, profile(document), new Pages(from, to), junk, dpi);
         }
+    }
+
+    /**
+     * Текст фрагмента по готовому профилю книги — сохранённому у источника (§183) или построенному {@link #profile}.
+     *
+     * @param pdf     содержимое файла
+     * @param profile профиль этого файла
+     * @param pages   страницы фрагмента: первая и последняя включительно, с 1
+     * @param junk    шаблоны строк-мусора
+     * @param dpi     разрешение картинок артефактов ({@code mindry.pdf.image-dpi})
+     * @return тот же профиль, текст фрагмента и картинки его артефактов
+     * @throws IOException              если файл не читается
+     * @throws IllegalArgumentException если страниц с такими номерами в файле нет
+     */
+    public static Result parse(byte[] pdf, BookProfile profile, Pages pages, List<Pattern> junk, float dpi)
+            throws IOException {
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            return fragment(document, profile, pages, junk, dpi);
+        }
+    }
+
+    /**
+     * Страницы фрагмента.
+     *
+     * @param from первая, с 1
+     * @param to   последняя включительно
+     */
+    public record Pages(int from, int to) {
+    }
+
+    /**
+     * @param pdf содержимое файла
+     * @return профиль книги по всем страницам файла
+     * @throws IOException           если файл не читается
+     * @throws IllegalStateException если профиль не строится (в файле нет текста — скан)
+     */
+    public static BookProfile profile(byte[] pdf) throws IOException {
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            return profile(document);
+        }
+    }
+
+    /** @return профиль книги по всем страницам документа */
+    private static BookProfile profile(PDDocument document) throws IOException {
+        Map<Integer, List<Bookmark>> bookmarks = Bookmarks.read(document);
+        ProfileBuilder builder = new ProfileBuilder();
+        for (int number = 1; number <= document.getNumberOfPages(); number++) {
+            builder.add(page(document, number, bookmarks));
+        }
+        return builder.build();
+    }
+
+    /** @return текст страниц фрагмента по профилю и картинки их артефактов */
+    private static Result fragment(PDDocument document, BookProfile profile, Pages fragment, List<Pattern> junk,
+            float dpi) throws IOException {
+        int count = document.getNumberOfPages();
+        int from = fragment.from();
+        int to = fragment.to();
+        if (from < 1 || to > count || from > to) {
+            throw new IllegalArgumentException("В файле страницы 1–" + count + "; указано " + from + "–" + to);
+        }
+        Map<Integer, List<Bookmark>> bookmarks = Bookmarks.read(document);
+        List<PageText> pages = new ArrayList<>();
+        PDFRenderer renderer = new PDFRenderer(document);
+        List<byte[]> figures = new ArrayList<>();
+        for (int number = from; number <= to; number++) {
+            pages.add(pictured(page(document, number, bookmarks), renderer, dpi, figures));
+        }
+        return new Result(profile, ParagraphAssembler.markdown(pages, profile, junk), List.copyOf(figures));
     }
 
     /**

@@ -58,6 +58,77 @@ class TablesTest {
         });
     }
 
+    /**
+     * Boyarsky 829 (§187): таблица только на линейках одной ширины — над шапкой, под шапкой, внизу; две таблицы под
+     * линейками той же ширины делит подпись второй (между линейками нет её столбцов). Пометкой, без сборки.
+     */
+    @Test
+    void ruledTablesAreFoundAndSplitByCaption() {
+        List<Glyph> glyphs = new ArrayList<>();
+        for (float top : new float[] {85, 170}) {
+            glyphs.addAll(Lines.join(Lines.body("Option", 50, top + 15), Lines.body("Description", 200, top + 15)).glyphs());
+            glyphs.addAll(Lines.join(Lines.line("-cp", 50, top + 35, Lines.MONO), Lines.body("Location", 200, top + 35))
+                    .glyphs());
+            glyphs.addAll(Lines.join(Lines.line("-d", 50, top + 55, Lines.MONO), Lines.body("Directory", 200, top + 55))
+                    .glyphs());
+        }
+        glyphs.addAll(Lines.body("TABLE 1.3 Important options", 50, 160).glyphs());
+        List<Area> shapes = new ArrayList<>();
+        for (float rule : new float[] {85, 105, 145, 170, 190, 230}) {
+            shapes.add(new Area(45, rule, 200, rule));
+            shapes.add(new Area(200, rule, 550, rule));
+        }
+
+        List<Artifact> found = Tables.find(glyphs, shapes, WIDTH, HEIGHT);
+
+        assertThat(found).extracting(Artifact::area).containsExactly(new Area(45, 85, 550, 145), new Area(45, 170, 550, 230));
+        assertThat(found).allSatisfy(table -> assertThat(table.markdown()).isEmpty());
+    }
+
+    /** Mughal (§187): таблица полосами строк, столбцы — кодом (таблица истинности) — таблица, пометкой. */
+    @Test
+    void stripedRegionWithCodeColumnsIsTableMarkOnly() {
+        List<Glyph> glyphs = new ArrayList<>();
+        for (float bottom : new float[] {100, 120, 140, 160}) {
+            glyphs.addAll(Lines.join(Lines.line("x y", 50, bottom, Lines.MONO), Lines.line("AND", 200, bottom, Lines.MONO))
+                    .glyphs());
+        }
+        List<Area> shapes = List.of(new Area(45, 85, 550, 165), new Area(45, 105, 550, 125), new Area(45, 145, 550, 165));
+
+        assertThat(Tables.find(glyphs, shapes, WIDTH, HEIGHT)).singleElement().satisfies(table -> {
+            assertThat(table.area()).isEqualTo(new Area(45, 85, 550, 165));
+            assertThat(table.markdown()).isEmpty();
+        });
+    }
+
+    /**
+     * §187: между линейками одной ширины — список с отступами (Boyarsky 830, «OCP Exam Objectives») или со знаками
+     * пунктов (Pro Spring) и фон строк кода
+     * подряд разной длины (Mughal) — не таблицы: второго столбца внутри строк нет, полосы не чередуются со строками.
+     */
+    @Test
+    void listBetweenRulesAndCodeLineBackgroundsAreNotTables() {
+        List<Glyph> glyphs = new ArrayList<>();
+        glyphs.addAll(Lines.body("OCP EXAM OBJECTIVES", 50, 100).glyphs());
+        glyphs.addAll(Lines.body("Handling values", 104, 120).glyphs());
+        glyphs.addAll(Lines.body("Use primitives", 130, 140).glyphs());
+        glyphs.addAll(Lines.body("Evaluate expressions", 130, 160).glyphs());
+        for (float bottom : new float[] {300, 321, 342}) {
+            glyphs.addAll(Lines.join(Lines.line("x", 65, bottom, Lines.MONO), Lines.line("y", 300, bottom, Lines.MONO))
+                    .glyphs());
+        }
+        // Заметка со списком между линейками (Pro Spring): текст после маркера «•» — не второй столбец.
+        for (float bottom : new float[] {220, 240}) {
+            glyphs.addAll(Lines.join(Lines.body("\u2022", 65, bottom), Lines.body("Instantiate a context", 83, bottom))
+                    .glyphs());
+        }
+        List<Area> shapes = List.of(new Area(45, 85, 550, 85), new Area(45, 170, 550, 170),
+                new Area(45, 200, 550, 200), new Area(45, 260, 550, 260),
+                new Area(61, 284, 421, 303), new Area(61, 305, 269, 324), new Area(61, 326, 421, 345));
+
+        assertThat(Tables.find(glyphs, shapes, WIDTH, HEIGHT)).isEmpty();
+    }
+
     @Test
     void framedProseListingAndNarrowCodeBackgroundAreNotTables() {
         // Врезка в рамке: отступ первой строки меньше трёх размеров шрифта; код с комментарием справа — моноширинный;

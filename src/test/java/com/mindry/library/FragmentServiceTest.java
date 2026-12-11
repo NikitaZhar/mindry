@@ -42,24 +42,24 @@ class FragmentServiceTest {
 
     private FragmentService service(String parser) {
         return new FragmentService(reader, sources, mock(AssetRepository.class),
-                new PdfProperties(MAX, 120, List.of(), parser));
+                new PdfProperties(MAX, 120, List.of(), parser), mock(PdfProfiles.class));
     }
 
     @Test
-    void withoutSettingOrOldTheCurrentParserReads() {
+    void oldReadsByCurrentParser() {
         when(reader.read(any(), anyInt(), anyInt())).thenThrow(new PdfException("В файле страницы 1–5; указано 7–7"));
 
-        for (String parser : new String[] {null, "old"}) {
-            assertThatThrownBy(() -> service(parser).convert(SOURCE, NOT_PDF, 7, 7)).isInstanceOf(ImportException.class)
-                    .hasMessage("В файле страницы 1–5; указано 7–7");
-        }
-        verify(reader, times(2)).read(NOT_PDF, 7, 7);
+        assertThatThrownBy(() -> service(PdfProperties.OLD_PARSER).convert(SOURCE, NOT_PDF, 7, 7))
+                .isInstanceOf(ImportException.class).hasMessage("В файле страницы 1–5; указано 7–7");
+        verify(reader, times(1)).read(NOT_PDF, 7, 7);
     }
 
     @Test
-    void newParserDoesNotUseCurrentOne() {
-        assertThatThrownBy(() -> service(PdfProperties.NEW_PARSER).convert(SOURCE, NOT_PDF, 1, 0))
-                .isInstanceOf(ImportException.class).hasMessageStartingWith("Файл не читается как PDF: ");
+    void withoutSettingOrNewTheNewParserReads() {
+        for (String parser : new String[] {null, PdfProperties.NEW_PARSER}) {
+            assertThatThrownBy(() -> service(parser).convert(SOURCE, NOT_PDF, 1, 0))
+                    .isInstanceOf(ImportException.class).hasMessageStartingWith("Файл не читается как PDF: ");
+        }
         verify(reader, never()).read(any(), anyInt(), anyInt());
     }
 

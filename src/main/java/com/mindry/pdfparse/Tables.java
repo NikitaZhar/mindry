@@ -2,6 +2,7 @@ package com.mindry.pdfparse;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -22,7 +23,18 @@ import java.util.stream.Collectors;
  *   строки или после просвета шире {@link #CELL_GAP_SIZES} размера. Рамка врезки с абзацами (отступ первой строки
  *   меньше), листинг на фоне (моноширинный) и строки кода в строке на фоне (уже области) — не таблицы.</li>
  * </ul>
- * Таблица с нарисованной сеткой — сразу таблицей Markdown ({@link TableText}, §158), прочие — пометкой. Область с
+ * <b>Таблица на линейках</b> (§187, Boyarsky 829): горизонтальные линейки одной ширины (не уже {@link #WIDTH_SHARE}
+ * страницы) одна под другой — над шапкой, под шапкой, внизу; вертикальных линий и заливки нет. Полосы между соседними
+ * линейками, где есть начала второго столбца — после просвета внутри строки, не в начале строки (список и абзацы врезки
+ * между линейками — не таблица), — на тех же местах, что в соседней полосе, — одна таблица (подпись следующей
+ * таблицы между линейками той же ширины делит их: её столбцов там нет); в ней второй столбец, как выше. Только пометкой с
+ * картинкой.
+ * <p><b>Таблица полосами</b> (§187, Mughal: ключевые слова, таблицы истинности): область, где полосы во всю её ширину
+ * высотой в строку (не выше {@link #STRIPE_SIZES} размеров шрифта) чередуются с незалитыми строками той же высоты, —
+ * таблица и без второго столбца обычным шрифтом (столбцы кодом); листинг на фоне — одна заливка, фон строк кода —
+ * полосы подряд, справки API — полосы через несколько строк. Только
+ * пометкой с картинкой: решение владельца 11.12 — распознавать не нужно, исправляется вручную.
+ * <p>Таблица с нарисованной сеткой — сразу таблицей Markdown ({@link TableText}, §158), прочие — пометкой. Область с
  * нарисованной сеткой ({@link TableText#hasGrid}) — таблица и без второго столбца обычным шрифтом (§176: столбцы кодом —
  * Boyarsky, таблица 1.1 «Setup procedure by operating system»), но только пометкой с картинкой: сеткой нарисованы и
  * рисунки (Lauret).
@@ -57,6 +69,21 @@ final class Tables {
     private static final float QUOTE_SPACE_SIZES = 0.15f;
     /** Слов в цитате пометки. */
     private static final int QUOTE_WORDS = 8;
+    /** Линейка — нарисованный путь не выше стольких пунктов. */
+    private static final float RULE_HEIGHT = 2;
+    /** Линейки одной ширины — края не дальше стольких пунктов. */
+    private static final float RULE_ALIGN = 3;
+    /** Полоса строки таблицы — не выше стольких размеров шрифта (Mughal: 24 pt при тексте 10). */
+    private static final float STRIPE_SIZES = 3;
+    /**
+     * Полосы строк чередуются с незалитыми строками: просвет между соседними полосами — высота полосы с допуском этой
+     * доли (Mughal: 24 и 23 pt); подряд без просвета — фон строк кода, через несколько строк — справки API (§187).
+     */
+    private static final float ROW_MATCH_SHARE = 0.5f;
+    /** Знаки пунктов списка: текст после такого знака в начале строки — не ячейка таблицы на линейках. */
+    private static final Set<String> ITEM_MARKS = Set.of("\u2022", "\u25A0", "\u25AA", "\u25CF", "\u25E6", "\u2013");
+    /** Найденная таблица задевает другую, если они перекрываются больше чем на столько пунктов (общий край — нет). */
+    private static final float OVERLAP = 1;
 
     private Tables() {
     }
@@ -79,14 +106,17 @@ final class Tables {
             if (lines.size() < MIN_COLUMN_LINES) {
                 continue;
             }
-            boolean column = hasColumn(lines, region);
-            // Найдена только по сетке (§176) — пометкой с картинкой, без сборки: сеткой нарисованы и рисунки (Lauret,
-            // рисунки 2.2, 3.8, 4.15 — «канвасы»), собранные в таблицу Markdown, они стали бы мусором без пометки.
-            if (column || TableText.hasGrid(group, region, lines.getFirst().glyphs().getFirst().size())) {
+            boolean column = hasColumn(lines, region, false);
+            float size = lines.getFirst().glyphs().getFirst().size();
+            // Найдена только по сетке (§176) или по полосам строк (§187) — пометкой с картинкой, без сборки: сеткой
+            // нарисованы и рисунки (Lauret, рисунки 2.2, 3.8, 4.15 — «канвасы»), собранные в таблицу Markdown, они стали
+            // бы мусором без пометки.
+            if (column || TableText.hasGrid(group, region, size) || striped(group, region, size)) {
                 found.add(new Artifact(Artifact.TABLE, region, quote(lines),
                         column ? TableText.markdown(lines, group, region).orElse("") : ""));
             }
         }
+        ruled(glyphs, shapes, width, found);
         found.sort((a, b) -> Float.compare(a.area().top(), b.area().top()));
         return found;
     }
@@ -139,17 +169,139 @@ final class Tables {
         group[root(group, first)] = root(group, second);
     }
 
-    /** @return в строках области есть второй столбец (см. описание класса) */
-    private static boolean hasColumn(List<TextLine> lines, Area region) {
+    /**
+     * @return в области две соседние полосы строк во всю её ширину, между которыми незалитая строка той же высоты
+     *         ({@link #ROW_MATCH_SHARE}) и нет других фигур (таблица полосами, §187)
+     */
+    private static boolean striped(List<Area> group, Area region, float size) {
+        List<Area> stripes = group.stream().filter(shape -> Math.abs(shape.x0() - region.x0()) <= TOUCH
+                && Math.abs(shape.x1() - region.x1()) <= TOUCH && shape.height() > RULE_HEIGHT
+                && shape.height() <= STRIPE_SIZES * size).sorted(Comparator.comparingDouble(Area::top)).toList();
+        for (int index = 0; index + 1 < stripes.size(); index++) {
+            Area upper = stripes.get(index);
+            Area lower = stripes.get(index + 1);
+            float gap = lower.top() - upper.bottom();
+            if (Math.abs(gap - upper.height()) <= ROW_MATCH_SHARE * upper.height() && group.stream().noneMatch(shape ->
+                    shape.top() >= upper.bottom() - TOUCH && shape.bottom() <= lower.top() + TOUCH)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Таблицы на линейках (§187) — в {@code found}, если не задевают уже найденные: полосы между линейками одной ширины,
+     * где начала второго столбца на тех же местах, что в соседней полосе, — одна таблица, если в ней второй столбец.
+     */
+    private static void ruled(List<Glyph> glyphs, List<Area> shapes, float width, List<Artifact> found) {
+        for (List<Area> stack : stacks(rules(shapes, width))) {
+            List<TextLine> run = new ArrayList<>();
+            Area area = null;
+            Set<Integer> columns = Set.of();
+            for (int index = 0; index + 1 < stack.size(); index++) {
+                Area band = new Area(stack.get(index).x0(), stack.get(index).top(), stack.get(index).x1(),
+                        stack.get(index + 1).bottom());
+                List<TextLine> lines = TextLine.of(glyphs.stream().filter(glyph -> inside(glyph, band)).toList());
+                Set<Integer> keys = starts(lines, band, true).keySet();
+                Set<Integer> previous = columns;
+                if (area != null && !keys.isEmpty() && keys.stream().anyMatch(key -> previous.contains(key - 1)
+                        || previous.contains(key) || previous.contains(key + 1))) {
+                    run.addAll(lines);
+                    area = area.union(band);
+                    Set<Integer> joined = new HashSet<>(columns);
+                    joined.addAll(keys);
+                    columns = joined;
+                    continue;
+                }
+                addRuled(run, area, found);
+                run = new ArrayList<>(lines);
+                area = keys.isEmpty() ? null : band;
+                columns = keys;
+            }
+            addRuled(run, area, found);
+        }
+    }
+
+    /** Полосы линеек {@code area} со строками {@code lines} — таблица, если в них второй столбец и она не задевает найденные. */
+    private static void addRuled(List<TextLine> lines, Area area, List<Artifact> found) {
+        if (area != null && hasColumn(lines, area, true)
+                && found.stream().noneMatch(table -> table.area().touches(area, -OVERLAP))) {
+            found.add(new Artifact(Artifact.TABLE, area, quote(lines), ""));
+        }
+    }
+
+    /** @return горизонтальные линейки не уже {@link #WIDTH_SHARE} страницы: отрезки на одной высоте встык — одна линейка */
+    private static List<Area> rules(List<Area> shapes, float width) {
+        List<Area> thin = shapes.stream().filter(shape -> shape.height() <= RULE_HEIGHT && shape.width() > 0)
+                .sorted(Comparator.comparingDouble(Area::top).thenComparingDouble(Area::x0)).toList();
+        List<Area> merged = new ArrayList<>();
+        for (Area segment : thin) {
+            Area last = merged.isEmpty() ? null : merged.getLast();
+            if (last != null && Math.abs(last.top() - segment.top()) <= TOUCH && segment.x0() <= last.x1() + TOUCH) {
+                merged.set(merged.size() - 1, last.union(segment));
+            } else {
+                merged.add(segment);
+            }
+        }
+        return merged.stream().filter(rule -> rule.width() >= WIDTH_SHARE * width).toList();
+    }
+
+    /** @return линейки одной ширины (края не дальше {@link #RULE_ALIGN}) сверху вниз; одиночные — без них */
+    private static List<List<Area>> stacks(List<Area> rules) {
+        List<List<Area>> stacks = new ArrayList<>();
+        for (Area rule : rules) {
+            stacks.stream().filter(stack -> Math.abs(stack.getFirst().x0() - rule.x0()) <= RULE_ALIGN
+                    && Math.abs(stack.getFirst().x1() - rule.x1()) <= RULE_ALIGN).findFirst()
+                    .ifPresentOrElse(stack -> stack.add(rule), () -> stacks.add(new ArrayList<>(List.of(rule))));
+        }
+        return stacks.stream().filter(stack -> stack.size() > 1).toList();
+    }
+
+    /**
+     * @param inner второй столбец — только куски после просвета внутри строки (таблица на линейках, §187)
+     * @return в строках области есть второй столбец (см. описание класса)
+     */
+    private static boolean hasColumn(List<TextLine> lines, Area region, boolean inner) {
         if (lines.size() < MIN_COLUMN_LINES) {
             return false;
         }
+        Map<Integer, Set<Integer>> starts = starts(lines, region, inner);
+        // На линейках столбец — по кускам внутри строк; строки его ячеек, перенесённые с начала строки, — тоже его
+        // (Pro Spring, таблица 4-2: описание в несколько строк).
+        Map<Integer, Set<Integer>> all = inner ? starts(lines, region, false) : starts;
+        for (int key : starts.keySet()) {
+            Set<Integer> column = near(all, key);
+            if (near(starts, key).size() >= MIN_COLUMN_LINES && column.size() >= MIN_COLUMN_LINES
+                    && column.size() >= COLUMN_LINE_SHARE * lines.size()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** @return строки, где кусок начинается на месте {@code key} или соседнем */
+    private static Set<Integer> near(Map<Integer, Set<Integer>> starts, int key) {
+        Set<Integer> column = new HashSet<>(starts.getOrDefault(key, Set.of()));
+        column.addAll(starts.getOrDefault(key - 1, Set.of()));
+        column.addAll(starts.getOrDefault(key + 1, Set.of()));
+        return column;
+    }
+
+    /**
+     * @return начала кусков текста не моноширинным шрифтом правее края области больше чем на {@link #INDENT_SIZES}
+     *         размера — место (в долях {@link #COLUMN_STEP_SIZES} размера) → номера строк; кусок начинается в начале
+     *         строки (если не {@code inner}) или после просвета шире {@link #CELL_GAP_SIZES} размера
+     */
+    private static Map<Integer, Set<Integer>> starts(List<TextLine> lines, Area region, boolean inner) {
         Map<Integer, Set<Integer>> starts = new HashMap<>();
         for (int index = 0; index < lines.size(); index++) {
             List<Glyph> glyphs = lines.get(index).glyphs();
             for (int at = 0; at < glyphs.size(); at++) {
                 Glyph glyph = glyphs.get(at);
-                boolean start = at == 0 || glyph.area().x0() - glyphs.get(at - 1).area().x1()
+                // Текст после знака пункта (одиночный знак {@link #ITEM_MARKS}) — не ячейка (Pro Spring, заметка со
+                // списком между линейками); «-» не знак: с него начинаются ячейки («-cp», «-d»).
+                boolean afterMarker = inner && at == 1 && ITEM_MARKS.contains(glyphs.getFirst().text().strip());
+                boolean start = at == 0 ? !inner : !afterMarker && glyph.area().x0() - glyphs.get(at - 1).area().x1()
                         > CELL_GAP_SIZES * Math.max(glyph.size(), glyphs.get(at - 1).size());
                 if (start && !Fonts.isMono(glyph.font()) && glyph.area().x0() - region.x0() > INDENT_SIZES * glyph.size()) {
                     starts.computeIfAbsent(Math.round(glyph.area().x0() / (COLUMN_STEP_SIZES * glyph.size())),
@@ -157,14 +309,6 @@ final class Tables {
                 }
             }
         }
-        for (Map.Entry<Integer, Set<Integer>> start : starts.entrySet()) {
-            Set<Integer> column = new HashSet<>(start.getValue());
-            column.addAll(starts.getOrDefault(start.getKey() - 1, Set.of()));
-            column.addAll(starts.getOrDefault(start.getKey() + 1, Set.of()));
-            if (column.size() >= MIN_COLUMN_LINES && column.size() >= COLUMN_LINE_SHARE * lines.size()) {
-                return true;
-            }
-        }
-        return false;
+        return starts;
     }
 }

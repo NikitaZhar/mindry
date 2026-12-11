@@ -14,15 +14,16 @@ import com.mindry.pdf.PdfPage;
 import com.mindry.pdf.PdfProperties;
 import com.mindry.pdf.PdfReader;
 import com.mindry.pdfparse.BookParser;
+import com.mindry.pdfparse.BookProfile;
 
 /**
  * Режим «Скопировать фрагмент»: страницы файла PDF становятся текстом Markdown для правки в редакторе.
  * Рисунки и таблицы сохраняются сразу — черновыми рисунками источника ({@link AssetRepository}); в тексте они
  * ссылками {@code /assets/N}. Раздел они получают, когда пользователь сохранит текст ({@link SectionService#importText}).
- * <p>Разбор — по {@code mindry.pdf.parser} (§171): нынешний ({@link PdfReader}, по умолчанию) или новый
- * ({@link BookParser}). Переход на новый — постепенный (§170): у нового на месте таблиц без сетки и рисунков — пометка
- * «проверить» и картинка под ней (§175); пометок сомнений пока нет; профиль книги он строит при каждом фрагменте по
- * всем страницам файла.
+ * <p>Разбор — по {@code mindry.pdf.parser} (§171): новый ({@link BookParser}, по умолчанию с §186) или
+ * прежний ({@link PdfReader}, {@code old} — запасной путь). Переход на новый — постепенный (§170): у нового на месте таблиц без сетки и рисунков — пометка
+ * «проверить» и картинка под ней (§175); из пометок сомнений — «сноска без текста» (§181); профиль книги — у
+ * источника ({@link PdfProfiles}, §183).
  */
 @Service
 public class FragmentService {
@@ -35,17 +36,20 @@ public class FragmentService {
     private final SourceRepository sources;
     private final AssetRepository assets;
     private final PdfProperties properties;
+    private final PdfProfiles profiles;
     private final List<Pattern> junk;
 
     /**
      * @param properties разбор ({@code mindry.pdf.parser}), страниц за один фрагмент ({@code mindry.pdf.max-pages}),
      *                   шаблоны строк-мусора книг ({@code mindry.pdf.junk-patterns}): водяные знаки, служебные надписи
      */
-    public FragmentService(PdfReader reader, SourceRepository sources, AssetRepository assets, PdfProperties properties) {
+    public FragmentService(PdfReader reader, SourceRepository sources, AssetRepository assets, PdfProperties properties,
+            PdfProfiles profiles) {
         this.reader = reader;
         this.sources = sources;
         this.assets = assets;
         this.properties = properties;
+        this.profiles = profiles;
         this.junk = properties.junkPatterns().stream().map(Pattern::compile).toList();
     }
 
@@ -80,13 +84,16 @@ public class FragmentService {
     }
 
     /**
-     * Новый разбор (§171): профиль по всем страницам файла, текст фрагмента; таблицы без сетки и рисунки — пометкой и
+     * Новый разбор (§171): профиль книги у источника (§183), текст фрагмента; таблицы без сетки и рисунки — пометкой и
      * картинкой под ней (§175).
      */
     private String parsed(long sourceId, byte[] pdf, int from, int to) {
         try {
-            int last = lastPage(from, to, BookParser.pageCount(pdf), properties.maxPages());
-            BookParser.Result result = BookParser.parse(pdf, from, last, junk, properties.imageDpi());
+            int pageCount = BookParser.pageCount(pdf);
+            int last = lastPage(from, to, pageCount, properties.maxPages());
+            BookProfile profile = profiles.of(sourceId, pdf, pageCount);
+            BookParser.Result result = BookParser.parse(pdf, profile, new BookParser.Pages(from, last), junk,
+                    properties.imageDpi());
             return withPictures(sourceId, result.markdown(), result.figures(), BookParser.FIGURE_LINK);
         } catch (IOException unreadable) {
             throw new ImportException("Файл не читается как PDF: " + unreadable.getMessage(), unreadable);

@@ -3,6 +3,7 @@ package com.mindry.pdfparse;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
@@ -25,6 +26,8 @@ import java.util.regex.Pattern;
  * <p>Блок кода (§142): строки кода подряд — блок {@code ```}; строка — по столбцам моноширинных букв от левого края кода
  * ({@link TextLine#codeText}); промежуток в два шага строк кода и больше — пустые строки листинга; блок продолжается на
  * следующей странице, если страница кончилась кодом и следующая им начинается (листинг через переход страницы).
+ * Пояснения сбоку листинга ({@link CodeNotes}, §185) вынимаются из строк страницы до сборки и выводятся под блоком кода
+ * списком «- `строка` — пояснение» (строка неясна — «- пояснение»).
  * Остальные строки (подписи, врезки мельче текста, таблицы — артефакты, следующие срезы) выводятся построчно, отдельными
  * блоками, разметкой Markdown от стиля самой строки (код, выделение, ссылки на сноски — §150);
  * они отделяют абзацы друг от друга. Колонтитулы и номера страниц профиля и строки, целиком
@@ -104,6 +107,10 @@ public final class ParagraphAssembler {
     private float codeShift;
     private int lastPage;
     private TextLine last;
+    /** Пояснения сбоку листинга текущей страницы по строкам кода ({@link CodeNotes}, §185). */
+    private Map<TextLine, List<CodeNotes.Note>> codeNotes = Map.of();
+    /** Пояснения строк открытого блока кода — выводятся списком под ним ({@link #flushCode}). */
+    private final List<CodeNotes.Note> openNotes = new ArrayList<>();
 
     private ParagraphAssembler(BookProfile book) {
         this.book = book;
@@ -132,6 +139,10 @@ public final class ParagraphAssembler {
                         && (styleEdge == null || !profile.edgeLines().contains(styleEdge))
                         && junk.stream().noneMatch(pattern -> pattern.matcher(text).matches());
             }).toList());
+            // Пояснения сбоку листинга (§185) — из строк кода; выводятся списком под блоком кода.
+            CodeNotes.Split split = CodeNotes.split(kept, profile.text().bodyStyle(), wordSpace);
+            kept = split.lines();
+            assembler.codeNotes = split.notes();
             List<HeadingFinder.Heading> headings = HeadingFinder.find(
                     new PageText(page.number(), page.height(), kept, page.bookmarks()), profile);
             List<Artifact> artifacts = new ArrayList<>(page.artifacts());
@@ -240,6 +251,7 @@ public final class ParagraphAssembler {
         }
         lastPage = page;
         last = line;
+        openNotes.addAll(codeNotes.getOrDefault(line, List.of()));
     }
 
     /**
@@ -572,6 +584,20 @@ public final class ParagraphAssembler {
             block(String.join("\n", lines));
             code.clear();
         }
+        if (!openNotes.isEmpty()) {
+            block(String.join("\n", openNotes.stream().map(ParagraphAssembler::noteItem).toList()));
+            openNotes.clear();
+        }
+    }
+
+    /** @return пункт пояснения (§185): «- `строка кода` — текст», если строка ясна, иначе «- текст» (как у нынешнего, §87) */
+    private static String noteItem(CodeNotes.Note note) {
+        if (note.target() == null) {
+            return BULLET + " " + note.text();
+        }
+        String line = note.target().indexOf(CODE_QUOTE) >= 0 ? "`` " + note.target() + " ``" : CODE_QUOTE + note.target()
+                + CODE_QUOTE;
+        return BULLET + " " + line + " \u2014 " + note.text();
     }
 
     private void flushOther() {
