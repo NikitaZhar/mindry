@@ -590,7 +590,7 @@ public final class ParagraphAssembler {
         }
     }
 
-    /** @return пункт пояснения (§185): «- `строка кода` — текст», если строка ясна, иначе «- текст» (как у нынешнего, §87) */
+    /** @return пункт пояснения (§185): «- `строка кода` — текст», если строка ясна, иначе «- текст» (как у прежнего, §87) */
     private static String noteItem(CodeNotes.Note note) {
         if (note.target() == null) {
             return BULLET + " " + note.text();

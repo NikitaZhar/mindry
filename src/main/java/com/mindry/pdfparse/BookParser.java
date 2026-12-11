@@ -38,7 +38,7 @@ public final class BookParser {
     public record Result(BookProfile profile, String markdown, List<byte[]> figures) {
     }
 
-    /** Ссылка на картинку артефакта в тексте фрагмента до сохранения: {@code figure:N} (как у нынешнего разбора). */
+    /** Ссылка на картинку артефакта в тексте фрагмента до сохранения: {@code figure:N} (как у прежнего разбора). */
     public static final String FIGURE_LINK = "figure:";
 
     /**

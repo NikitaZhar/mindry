@@ -8,7 +8,7 @@ import java.io.IOException;
 import javax.imageio.ImageIO;
 
 /**
- * Картинка артефакта (§175): его область, вырезанная из картинки страницы, с полем {@link #MARGIN} — как у нынешнего
+ * Картинка артефакта (§175): его область, вырезанная из картинки страницы, с полем {@link #MARGIN} — как у прежнего
  * разбора ({@code PdfReader.cut}): под пометкой «проверить» видно, что там в книге (решение владельца 10.12, §170).
  */
 final class Crops {
@@ -41,7 +41,7 @@ final class Crops {
 
     /**
      * @return картинка, повёрнутая вокруг центра на {@code turns} четвертей по часовой стрелке (при нечётном числе ширина
-     *         и высота меняются местами) — как у нынешнего разбора ({@code PdfReader.rotate})
+     *         и высота меняются местами) — как у прежнего разбора ({@code PdfReader.rotate})
      */
     private static BufferedImage rotate(BufferedImage image, int turns) {
         if (turns == 0) {

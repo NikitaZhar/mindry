@@ -8,7 +8,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Пометка «сноска без текста» (§181; как у нынешнего разбора — {@code PdfDoubts}, §90): ссылка {@code [^N]}, для которой
+ * Пометка «сноска без текста» (§181; как у прежнего разбора — {@code PdfDoubts}, §90): ссылка {@code [^N]}, для которой
  * в тексте фрагмента нет примечания {@code [^N]: …}. Чаще всего это верхний индекс («2[^31]» — степень) или примечание,
  * которое разбор не узнал (Pro Spring 6: «1 https://projectreactor.io», §180). Пометка — сразу после блока со ссылкой;
  * цитата — конец текста блока до ссылки включительно: по ней «Оригинал» находит место; «Исправить» в редакторе
@@ -17,11 +17,11 @@ import java.util.regex.Pattern;
  */
 final class MissingNotes {
 
-    /** Причина пометки — как у нынешнего разбора ({@code PdfDoubts.NO_FOOTNOTE}): на неё смотрит редактор. */
+    /** Причина пометки — как у прежнего разбора ({@code PdfDoubts.NO_FOOTNOTE}): на неё смотрит редактор. */
     static final String REASON = "сноска без текста";
     private static final Pattern REFERENCE = Pattern.compile("\\[\\^([^\\]]+)\\](?!:)");
     private static final Pattern NOTE = Pattern.compile("^\\[\\^([^\\]]+)\\]:");
-    /** Цитата — не длиннее стольких знаков (как у нынешнего разбора). */
+    /** Цитата — не длиннее стольких знаков (как у прежнего разбора). */
     private static final int QUOTE = 80;
     private static final String MARK = "<!-- проверить: ";
 

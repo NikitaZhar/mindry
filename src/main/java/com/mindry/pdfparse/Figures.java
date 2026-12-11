@@ -27,7 +27,7 @@ final class Figures {
     private static final float TOUCH = 2;
     /** Цитата пометки — строка не дальше стольких её размеров под рисунком (подпись) или над ним. */
     private static final float QUOTE_DISTANCE_SIZES = 3;
-    /** Подпись рисунка: «Figure 2.1», «FIGURE 1-15», «Fig. 3» — как у нынешнего разбора ({@code PdfReader}). */
+    /** Подпись рисунка: «Figure 2.1», «FIGURE 1-15», «Fig. 3» — как у прежнего разбора ({@code PdfReader}). */
     private static final Pattern CAPTION = Pattern.compile("^(?:figure|fig\\.)[\\s\\u00A0]*\\d", Pattern.CASE_INSENSITIVE);
     /** Абзац в рамке — столько строк основного стиля страницы ... */
     private static final int PROSE_LINES = 2;
@@ -110,7 +110,7 @@ final class Figures {
     /**
      * @return подпись «Figure N» над областью или под ней — не дальше {@link #QUOTE_DISTANCE_SIZES} её размеров, набранная
      *         не основным стилем страницы: строка абзаца «Figure 1.2 shows a call…» (Lauret) — не подпись (так и у
-     *         нынешнего разбора — {@code BodyStyle.isCaption})
+     *         прежнего разбора — {@code BodyStyle.isCaption})
      */
     private static Optional<TextLine> caption(Area region, List<TextLine> lines, List<TextLine> inside, String pageStyle) {
         return lines.stream().filter(line -> !inside.contains(line) && !line.style().equals(pageStyle)

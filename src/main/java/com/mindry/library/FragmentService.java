@@ -6,13 +6,6 @@ import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Service;
 
-import com.mindry.pdf.Figure;
-import com.mindry.pdf.PdfDoubts;
-import com.mindry.pdf.PdfException;
-import com.mindry.pdf.PdfMarkdown;
-import com.mindry.pdf.PdfPage;
-import com.mindry.pdf.PdfProperties;
-import com.mindry.pdf.PdfReader;
 import com.mindry.pdfparse.BookParser;
 import com.mindry.pdfparse.BookProfile;
 
@@ -20,10 +13,9 @@ import com.mindry.pdfparse.BookProfile;
  * Режим «Скопировать фрагмент»: страницы файла PDF становятся текстом Markdown для правки в редакторе.
  * Рисунки и таблицы сохраняются сразу — черновыми рисунками источника ({@link AssetRepository}); в тексте они
  * ссылками {@code /assets/N}. Раздел они получают, когда пользователь сохранит текст ({@link SectionService#importText}).
- * <p>Разбор — по {@code mindry.pdf.parser} (§171): новый ({@link BookParser}, по умолчанию с §186) или
- * прежний ({@link PdfReader}, {@code old} — запасной путь). Переход на новый — постепенный (§170): у нового на месте таблиц без сетки и рисунков — пометка
- * «проверить» и картинка под ней (§175); из пометок сомнений — «сноска без текста» (§181); профиль книги — у
- * источника ({@link PdfProfiles}, §183).
+ * <p>Разбор — {@link BookParser} (прежний удалён, §188): на месте нераспознанного (таблицы без сетки, рисунки,
+ * схемы) — пометка «проверить» и картинка под ней (§175, §187); из пометок сомнений — «сноска без текста» (§181);
+ * профиль книги — у источника ({@link PdfProfiles}, §183).
  */
 @Service
 public class FragmentService {
@@ -32,7 +24,6 @@ public class FragmentService {
     private static final String ASSET_PATH = "/assets/";
     private static final String FIGURE_ADDRESS = "pdf-figure:";
 
-    private final PdfReader reader;
     private final SourceRepository sources;
     private final AssetRepository assets;
     private final PdfProperties properties;
@@ -40,12 +31,11 @@ public class FragmentService {
     private final List<Pattern> junk;
 
     /**
-     * @param properties разбор ({@code mindry.pdf.parser}), страниц за один фрагмент ({@code mindry.pdf.max-pages}),
-     *                   шаблоны строк-мусора книг ({@code mindry.pdf.junk-patterns}): водяные знаки, служебные надписи
+     * @param properties страниц за один фрагмент ({@code mindry.pdf.max-pages}), разрешение картинок, шаблоны
+     *                   строк-мусора книг ({@code mindry.pdf.junk-patterns}): водяные знаки, служебные надписи
      */
-    public FragmentService(PdfReader reader, SourceRepository sources, AssetRepository assets, PdfProperties properties,
+    public FragmentService(SourceRepository sources, AssetRepository assets, PdfProperties properties,
             PdfProfiles profiles) {
-        this.reader = reader;
         this.sources = sources;
         this.assets = assets;
         this.properties = properties;
@@ -64,30 +54,6 @@ public class FragmentService {
      */
     public String convert(long sourceId, byte[] pdf, int from, int to) {
         sources.findById(sourceId).orElseThrow(() -> new SourceNotFoundException(sourceId));
-        return properties.newParser() ? parsed(sourceId, pdf, from, to) : read(sourceId, pdf, from, to);
-    }
-
-    /** Нынешний разбор: текст, пометки сомнений (§90), рисунки и таблицы — картинками источника. */
-    private String read(long sourceId, byte[] pdf, int from, int to) {
-        PdfMarkdown.Result result;
-        String markdown;
-        try {
-            List<PdfPage> pages = reader.read(pdf, from, to);
-            result = PdfMarkdown.build(pages, junk);
-            // Пометки «проверить» (§90): где разбор, вероятно, ошибся — строка не попала в текст, текст ушёл в картинку.
-            markdown = PdfDoubts.mark(result.markdown(), pages, from, junk);
-        } catch (PdfException failed) {
-            throw new ImportException(failed.getMessage(), failed);
-        }
-        return withPictures(sourceId, markdown, result.figures().stream().map(Figure::png).toList(),
-                PdfMarkdown.FIGURE_LINK);
-    }
-
-    /**
-     * Новый разбор (§171): профиль книги у источника (§183), текст фрагмента; таблицы без сетки и рисунки — пометкой и
-     * картинкой под ней (§175).
-     */
-    private String parsed(long sourceId, byte[] pdf, int from, int to) {
         try {
             int pageCount = BookParser.pageCount(pdf);
             int last = lastPage(from, to, pageCount, properties.maxPages());
@@ -120,7 +86,7 @@ public class FragmentService {
     }
 
     /**
-     * Страницы фрагмента — как у нынешнего разбора ({@code PdfReader.read}): те же правила и сообщения.
+     * Страницы фрагмента — как у прежнего разбора ({@code PdfReader.read}): те же правила и сообщения.
      *
      * @param to    последняя страница; 0 — до конца файла
      * @param pages страниц в файле
