@@ -31,8 +31,8 @@ class OutlineTest {
     void pagesGoThroughWholeSourceWithoutHeadingsInsideText() {
         // Заголовок внутри текста раздела 4 (не отдельный узел) — своей страницы нет.
         Section evolution = new Section(7, new SectionPosition(10, 4L, 0),
-                new SectionHeading(SectionKind.TEXT, "Evolution", "text:7"), new SectionNotes(null, List.of()),
-                new Section.Flags(false, false, false));
+                new SectionHeading(SectionKind.TEXT, "Evolution", "text:7"), new SectionNotes(null),
+                new Section.Flags(false, false));
         List<Section> all = new java.util.ArrayList<>(SHUFFLED);
         all.add(evolution);
         List<OutlineNode> tree = Outline.build(all);
@@ -52,16 +52,6 @@ class OutlineTest {
     }
 
     @Test
-    void prerequisitesComeFirstAtTop() {
-        Section fundamentals = new Section(7, new SectionPosition(10, null, 1),
-                new SectionHeading(SectionKind.LEARNING_PATH, "AZ-900", "https://learn.microsoft.com/7"),
-                new SectionNotes(null, List.of()), true);
-
-        assertThat(Outline.build(List.of(PATH, fundamentals))).extracting(OutlineNode::section)
-                .containsExactly(fundamentals, PATH);
-    }
-
-    @Test
     void childrenOfSectionAreItsSubtree() {
         assertThat(Outline.childrenOf(SHUFFLED, CLOUD_SHELL.id())).extracting(OutlineNode::section)
                 .containsExactly(SHELL_INTRO, SHELL_SUMMARY);
@@ -71,6 +61,6 @@ class OutlineTest {
     private static Section section(long id, Long parentId, int ord, SectionKind kind) {
         return new Section(id, new SectionPosition(10, parentId, ord),
                 new SectionHeading(kind, kind.name() + id, "https://learn.microsoft.com/" + id),
-                new SectionNotes(null, List.of()), false);
+                new SectionNotes(null));
     }
 }

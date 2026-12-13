@@ -47,7 +47,7 @@ class MsLearnPagesTest {
     }
 
     @Test
-    void readsModuleTopicPrerequisitesAndUnits() {
+    void readsModuleTopicSummaryAndUnits() {
         Document module = Jsoup.parse("""
                 <html><head><meta name="ms.topic" content="module"><meta name="description" content="What Cloud Shell does."></head>
                 <body><h1>Introduction to Azure Cloud Shell</h1>
@@ -61,8 +61,6 @@ class MsLearnPagesTest {
         assertThat(MsLearnPages.topic(module)).isEqualTo(MsLearnPages.Topic.MODULE);
         assertThat(MsLearnPages.title(module)).isEqualTo("Introduction to Azure Cloud Shell");
         assertThat(MsLearnPages.summary(module)).isEqualTo("What Cloud Shell does.");
-        assertThat(MsLearnPages.prerequisites(module))
-                .containsExactly("Experience with Azure virtual machines (VMs)", "Experience with Azure virtual networks");
         assertThat(MsLearnPages.unitUrls(module))
                 .containsExactly(MODULE + "1-introduction", MODULE + "2-what-is-azure-cloud-shell");
     }

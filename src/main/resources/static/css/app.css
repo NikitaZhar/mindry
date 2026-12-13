@@ -130,9 +130,6 @@ dialog h2 { margin-top: 0; }
 /* Оглавление источника: строки разделов верхнего уровня */
 .toc { list-style: none; padding-left: 0; margin: 0; }
 .toc li { margin: 4px 0; }
-.toc-group { margin: 8px 0 6px; font-size: 17px; font-weight: 400; color: var(--text); }
-.toc-prerequisites { padding-left: 20px; }
-.toc-prerequisites li { margin: 1px 0; }
 .toc-main { margin-top: 20px; }
 .source-form .checkbox { display: flex; align-items: center; gap: 8px; color: var(--text); }
 .source-form .checkbox input { display: inline; width: auto; margin: 0; }

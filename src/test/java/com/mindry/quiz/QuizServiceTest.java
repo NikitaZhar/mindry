@@ -57,8 +57,8 @@ class QuizServiceTest {
     private static Section section(long id, String title) {
         // У главы — флажок «Вопросы».
         return new Section(id, new SectionPosition(10, id == CHAPTER ? null : CHAPTER, 0),
-                new SectionHeading(SectionKind.TEXT, title, "text:" + id), new SectionNotes(null, List.of()),
-                new Section.Flags(false, true, id == CHAPTER));
+                new SectionHeading(SectionKind.TEXT, title, "text:" + id), new SectionNotes(null),
+                new Section.Flags(true, id == CHAPTER));
     }
 
     private static byte[] file(String chapter, String section) {
@@ -159,7 +159,7 @@ class QuizServiceTest {
     @Test
     void flagAboveBlocksGathersTheirQuestions() {
         Section part = new Section(5, new SectionPosition(10, null, 0),
-                new SectionHeading(SectionKind.PART, "Identities", "part:5"), new SectionNotes(null, List.of()), false);
+                new SectionHeading(SectionKind.PART, "Identities", "part:5"), new SectionNotes(null));
         Section chapter = section(CHAPTER, "Understand Microsoft Entra ID");
         when(sections.section(5)).thenReturn(part);
         when(sections.blockOf(5)).thenReturn(java.util.Optional.empty());

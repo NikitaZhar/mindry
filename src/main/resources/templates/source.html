@@ -38,24 +38,12 @@
         </div>
         <p th:if="${outline.isEmpty()}" class="empty">Оглавление не загружено.</p>
         <p th:replace="~{fragments/unchecked :: line(${unchecked})}"></p>
-        <!-- Сначала пререквизиты источника под своим подзаголовком, затем остальные разделы (выборка SpEL .?[…]). -->
-        <th:block th:with="prerequisites=${outline.?[section().prerequisite()]}, main=${outline.?[!section().prerequisite()]}">
-            <th:block th:unless="${prerequisites.isEmpty()}">
-                <h3 class="toc-group">Prerequisites</h3>
-                <ul class="toc toc-prerequisites">
-                    <li th:each="node : ${prerequisites}">
-                        <a th:href="@{/sections/{id}(id=${node.section().id()})}" th:text="${node.section().heading().title()}">AZ-900</a>
-                        <span class="due" th:if="${due.containsKey(node.section().id())}" th:text="'повторить: ' + ${due.get(node.section().id())}"></span>
-                    </li>
-                </ul>
-            </th:block>
-            <ul th:unless="${main.isEmpty()}" class="toc toc-main">
-                <li th:each="node : ${main}">
-                    <a th:href="@{/sections/{id}(id=${node.section().id()})}" th:text="${node.section().heading().title()}">AZ-104: Prerequisites</a>
-                        <span class="due" th:if="${due.containsKey(node.section().id())}" th:text="'повторить: ' + ${due.get(node.section().id())}"></span>
-                </li>
-            </ul>
-        </th:block>
+        <ul th:unless="${outline.isEmpty()}" class="toc toc-main">
+            <li th:each="node : ${outline}">
+                <a th:href="@{/sections/{id}(id=${node.section().id()})}" th:text="${node.section().heading().title()}">AZ-104: Prerequisites</a>
+                <span class="due" th:if="${due.containsKey(node.section().id())}" th:text="'повторить: ' + ${due.get(node.section().id())}"></span>
+            </li>
+        </ul>
     </section>
 </main>
 
@@ -72,7 +60,6 @@
     <form method="post" th:action="@{/sources/{id}/sections(id=${source.id()})}" th:object="${importForm}"
           class="source-form" data-loading-dialog="loading-dialog">
         <input type="hidden" name="mode" value="text">
-        <input type="hidden" th:field="*{prerequisite}">
         <input type="hidden" th:field="*{parentId}">
         <div class="dialog-head">
             <h2 th:text="${parentTitle != null} ? 'Проверьте текст — в «' + ${parentTitle} + '»' : 'Проверьте текст'">Проверьте текст</h2>

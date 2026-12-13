@@ -112,7 +112,7 @@ class PlanServiceTest {
 
     private static Section section(long id, Long parentId, String title) {
         return new Section(id, new SectionPosition(3, parentId, 0), new SectionHeading(SectionKind.TEXT, title, "text:" + id),
-                new SectionNotes(null, List.of()), false);
+                new SectionNotes(null));
     }
 
     @Test

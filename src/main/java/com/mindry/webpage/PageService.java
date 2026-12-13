@@ -1,7 +1,6 @@
 package com.mindry.webpage;
 
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 import org.jsoup.Jsoup;
@@ -38,41 +37,22 @@ public class PageService {
         this.assets = assets;
     }
 
-    /** Больше страниц за одну загрузку со вложенными не скачивается. */
-    static final int MAX_PAGES = 100;
-
     /**
      * @param sourceId источник
      * @param address  адрес страницы
-     * @param subpages со вложенными страницами по меню сайта
-     * @return текст: заголовок {@code #} — название страницы; под заголовками страниц — пометка их адреса
-     *         ({@link Markdown#ORIGIN_MARK}). Одна страница: её заголовки — от {@code ##}.
-     *         Со вложенными: страницы первого уровня меню — {@code ##}, второго — {@code ###}, глубже — {@code ####}
-     *         и мельче; заголовки внутри страниц — ниже заголовка своей страницы и не крупнее {@code ####}, чтобы не
-     *         стать разделами. Рисунки — {@code /assets/N}
+     * @return текст: заголовок {@code #} — название страницы, под ним — пометка её адреса ({@link Markdown#ORIGIN_MARK});
+     *         заголовки страницы — от {@code ##}. Рисунки — {@code /assets/N}
      * @throws SourceNotFoundException если источника нет
-     * @throws ImportException         если адрес неверен, сайт не ответил, текста или меню со вложенными страницами нет
+     * @throws ImportException         если адрес неверен, сайт не ответил или текста нет
      */
-    public String convert(long sourceId, String address, boolean subpages) {
+    public String convert(long sourceId, String address) {
         sources.findById(sourceId).orElseThrow(() -> new SourceNotFoundException(sourceId));
-        Document document = fetch(address);
-        PageContent.Page page = PageContent.extract(document);
-        StringBuilder text = new StringBuilder("# ").append(page.title()).append("\n\n")
-                .append(Markdown.originMark(page.url())).append("\n\n");
-        String body = body(sourceId, page, subpages ? Markdown.SECTION_LEVELS + 1 : 2);
-        if (body.isEmpty() && !subpages) {
+        PageContent.Page page = PageContent.extract(fetch(address));
+        String body = body(sourceId, page, 2);
+        if (body.isEmpty()) {
             throw new ImportException("На странице не найден текст — возможно, сайт собирает её скриптом в браузере");
         }
-        text.append(body).append("\n\n");
-        if (subpages) {
-            List<PageNav.Item> items = PageNav.subpages(document);
-            if (items.isEmpty()) {
-                throw new ImportException("В меню сайта у этой страницы нет вложенных страниц — снимите флажок, "
-                        + "чтобы загрузить одну страницу");
-            }
-            appendPages(sourceId, items, 2, new int[] {0}, text);
-        }
-        return text.toString().strip() + "\n";
+        return "# " + page.title() + "\n\n" + Markdown.originMark(page.url()) + "\n\n" + body + "\n";
     }
 
     /**
@@ -84,31 +64,6 @@ public class PageService {
         sources.findById(sourceId).orElseThrow(() -> new SourceNotFoundException(sourceId));
         PageContent.Page page = PageContent.extract(fetch(address));
         return new PageContent.Page(page.title(), localImages(sourceId, page.html()), page.url());
-    }
-
-    private void appendPages(long sourceId, List<PageNav.Item> items, int level, int[] loaded, StringBuilder text) {
-        for (PageNav.Item item : items) {
-            if (loaded[0] >= MAX_PAGES) {
-                text.append("> [!WARNING]\n> Загружено ").append(MAX_PAGES).append(" страниц — остальные не загружались.\n\n");
-                return;
-            }
-            loaded[0]++;
-            text.append("#".repeat(Math.min(level, 6))).append(' ').append(item.title()).append("\n\n");
-            if (level <= Markdown.SECTION_LEVELS) {
-                text.append(Markdown.originMark(item.url())).append("\n\n");   // у разделов и подразделов — их страница
-            }
-            try {
-                PageContent.Page page = PageContent.extract(fetch(item.url()));
-                String body = body(sourceId, page, Math.max(level + 1, Markdown.SECTION_LEVELS + 1));
-                if (!body.isEmpty()) {
-                    text.append(body).append("\n\n");
-                }
-            } catch (ImportException failed) {
-                text.append("> [!WARNING]\n> Страница не загрузилась: ").append(item.url()).append(" — ")
-                        .append(failed.getMessage()).append("\n\n");
-            }
-            appendPages(sourceId, item.children(), level + 1, loaded, text);
-        }
     }
 
     /** Текст страницы в Markdown; самый крупный её заголовок — уровня {@code minLevel}. */

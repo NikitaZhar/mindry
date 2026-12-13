@@ -62,7 +62,7 @@ public class MsLearnLoader implements SectionLoader {
             modules.add(module(fetch(moduleUrl)));
         }
         log.info("learning path loaded uid={} modules={}", uid, modules.size());
-        return section(SectionKind.LEARNING_PATH, page, new SectionNotes(MsLearnPages.summary(page), List.of()), modules);
+        return section(SectionKind.LEARNING_PATH, page, new SectionNotes(MsLearnPages.summary(page)), modules);
     }
 
     private ImportedSection module(Document page) {
@@ -70,7 +70,7 @@ public class MsLearnLoader implements SectionLoader {
         for (String unitUrl : MsLearnPages.unitUrls(page)) {
             units.add(unit(fetch(MsLearnPages.normalize(unitUrl, locale))));
         }
-        SectionNotes notes = new SectionNotes(MsLearnPages.summary(page), MsLearnPages.prerequisites(page));
+        SectionNotes notes = new SectionNotes(MsLearnPages.summary(page));
         return section(SectionKind.MODULE, page, notes, units);
     }
 
@@ -81,7 +81,7 @@ public class MsLearnLoader implements SectionLoader {
             client.image(imageUrl).ifPresent(images::add);
         }
         SectionHeading heading = new SectionHeading(SectionKind.UNIT, MsLearnPages.title(page), page.location());
-        return new ImportedSection(heading, new SectionNotes(null, List.of()), new UnitContent(html, images), List.of());
+        return new ImportedSection(heading, new SectionNotes(null), new UnitContent(html, images), List.of());
     }
 
     private static ImportedSection section(SectionKind kind, Document page, SectionNotes notes,

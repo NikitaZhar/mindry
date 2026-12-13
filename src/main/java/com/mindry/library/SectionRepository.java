@@ -2,7 +2,6 @@ package com.mindry.library;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Array;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -20,11 +19,8 @@ import org.springframework.stereotype.Repository;
 public class SectionRepository {
 
     private static final String SELECT = """
-            select id, source_id, parent_id, ord, kind, title, address, summary, prerequisites, prerequisite, page, quiz
+            select id, source_id, parent_id, ord, kind, title, address, summary, page, quiz
             from lib_section""";
-
-    /** Пункты требований передаются одной строкой через перевод строки, база режет её в {@code text[]}. */
-    private static final String ITEM_SEPARATOR = "\n";
 
     private final JdbcClient jdbc;
 
@@ -133,17 +129,13 @@ public class SectionRepository {
     }
 
     /**
-     * @param content      текст unit или {@code null}
-     * @param prerequisite раздел — пререквизит источника
+     * @param content текст unit или {@code null}
      * @return номер нового раздела
      */
-    public long insert(SectionPosition position, SectionHeading heading, SectionNotes notes, String content,
-                       boolean prerequisite) {
+    public long insert(SectionPosition position, SectionHeading heading, SectionNotes notes, String content) {
         return jdbc.sql("""
-                        insert into lib_section
-                            (source_id, parent_id, ord, kind, title, address, summary, prerequisites, content, prerequisite)
-                        values (:sourceId, :parentId, :ord, :kind, :title, :address, :summary,
-                                string_to_array(:prerequisites, E'\\n'), :content, :prerequisite)
+                        insert into lib_section (source_id, parent_id, ord, kind, title, address, summary, content)
+                        values (:sourceId, :parentId, :ord, :kind, :title, :address, :summary, :content)
                         returning id""")
                 .param("sourceId", position.sourceId())
                 .param("parentId", position.parentId())
@@ -152,9 +144,7 @@ public class SectionRepository {
                 .param("title", heading.title())
                 .param("address", heading.address())
                 .param("summary", notes.summary())
-                .param("prerequisites", notes.prerequisites().isEmpty() ? null : String.join(ITEM_SEPARATOR, notes.prerequisites()))
                 .param("content", content)
-                .param("prerequisite", prerequisite)
                 .query(Long.class).single();
     }
 
@@ -220,18 +210,13 @@ public class SectionRepository {
                 .param("content", content).param("id", id).update();
     }
 
-    /** Столбец {@code text[]} как список; {@code null} — пустой список. */
-    private static List<String> textArray(Array array) throws SQLException {
-        return array == null ? List.of() : List.of((String[]) array.getArray());
-    }
-
     private static Section mapRow(ResultSet row, int rowNumber) throws SQLException {
         SectionPosition position = new SectionPosition(row.getLong("source_id"),
                 row.getObject("parent_id", Long.class), row.getInt("ord"));
         SectionHeading heading = new SectionHeading(SectionKind.valueOf(row.getString("kind")),
                 row.getString("title"), row.getString("address"));
-        SectionNotes notes = new SectionNotes(row.getString("summary"), textArray(row.getArray("prerequisites")));
+        SectionNotes notes = new SectionNotes(row.getString("summary"));
         return new Section(row.getLong("id"), position, heading, notes,
-                new Section.Flags(row.getBoolean("prerequisite"), row.getBoolean("page"), row.getBoolean("quiz")));
+                new Section.Flags(row.getBoolean("page"), row.getBoolean("quiz")));
     }
 }

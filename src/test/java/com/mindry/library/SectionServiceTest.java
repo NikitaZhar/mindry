@@ -3,7 +3,6 @@ package com.mindry.library;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -58,51 +57,51 @@ class SectionServiceTest {
     }
 
     @Test
-    void newPrerequisiteModuleGoesLastAtTopWithUnitsInOrderAndLocalImages() {
+    void newModuleGoesLastAtTopWithUnitsInOrderAndLocalImages() {
         ImportedFile image = new ImportedFile(MODULE + "media/a.png", "image/png", new byte[] {1});
         ImportedSection unit = new ImportedSection(new SectionHeading(SectionKind.UNIT, "Introduction", UNIT),
-                new SectionNotes(null, List.of()), new UnitContent("<img src=\"" + image.url() + "\">", List.of(image)), List.of());
+                new SectionNotes(null), new UnitContent("<img src=\"" + image.url() + "\">", List.of(image)), List.of());
         ImportedSection module = new ImportedSection(new SectionHeading(SectionKind.MODULE, "Cloud Shell", MODULE),
-                new SectionNotes("About", List.of("VMs")), null, List.of(unit));
+                new SectionNotes("About"), null, List.of(unit));
         when(loader.load(MODULE)).thenReturn(module);
         when(sections.findAt(SOURCE, null, MODULE)).thenReturn(Optional.empty());
         when(sections.nextOrd(SOURCE, null)).thenReturn(2);
-        when(sections.insert(any(), eq(module.heading()), any(), isNull(), anyBoolean())).thenReturn(100L);
-        when(sections.insert(any(), eq(unit.heading()), any(), anyString(), anyBoolean())).thenReturn(101L);
+        when(sections.insert(any(), eq(module.heading()), any(), isNull())).thenReturn(100L);
+        when(sections.insert(any(), eq(unit.heading()), any(), anyString())).thenReturn(101L);
         when(assets.insert(SOURCE, 101L, image)).thenReturn(7L);
 
-        service.importSection(SOURCE, MODULE, true);
+        service.importSection(SOURCE, MODULE);
 
         verify(sections, never()).delete(anyLong());
-        verify(sections).insert(new SectionPosition(SOURCE, null, 2), module.heading(), module.notes(), null, true);
-        verify(sections).insert(new SectionPosition(SOURCE, 100L, 0), unit.heading(), unit.notes(), unit.content().html(), false);
+        verify(sections).insert(new SectionPosition(SOURCE, null, 2), module.heading(), module.notes(), null);
+        verify(sections).insert(new SectionPosition(SOURCE, 100L, 0), unit.heading(), unit.notes(), unit.content().html());
         verify(sections).updateContent(101L, "<img src=\"/assets/7\">");
     }
 
     @Test
     void reimportKeepsPlaceOfSection() {
         ImportedSection module = new ImportedSection(new SectionHeading(SectionKind.MODULE, "Cloud Shell", MODULE),
-                new SectionNotes(null, List.of()), null, List.of());
+                new SectionNotes(null), null, List.of());
         SectionPosition place = new SectionPosition(SOURCE, 1L, 3);
         when(loader.load(MODULE)).thenReturn(module);
         when(sections.findAt(SOURCE, null, MODULE))
-                .thenReturn(Optional.of(new Section(5, place, module.heading(), module.notes(), false)));
+                .thenReturn(Optional.of(new Section(5, place, module.heading(), module.notes())));
 
-        service.importSection(SOURCE, MODULE, false);
+        service.importSection(SOURCE, MODULE);
 
         verify(sections).delete(5);
-        verify(sections).insert(place, module.heading(), module.notes(), null, false);
+        verify(sections).insert(place, module.heading(), module.notes(), null);
         verify(sections, never()).nextOrd(anyLong(), any());
     }
 
     @Test
     void unitWithoutItsModuleIsRejected() {
         ImportedSection unit = new ImportedSection(new SectionHeading(SectionKind.UNIT, "Introduction", UNIT),
-                new SectionNotes(null, List.of()), new UnitContent("", List.of()), List.of());
+                new SectionNotes(null), new UnitContent("", List.of()), List.of());
         when(loader.load(UNIT)).thenReturn(unit);
         when(sections.findByAddress(eq(SOURCE), anyString())).thenReturn(List.of());
 
-        assertThatThrownBy(() -> service.importSection(SOURCE, UNIT, false))
+        assertThatThrownBy(() -> service.importSection(SOURCE, UNIT))
                 .isInstanceOf(ImportException.class)
                 .hasMessageContaining(MODULE);
         verify(sections, never()).delete(anyLong());
@@ -111,36 +110,36 @@ class SectionServiceTest {
     @Test
     void unitGoesIntoEveryPlaceOfItsModule() {
         ImportedSection unit = new ImportedSection(new SectionHeading(SectionKind.UNIT, "Introduction", UNIT),
-                new SectionNotes(null, List.of()), new UnitContent("<p>Text</p>", List.of()), List.of());
+                new SectionNotes(null), new UnitContent("<p>Text</p>", List.of()), List.of());
         SectionHeading moduleHeading = new SectionHeading(SectionKind.MODULE, "Cloud Shell", MODULE);
         Section inFundamentals = new Section(20, new SectionPosition(SOURCE, 1L, 0), moduleHeading,
-                new SectionNotes(null, List.of()), false);
+                new SectionNotes(null));
         Section inAdministrator = new Section(30, new SectionPosition(SOURCE, 2L, 4), moduleHeading,
-                new SectionNotes(null, List.of()), false);
+                new SectionNotes(null));
         SectionPosition oldPlace = new SectionPosition(SOURCE, 20L, 0);
         when(loader.load(UNIT)).thenReturn(unit);
         when(sections.findByAddress(SOURCE, MODULE)).thenReturn(List.of(inFundamentals, inAdministrator));
-        when(sections.findAt(SOURCE, 20L, UNIT)).thenReturn(Optional.of(new Section(21, oldPlace, unit.heading(), unit.notes(), false)));
+        when(sections.findAt(SOURCE, 20L, UNIT)).thenReturn(Optional.of(new Section(21, oldPlace, unit.heading(), unit.notes())));
         when(sections.findAt(SOURCE, 30L, UNIT)).thenReturn(Optional.empty());
         when(sections.nextOrd(SOURCE, 30L)).thenReturn(6);
 
-        service.importSection(SOURCE, UNIT, false);
+        service.importSection(SOURCE, UNIT);
 
         verify(sections).delete(21);
-        verify(sections).insert(oldPlace, unit.heading(), unit.notes(), "<p>Text</p>", false);
-        verify(sections).insert(new SectionPosition(SOURCE, 30L, 6), unit.heading(), unit.notes(), "<p>Text</p>", false);
+        verify(sections).insert(oldPlace, unit.heading(), unit.notes(), "<p>Text</p>");
+        verify(sections).insert(new SectionPosition(SOURCE, 30L, 6), unit.heading(), unit.notes(), "<p>Text</p>");
     }
 
     @Test
     void importIntoMissingSourceFails() {
-        assertThatThrownBy(() -> service.importSection(99, MODULE, false)).isInstanceOf(SourceNotFoundException.class);
+        assertThatThrownBy(() -> service.importSection(99, MODULE)).isInstanceOf(SourceNotFoundException.class);
         verify(loader, never()).load(anyString());
     }
 
     @Test
     void textHeadingsBecomeSectionsWithTheirOwnText() {
         when(sections.nextOrd(SOURCE, null)).thenReturn(4, 5);
-        when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(60L, 61L, 62L, 63L);
+        when(sections.insert(any(), any(), any(), any())).thenReturn(60L, 61L, 62L, 63L);
 
         service.importText(SOURCE, """
                 # Chapter 2 Operators
@@ -152,14 +151,13 @@ class SectionServiceTest {
                 int a = 1;
                 ```
                 # Chapter 3 Decisions
-                """, true);
+                """);
 
         org.mockito.ArgumentCaptor<SectionPosition> position = org.mockito.ArgumentCaptor.forClass(SectionPosition.class);
         org.mockito.ArgumentCaptor<SectionHeading> heading = org.mockito.ArgumentCaptor.forClass(SectionHeading.class);
         org.mockito.ArgumentCaptor<String> html = org.mockito.ArgumentCaptor.forClass(String.class);
-        org.mockito.ArgumentCaptor<Boolean> prerequisite = org.mockito.ArgumentCaptor.forClass(Boolean.class);
         verify(sections, org.mockito.Mockito.times(4))
-                .insert(position.capture(), heading.capture(), any(), html.capture(), prerequisite.capture());
+                .insert(position.capture(), heading.capture(), any(), html.capture());
 
         assertThat(heading.getAllValues()).extracting(SectionHeading::title)
                 .containsExactly("Chapter 2 Operators", "Unary operators", "Increment", "Chapter 3 Decisions");
@@ -167,7 +165,6 @@ class SectionServiceTest {
         assertThat(position.getAllValues()).containsExactly(
                 new SectionPosition(SOURCE, null, 4), new SectionPosition(SOURCE, 60L, 0),
                 new SectionPosition(SOURCE, 61L, 0), new SectionPosition(SOURCE, null, 5));
-        assertThat(prerequisite.getAllValues()).containsExactly(true, false, false, true);
         assertThat(html.getAllValues().get(1)).isEqualTo("<p>Text about <strong>unary</strong>.</p>");
         assertThat(html.getAllValues().get(2)).contains("<code class=\"language-java\">int a = 1;");
         verify(sections).updateMarkdown(61L, "Text about **unary**.");
@@ -322,17 +319,17 @@ class SectionServiceTest {
 
     private static Section flagged(Section section) {
         return new Section(section.id(), section.position(), section.heading(), section.notes(),
-                new Section.Flags(section.prerequisite(), section.page(), true));
+                new Section.Flags(section.page(), true));
     }
 
     private static Section inline(Section section) {
         return new Section(section.id(), section.position(), section.heading(), section.notes(),
-                new Section.Flags(section.prerequisite(), false, false));
+                new Section.Flags(false, false));
     }
 
     private static Section text(long id, Long parentId, int ord, String title) {
         return new Section(id, new SectionPosition(SOURCE, parentId, ord),
-                new SectionHeading(SectionKind.TEXT, title, "text:" + id), new SectionNotes(null, List.of()), false);
+                new SectionHeading(SectionKind.TEXT, title, "text:" + id), new SectionNotes(null));
     }
 
     @Test
@@ -341,16 +338,16 @@ class SectionServiceTest {
         when(sections.findById(1)).thenReturn(Optional.of(chapter));
         when(sections.findBySource(SOURCE)).thenReturn(List.of(chapter));
         when(sections.nextOrd(SOURCE, 1L)).thenReturn(8);
-        when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(20L, 21L, 22L);
+        when(sections.insert(any(), any(), any(), any())).thenReturn(20L, 21L, 22L);
 
-        service.importText(SOURCE, 1L, "# Cloud page\n<!-- source: https://docs.spring.io/a.html -->\nText.\n## Detail\nMore.\n### Deep\nDeepest.", true);
+        service.importText(SOURCE, 1L, "# Cloud page\n<!-- source: https://docs.spring.io/a.html -->\nText.\n## Detail\nMore.\n### Deep\nDeepest.");
 
         org.mockito.ArgumentCaptor<SectionPosition> position = org.mockito.ArgumentCaptor.forClass(SectionPosition.class);
-        verify(sections, org.mockito.Mockito.times(3)).insert(position.capture(), any(), any(), any(), eq(false));
+        verify(sections, org.mockito.Mockito.times(3)).insert(position.capture(), any(), any(), any());
         assertThat(position.getAllValues()).containsExactly(new SectionPosition(SOURCE, 1L, 8),
                 new SectionPosition(SOURCE, 20L, 0), new SectionPosition(SOURCE, 21L, 0));
         verify(sections).insert(eq(new SectionPosition(SOURCE, 1L, 8)),
-                eq(new SectionHeading(SectionKind.TEXT, "Cloud page", "https://docs.spring.io/a.html")), any(), any(), eq(false));
+                eq(new SectionHeading(SectionKind.TEXT, "Cloud page", "https://docs.spring.io/a.html")), any(), any());
         verify(sections).updateMarkdown(20L, "Text.");
         verify(sections).updateMarkdown(21L, "More.");
         verify(sections).updateMarkdown(22L, "Deepest.");
@@ -365,13 +362,13 @@ class SectionServiceTest {
         Section chapter = text(1, null, 0, "Describe cloud computing");
         when(sections.findById(1)).thenReturn(Optional.of(chapter));
         when(sections.findBySource(SOURCE)).thenReturn(List.of(chapter));
-        when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(20L);
+        when(sections.insert(any(), any(), any(), any())).thenReturn(20L);
 
-        service.importText(SOURCE, 1L, "Extra words.\n# New page\nBody.", false);
+        service.importText(SOURCE, 1L, "Extra words.\n# New page\nBody.");
 
         verify(sections).updateText(eq(1L), eq("Describe cloud computing"), eq("Extra words."), anyString());
         verify(sections).updateMarkdown(20L, "Body.");
-        assertThatThrownBy(() -> service.importText(SOURCE, 1L, " ", false)).isInstanceOf(ImportException.class);
+        assertThatThrownBy(() -> service.importText(SOURCE, 1L, " ")).isInstanceOf(ImportException.class);
     }
 
     @Test
@@ -379,13 +376,13 @@ class SectionServiceTest {
         Section skill = text(1, null, 0, "Skill 1.1: Manage users");
         when(sections.findById(1)).thenReturn(Optional.of(skill));
         when(sections.findBySource(SOURCE)).thenReturn(List.of(skill));
-        when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(20L, 21L);
+        when(sections.insert(any(), any(), any(), any())).thenReturn(20L, 21L);
 
-        service.importText(SOURCE, 1L, "# Skill 1.1:  Manage users\nIntro.\n## Users\nU.\n### Bulk\nB.", false);
+        service.importText(SOURCE, 1L, "# Skill 1.1:  Manage users\nIntro.\n## Users\nU.\n### Bulk\nB.");
 
         verify(sections).updateText(eq(1L), eq("Skill 1.1: Manage users"), eq("Intro."), anyString());
         verify(sections).insert(eq(new SectionPosition(SOURCE, 1L, 0)),
-                org.mockito.ArgumentMatchers.<SectionHeading>argThat(heading -> heading.title().equals("Users")), any(), any(), eq(false));
+                org.mockito.ArgumentMatchers.<SectionHeading>argThat(heading -> heading.title().equals("Users")), any(), any());
         verify(sections, never()).markInline(20L);
         verify(sections).markInline(21L);
     }
@@ -401,9 +398,9 @@ class SectionServiceTest {
             when(sections.findById(each.id())).thenReturn(Optional.of(each));
         }
         when(sections.findBySource(SOURCE)).thenReturn(all);
-        when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(30L);
+        when(sections.insert(any(), any(), any(), any())).thenReturn(30L);
 
-        service.importText(SOURCE, 1L, "Intro text.\n# What is spring?\nNew.\n## Modules\nM.", false);
+        service.importText(SOURCE, 1L, "Intro text.\n# What is spring?\nNew.\n## Modules\nM.");
 
         verify(sections).updateText(eq(1L), eq("Introducing Spring"), eq("Intro text."), anyString());
         // Тот же узел (номер 2) на своём месте — флажок, вопросы и ссылки из плана остаются; название — из текста.
@@ -413,7 +410,7 @@ class SectionServiceTest {
         verify(sections, never()).updateAddress(anyLong(), anyString());
         verify(assets).detach(List.of(2L));
         // Его заголовки внутри текста — по новому тексту; отдельный узел, которого в тексте нет, остаётся.
-        verify(sections).insert(eq(new SectionPosition(SOURCE, 2L, 0)), any(), any(), any(), eq(false));
+        verify(sections).insert(eq(new SectionPosition(SOURCE, 2L, 0)), any(), any(), any());
         verify(sections).markInline(30L);
         verify(sections).delete(3L);
         verify(sections, never()).delete(4L);
@@ -424,30 +421,30 @@ class SectionServiceTest {
     @Test
     void textAddedToSubtopicBecomesItsChapters() {
         Section part = new Section(1, new SectionPosition(SOURCE, null, 0),
-                new SectionHeading(SectionKind.PART, "Part II", "part:1"), new SectionNotes(null, List.of()), false);
+                new SectionHeading(SectionKind.PART, "Part II", "part:1"), new SectionNotes(null));
         when(sections.findById(1)).thenReturn(Optional.of(part));
         when(sections.findBySource(SOURCE)).thenReturn(List.of(part));
-        when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(20L, 21L, 22L);
+        when(sections.insert(any(), any(), any(), any())).thenReturn(20L, 21L, 22L);
 
-        service.importText(SOURCE, 1L, "# Declarations\nA.\n## Arrays\nB.\n### Array Initializers\nC.", false);
+        service.importText(SOURCE, 1L, "# Declarations\nA.\n## Arrays\nB.\n### Array Initializers\nC.");
 
         org.mockito.ArgumentCaptor<SectionPosition> position = org.mockito.ArgumentCaptor.forClass(SectionPosition.class);
-        verify(sections, org.mockito.Mockito.times(3)).insert(position.capture(), any(), any(), any(), eq(false));
+        verify(sections, org.mockito.Mockito.times(3)).insert(position.capture(), any(), any(), any());
         assertThat(position.getAllValues()).extracting(SectionPosition::parentId).containsExactly(1L, 20L, 21L);
     }
 
     @Test
     void subtopicGoesIntoSourceOrSubtopicWithIntroImages() {
         when(sections.nextOrd(SOURCE, null)).thenReturn(3);
-        when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(40L);
+        when(sections.insert(any(), any(), any(), any())).thenReturn(40L);
 
         long id = service.addSubtopic(SOURCE, null, new Subtopic(" Core Technologies ", "https://docs.spring.io/core.html",
-                "<p>Intro</p><img src=\"/assets/7\">"), true);
+                "<p>Intro</p><img src=\"/assets/7\">"));
 
         assertThat(id).isEqualTo(40L);
         org.mockito.ArgumentCaptor<SectionHeading> heading = org.mockito.ArgumentCaptor.forClass(SectionHeading.class);
         verify(sections).insert(eq(new SectionPosition(SOURCE, null, 3)), heading.capture(), any(),
-                eq("<p>Intro</p><img src=\"/assets/7\">"), eq(true));
+                eq("<p>Intro</p><img src=\"/assets/7\">"));
         assertThat(heading.getValue().kind()).isEqualTo(SectionKind.PART);
         assertThat(heading.getValue().title()).isEqualTo("Core Technologies");
         assertThat(heading.getValue().address()).isEqualTo("https://docs.spring.io/core.html");
@@ -458,7 +455,7 @@ class SectionServiceTest {
         Section insideText = inline(text(5, null, 0, "Heading inside text"));
         when(sections.findById(5)).thenReturn(Optional.of(insideText));
         when(sections.findBySource(SOURCE)).thenReturn(List.of(insideText));
-        assertThatThrownBy(() -> service.addSubtopic(SOURCE, 5L, new Subtopic("Inside heading", null, null), false))
+        assertThatThrownBy(() -> service.addSubtopic(SOURCE, 5L, new Subtopic("Inside heading", null, null)))
                 .isInstanceOf(ImportException.class);
     }
 
@@ -469,15 +466,15 @@ class SectionServiceTest {
         when(sections.findById(2)).thenReturn(Optional.of(section));
         when(sections.findBySource(SOURCE)).thenReturn(List.of(chapter, section));
 
-        assertThatThrownBy(() -> service.importText(SOURCE, 2L, "# Page\nText.", false)).isInstanceOf(ImportException.class);
+        assertThatThrownBy(() -> service.importText(SOURCE, 2L, "# Page\nText.")).isInstanceOf(ImportException.class);
     }
 
     @Test
     void draftImagesGoToTheSectionThatShowsThem() {
         when(sections.nextOrd(SOURCE, null)).thenReturn(0);
-        when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(70L, 71L);
+        when(sections.insert(any(), any(), any(), any())).thenReturn(70L, 71L);
 
-        service.importText(SOURCE, "# Operators\n![](/assets/5)\n## Table\n![Operator Example](/assets/6) and /assets/7", false);
+        service.importText(SOURCE, "# Operators\n![](/assets/5)\n## Table\n![Operator Example](/assets/6) and /assets/7");
 
         verify(assets).attach(SOURCE, 70L, List.of(5L));
         verify(assets).attach(SOURCE, 71L, List.of(6L, 7L));
@@ -486,20 +483,20 @@ class SectionServiceTest {
 
     @Test
     void textWithoutHeadingIsRejected() {
-        assertThatThrownBy(() -> service.importText(SOURCE, "Some text\n## Later heading", false))
+        assertThatThrownBy(() -> service.importText(SOURCE, "Some text\n## Later heading"))
                 .isInstanceOf(ImportException.class);
-        verify(sections, never()).insert(any(), any(), any(), any(), anyBoolean());
+        verify(sections, never()).insert(any(), any(), any(), any());
     }
 
     @Test
     void editorShowsNodeWithHeadingsInsideTextAndSiteHtmlAsMarkdown() {
         Section module = new Section(90, new SectionPosition(SOURCE, null, 0),
-                new SectionHeading(SectionKind.MODULE, "Cloud Shell", MODULE), new SectionNotes(null, List.of()), false);
+                new SectionHeading(SectionKind.MODULE, "Cloud Shell", MODULE), new SectionNotes(null));
         Section unit = new Section(91, new SectionPosition(SOURCE, 90L, 0),
-                new SectionHeading(SectionKind.UNIT, "Introduction", UNIT), new SectionNotes(null, List.of()),
-                new Section.Flags(false, false, false));
+                new SectionHeading(SectionKind.UNIT, "Introduction", UNIT), new SectionNotes(null),
+                new Section.Flags(false, false));
         Section summary = new Section(92, new SectionPosition(SOURCE, 90L, 1),
-                new SectionHeading(SectionKind.UNIT, "Summary", UNIT + "summary"), new SectionNotes(null, List.of()), false);
+                new SectionHeading(SectionKind.UNIT, "Summary", UNIT + "summary"), new SectionNotes(null));
         when(sections.findById(90)).thenReturn(Optional.of(module));
         when(sections.findBySource(SOURCE)).thenReturn(List.of(module, unit, summary));
         html(Map.of(91L, "<p>Use <code>az</code>.</p>", 92L, "<p>Done.</p>"));
@@ -514,21 +511,21 @@ class SectionServiceTest {
     @Test
     void savingSectionRebuildsSubsectionsAndKeepsReferencedImages() {
         Section module = new Section(90, new SectionPosition(SOURCE, null, 0),
-                new SectionHeading(SectionKind.MODULE, "Cloud Shell", MODULE), new SectionNotes(null, List.of()), false);
+                new SectionHeading(SectionKind.MODULE, "Cloud Shell", MODULE), new SectionNotes(null));
         Section unit = new Section(91, new SectionPosition(SOURCE, 90L, 0),
-                new SectionHeading(SectionKind.UNIT, "Introduction", UNIT), new SectionNotes(null, List.of()),
-                new Section.Flags(false, false, false));
+                new SectionHeading(SectionKind.UNIT, "Introduction", UNIT), new SectionNotes(null),
+                new Section.Flags(false, false));
         when(sections.findById(90)).thenReturn(Optional.of(module));
         when(sections.findBySource(SOURCE)).thenReturn(List.of(module, unit));
-        when(sections.insert(any(), any(), any(), any(), anyBoolean())).thenReturn(95L, 96L);
+        when(sections.insert(any(), any(), any(), any())).thenReturn(95L, 96L);
 
         service.saveSection(90, "# Azure Cloud Shell\nAbout.\n## Introduction\n![](/assets/4)\n## Summary\nDone.");
 
         verify(assets).detach(List.of(90L, 91L));
         verify(sections).delete(91);
         verify(sections).updateText(90, "Azure Cloud Shell", "About.", "<p>About.</p>");
-        verify(sections).insert(eq(new SectionPosition(SOURCE, 90L, 0)), any(), any(), any(), eq(false));
-        verify(sections).insert(eq(new SectionPosition(SOURCE, 90L, 1)), any(), any(), any(), eq(false));
+        verify(sections).insert(eq(new SectionPosition(SOURCE, 90L, 0)), any(), any(), any());
+        verify(sections).insert(eq(new SectionPosition(SOURCE, 90L, 1)), any(), any(), any());
         verify(assets).attach(SOURCE, 95L, List.of(4L));
         verify(sections).markInline(95L);
         verify(sections).markInline(96L);
@@ -538,7 +535,7 @@ class SectionServiceTest {
     @Test
     void sectionTextMustStartWithItsOnlyTopHeading() {
         Section module = new Section(90, new SectionPosition(SOURCE, null, 0),
-                new SectionHeading(SectionKind.MODULE, "Cloud Shell", MODULE), new SectionNotes(null, List.of()), false);
+                new SectionHeading(SectionKind.MODULE, "Cloud Shell", MODULE), new SectionNotes(null));
         when(sections.findById(90)).thenReturn(Optional.of(module));
 
         assertThatThrownBy(() -> service.saveSection(90, "Text\n# A")).isInstanceOf(ImportException.class);
@@ -573,7 +570,7 @@ class SectionServiceTest {
     void deletingSectionTellsWhereToReturn() {
         SectionPosition place = new SectionPosition(SOURCE, 5L, 2);
         when(sections.findById(82)).thenReturn(Optional.of(new Section(82, place,
-                new SectionHeading(SectionKind.UNIT, "Summary", UNIT), new SectionNotes(null, List.of()), false)));
+                new SectionHeading(SectionKind.UNIT, "Summary", UNIT), new SectionNotes(null))));
 
         assertThat(service.delete(82)).isEqualTo(place);
         verify(sections).delete(82);

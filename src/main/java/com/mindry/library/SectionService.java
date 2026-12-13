@@ -467,7 +467,7 @@ public class SectionService {
             Markdown.Part root = parts.getFirst();
             sections.updateText(id, root.title(), root.markdown(), Markdown.toHtml(root.markdown()));
             attachImages(sourceId, id, root.markdown());
-            saveParts(sourceId, id, parts.subList(1, parts.size()), false, false);
+            saveParts(sourceId, id, parts.subList(1, parts.size()), false);
             assets.deleteDrafts(sourceId);
         });
         events.publishEvent(new SectionsChanged(sourceId));
@@ -506,18 +506,17 @@ public class SectionService {
      * верхнего уровня (последними в оглавлении), следующие два уровня — заголовками внутри их текста
      * ({@link Markdown#split}; технический проект §0б, п. 7). У каждого — свой текст под заголовком.
      *
-     * @param sourceId     источник
-     * @param markdown     вставленный текст
-     * @param prerequisite разделы верхнего уровня — пререквизиты источника
+     * @param sourceId источник
+     * @param markdown вставленный текст
      * @throws SourceNotFoundException если источника нет
      * @throws ImportException         если текст не начинается с заголовка
      */
-    public void importText(long sourceId, String markdown, boolean prerequisite) {
-        importText(sourceId, null, markdown, prerequisite);
+    public void importText(long sourceId, String markdown) {
+        importText(sourceId, null, markdown);
     }
 
     /**
-     * Как {@link #importText(long, String, boolean)}, но внутрь узла (технический проект §0б, п. 5–8): текст до первого
+     * Как {@link #importText(long, String)}, но внутрь узла (технический проект §0б, п. 5–8): текст до первого
      * заголовка — текст узла (заменяет прежний); если текст начинается заголовком с названием узла — это сам узел, его
      * текст — под заголовком. Верхние заголовки — отдельные узлы под ним, два следующих уровня — заголовки внутри их
      * текста. Отдельный узел под ним с тем же названием (без регистра и лишних пробелов) обновляется на месте — номер,
@@ -529,7 +528,7 @@ public class SectionService {
      * @throws ImportException если текст пуст, на верхнем уровне не начинается с заголовка или родитель — не отдельный
      *                         узел источника
      */
-    public void importText(long sourceId, Long parentId, String markdown, boolean prerequisite) {
+    public void importText(long sourceId, Long parentId, String markdown) {
         sources.findById(sourceId).orElseThrow(() -> new SourceNotFoundException(sourceId));
         Markdown.Split whole = Markdown.split(markdown == null ? "" : markdown, Markdown.SECTION_LEVELS);
         if (parentId == null && (!whole.leading().isEmpty() || whole.parts().isEmpty())) {
@@ -537,7 +536,7 @@ public class SectionService {
         }
         if (parentId == null) {
             transactions.executeWithoutResult(status -> {
-                saveParts(sourceId, null, whole.parts(), prerequisite, true);
+                saveParts(sourceId, null, whole.parts(), true);
                 assets.deleteDrafts(sourceId);
             });
             events.publishEvent(new SectionsChanged(sourceId));
@@ -644,8 +643,8 @@ public class SectionService {
             } else {
                 String address = part.origin() != null ? part.origin() : TEXT_ADDRESS + UUID.randomUUID();
                 id = sections.insert(new SectionPosition(sourceId, parentId, nextOrd++),
-                        new SectionHeading(SectionKind.TEXT, part.title(), address), new SectionNotes(null, List.of()),
-                        Markdown.toHtml(part.markdown()), false);
+                        new SectionHeading(SectionKind.TEXT, part.title(), address), new SectionNotes(null),
+                        Markdown.toHtml(part.markdown()));
                 sections.updateMarkdown(id, part.markdown());
                 if (!page) {
                     sections.markInline(id);
@@ -678,13 +677,12 @@ public class SectionService {
      * Добавляет подтему — в конец верхнего уровня источника или подтемы. Подтема группирует главы и другие подтемы;
      * у неё может быть вводный текст.
      *
-     * @param parentId     отдельный узел этого источника или {@code null} — верхний уровень
-     * @param subtopic     название, адрес оригинала и вводный текст
-     * @param prerequisite подтема верхнего уровня — пререквизит источника
+     * @param parentId отдельный узел этого источника или {@code null} — верхний уровень
+     * @param subtopic название, адрес оригинала и вводный текст
      * @return номер подтемы
      * @throws ImportException если название пусто или родитель — не отдельный узел источника
      */
-    public long addSubtopic(long sourceId, Long parentId, Subtopic subtopic, boolean prerequisite) {
+    public long addSubtopic(long sourceId, Long parentId, Subtopic subtopic) {
         String title = subtopic.title();
         String origin = subtopic.origin();
         String html = subtopic.html();
@@ -699,8 +697,7 @@ public class SectionService {
             String address = origin != null && origin.startsWith("http") ? origin.strip() : PART_ADDRESS + UUID.randomUUID();
             SectionHeading heading = new SectionHeading(SectionKind.PART, title.strip(), address);
             long id = sections.insert(new SectionPosition(sourceId, parentId, sections.nextOrd(sourceId, parentId)),
-                    heading, new SectionNotes(null, List.of()), html == null || html.isBlank() ? null : html,
-                    prerequisite && parentId == null);
+                    heading, new SectionNotes(null), html == null || html.isBlank() ? null : html);
             if (html != null) {
                 attachImages(sourceId, id, html);
             }
@@ -725,7 +722,7 @@ public class SectionService {
      * @param topPages верхние заголовки текста — отдельные узлы (загрузка); {@code false} — все разделы — заголовки
      *                 внутри текста узла {@code rootId} (окно «Изменить»). Глубже верхних — всегда внутри текста.
      */
-    private void saveParts(long sourceId, Long rootId, List<Markdown.Part> parts, boolean prerequisite, boolean topPages) {
+    private void saveParts(long sourceId, Long rootId, List<Markdown.Part> parts, boolean topPages) {
         int topDepth = rootId == null ? 0 : 1;
         // Глубина части — от родителя: текст, добавленный в подтему или главу, начинается с глубины 1.
         Long[] lastAtDepth = new Long[Markdown.SECTION_LEVELS + 1];
@@ -745,7 +742,7 @@ public class SectionService {
             String address = part.origin() != null ? part.origin() : TEXT_ADDRESS + UUID.randomUUID();
             SectionHeading heading = new SectionHeading(SectionKind.TEXT, part.title(), address);
             long id = sections.insert(new SectionPosition(sourceId, parentId, ord), heading,
-                    new SectionNotes(null, List.of()), Markdown.toHtml(part.markdown()), prerequisite && parentId == null);
+                    new SectionNotes(null), Markdown.toHtml(part.markdown()));
             sections.updateMarkdown(id, part.markdown());
             if (!topPages || part.depth() != topDepth) {
                 sections.markInline(id);
@@ -761,28 +758,27 @@ public class SectionService {
     /**
      * Импортирует раздел по адресу в источник.
      *
-     * @param sourceId     источник
-     * @param address      адрес learning path, модуля или unit
-     * @param prerequisite раздел — пререквизит источника (относится к самому разделу, не к вложенным)
+     * @param sourceId источник
+     * @param address  адрес learning path, модуля или unit
      * @throws SourceNotFoundException если источника нет
      * @throws ImportException         если адрес не подходит, сайт не ответил или для unit в источнике нет его модуля
      */
-    public void importSection(long sourceId, String address, boolean prerequisite) {
+    public void importSection(long sourceId, String address) {
         sources.findById(sourceId).orElseThrow(() -> new SourceNotFoundException(sourceId));
         ImportedSection root = loader.load(address);
-        transactions.executeWithoutResult(status -> replace(sourceId, root, prerequisite));
+        transactions.executeWithoutResult(status -> replace(sourceId, root));
         events.publishEvent(new SectionsChanged(sourceId));
     }
 
     /** В каждом месте: прежний раздел с этим адресом удаляется, новый встаёт на его место или последним. */
-    private void replace(long sourceId, ImportedSection root, boolean prerequisite) {
+    private void replace(long sourceId, ImportedSection root) {
         String address = root.heading().address();
         for (Long parentId : parentsFor(sourceId, root)) {
             Optional<Section> existing = sections.findAt(sourceId, parentId, address);
             SectionPosition position = existing.map(Section::position)
                     .orElseGet(() -> new SectionPosition(sourceId, parentId, sections.nextOrd(sourceId, parentId)));
             existing.ifPresent(previous -> sections.delete(previous.id()));
-            save(position, root, prerequisite);
+            save(position, root);
         }
     }
 
@@ -802,10 +798,10 @@ public class SectionService {
         return modules;
     }
 
-    private void save(SectionPosition position, ImportedSection section, boolean prerequisite) {
+    private void save(SectionPosition position, ImportedSection section) {
         UnitContent content = section.content();
         long id = sections.insert(position, section.heading(), section.notes(),
-                content == null ? null : content.html(), prerequisite);
+                content == null ? null : content.html());
         if (content != null && !content.images().isEmpty()) {
             Map<String, String> local = new HashMap<>();
             for (ImportedFile image : content.images()) {
@@ -815,7 +811,7 @@ public class SectionService {
         }
         List<ImportedSection> children = section.children();
         for (int ord = 0; ord < children.size(); ord++) {
-            save(new SectionPosition(position.sourceId(), id, ord), children.get(ord), false);
+            save(new SectionPosition(position.sourceId(), id, ord), children.get(ord));
         }
     }
 

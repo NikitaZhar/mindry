@@ -12,16 +12,14 @@ import java.util.Objects;
  */
 final class Outline {
 
-    private static final Comparator<Section> SITE_ORDER = Comparator
-            .comparing((Section section) -> !section.prerequisite())
-            .thenComparingInt(section -> section.position().ord());
+    private static final Comparator<Section> SITE_ORDER = Comparator.comparingInt(section -> section.position().ord());
 
     private Outline() {
     }
 
     /**
      * @param sections все разделы источника в любом порядке
-     * @return разделы верхнего уровня с вложенными; на каждом уровне сначала пререквизиты, затем по {@code ord}
+     * @return разделы верхнего уровня с вложенными; на каждом уровне — по {@code ord}
      */
     static List<OutlineNode> build(List<Section> sections) {
         Map<Long, List<Section>> byParent = new HashMap<>();

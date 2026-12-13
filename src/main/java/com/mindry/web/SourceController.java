@@ -117,7 +117,7 @@ public class SourceController {
                 if (importForm.getParentId() != null) {
                     throw new ImportException("Курс MS Learn добавляется в источник: «Добавить» на странице источника");
                 }
-                sections.importSection(id, importForm.getAddress(), importForm.isPrerequisite());
+                sections.importSection(id, importForm.getAddress());
                 return "redirect:/sources/" + id;
             }
             if (importForm.isFragment() || importForm.isEpub() || importForm.isPage()) {
@@ -133,7 +133,7 @@ public class SourceController {
                 // Окно, открытое до обновления страницы, могло прислать прежний режим «Курс MS Learn».
                 throw new ImportException("Выберите, что добавить, и повторите");
             }
-            sections.importText(id, importForm.getParentId(), importForm.getMarkdown(), importForm.isPrerequisite());
+            sections.importText(id, importForm.getParentId(), importForm.getMarkdown());
             return importForm.getParentId() != null
                     ? "redirect:/sections/" + importForm.getParentId()
                     : "redirect:/sources/" + id;
@@ -149,7 +149,7 @@ public class SourceController {
     /** @return текст страницы сайта, пункта оглавления EPUB или PDF; у PDF без выбранного пункта — страниц из полей */
     private String converted(long id, ImportForm form) throws IOException {
         if (form.isPage()) {
-            return pages.convert(id, form.getAddress(), form.isSubpages());
+            return pages.convert(id, form.getAddress());
         }
         if (form.isEpub()) {
             return fragments.convertEpub(id, form.getFile().getBytes(), form.getTocItem());
@@ -198,7 +198,7 @@ public class SourceController {
                 title = page.title();
             }
         }
-        return sections.addSubtopic(sourceId, form.getParentId(), new Subtopic(title, origin, html), form.isPrerequisite());
+        return sections.addSubtopic(sourceId, form.getParentId(), new Subtopic(title, origin, html));
     }
 
     /** Поле, обязательное в режиме формы, заполнено. */

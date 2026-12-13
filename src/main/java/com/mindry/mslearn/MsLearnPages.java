@@ -23,7 +23,7 @@ import com.mindry.text.SafeHtml;
 /**
  * Разбор страниц и каталога MS Learn — без сети, проверяется тестами на образцах страниц.
  * <p>Опора на вёрстку сайта (проверено на страницах 26.11.2026): вид страницы — {@code meta ms.topic};
- * у модуля требования — {@code div.prerequisites li}, units — {@code #unit-list a.unit-title};
+ * у модуля units — {@code #unit-list a.unit-title};
  * текст unit — {@code #module-unit-content}; версии кода — вкладки {@code div.tabGroup} и блоки
  * {@code div.zone[data-pivot]}. Если сайт поменяет вёрстку, править нужно только этот класс.
  */
@@ -123,11 +123,6 @@ public final class MsLearnPages {
     public static String summary(Document page) {
         String summary = meta(page, "description");
         return summary.isEmpty() ? null : summary;
-    }
-
-    /** @return требования модуля по пунктам; пусто, если их нет */
-    public static List<String> prerequisites(Document module) {
-        return module.select("div.prerequisites li").eachText();
     }
 
     /** @return полные адреса units модуля в порядке сайта (до {@link #normalize}) */
