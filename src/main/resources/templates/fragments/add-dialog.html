@@ -4,8 +4,10 @@
 <!--
   Окно «Добавить»: одно для источника и узла (форма importForm, родитель — importForm.parentId).
   parentRole: null — источник, NODE — узел (технический проект §0б). В обоих — подтема (узел только с названием),
-  веб-страница (адрес курса MS Learn в источнике — загрузчик MS Learn), фрагмент PDF.
-  Веб-страница и фрагмент открываются для правки в окне editor-dialog страницы источника.
+  веб-страница (адрес курса MS Learn в источнике — загрузчик MS Learn), часть книги PDF (страницы) или EPUB (пункт
+  оглавления, §190: выбранный файл app.js отправляет на /sources/{id}/toc, дерево пунктов встаёт в .toc-tree; у PDF
+  поля страниц — только если в файле нет закладок).
+  Веб-страница и часть книги открываются для правки в окне editor-dialog страницы источника.
   Выбор — двумя группами: «Создать» (подтема — узел для других узлов) и «Добавить текст» (откуда берётся текст);
   Без пояснительного текста (решение владельца 04.12, §101): подробности — подсказками при наведении (title).
 -->
@@ -26,7 +28,9 @@
                 <label class="checkbox"><input type="radio" name="mode" value="page"
                        th:checked="${mode == 'page'}"> Веб-страница</label>
                 <label class="checkbox"><input type="radio" name="mode" value="fragment"
-                       th:checked="${mode == 'fragment'}"> Фрагмент PDF</label>
+                       th:checked="${mode == 'fragment'}"> PDF</label>
+                <label class="checkbox"><input type="radio" name="mode" value="epub"
+                       th:checked="${mode == 'epub'}"> EPUB</label>
             </div>
         </div>
         <div data-mode="subtopic" th:hidden="${mode != 'subtopic'}">
@@ -35,25 +39,26 @@
             <p class="error" th:if="${#fields.hasErrors('title')}" th:errors="*{title}"></p>
         </div>
 
-        <div data-mode="page subtopic" th:hidden="${mode == 'fragment'}">
+        <div data-mode="page subtopic" th:hidden="${mode == 'fragment' or mode == 'epub'}">
             <label th:title="${inSource} ? 'Адрес курса MS Learn (learning path, модуль, unit) загружается сразу, без окна правки' : null">Адрес
                 <input type="url" th:field="*{address}" maxlength="2000" placeholder="https://…">
             </label>
             <p class="error" th:if="${#fields.hasErrors('address')}" th:errors="*{address}"></p>
-            <div data-mode="page" th:hidden="${mode != 'page'}">
-                <label class="checkbox">
-                    <input type="checkbox" th:field="*{subpages}">
-                    <span>Со вложенными страницами по меню сайта</span>
-                </label>
-            </div>
+        </div>
+
+        <div data-mode="fragment epub" th:hidden="${mode != 'fragment' and mode != 'epub'}">
+            <!-- Одно поле файла на PDF и EPUB: поля скрытых блоков тоже уходят с формой, второе «file» подменило бы
+                 первое. data-book-source — в Chrome и Edge выбор PDF запоминает ссылку на файл для «Оригинала»
+                 (app.js, §116); data-toc-url — куда app.js отправляет файл книги за оглавлением (§190). -->
+            <label>Файл
+                <input type="file" name="file" accept="application/pdf,.pdf,application/epub+zip,.epub"
+                       th:attr="data-book-source=${sourceId},data-toc-url=@{/sources/{id}/toc(id=${sourceId})}">
+            </label>
+            <p class="error" th:if="${#fields.hasErrors('file')}" th:errors="*{file}"></p>
+            <div class="picker-tree toc-tree"></div>
         </div>
 
         <div data-mode="fragment" th:hidden="${mode != 'fragment'}">
-            <label>Файл PDF
-                <!-- data-book-source — в Chrome и Edge выбор запоминает ссылку на файл для «Оригинала» (app.js, §116). -->
-                <input type="file" name="file" accept="application/pdf,.pdf" th:attr="data-book-source=${sourceId}">
-            </label>
-            <p class="error" th:if="${#fields.hasErrors('file')}" th:errors="*{file}"></p>
             <div class="pages" title="Страницы — как в просмотрщике PDF, не как напечатаны в книге">
                 <label>Страницы с <input type="number" th:field="*{fromPage}" min="1" placeholder="1"></label>
                 <label>по <input type="number" th:field="*{toPage}" min="1" placeholder="конец"></label>
@@ -62,10 +67,6 @@
             <p class="error" th:if="${#fields.hasErrors('toPage')}" th:errors="*{toPage}"></p>
         </div>
 
-        <label class="checkbox" th:if="${inSource}">
-            <input type="checkbox" th:field="*{prerequisite}">
-            <span>Пререквизит для источника</span>
-        </label>
         <div class="actions">
             <button type="submit">Продолжить</button>
             <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>

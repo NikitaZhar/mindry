@@ -10,14 +10,15 @@ import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
-import java.util.Collections;
+import java.util.stream.IntStream;
 import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 
 /**
- * Фрагмент PDF (§171, §188) — без базы и без книги: файл не PDF, источника нет, страницы фрагмента, ссылки на картинки.
+ * Часть книги (§171, §188, §190) — без базы и без книги: файл не PDF и не EPUB, пункт оглавления не выбран, источника
+ * нет, страницы фрагмента, ссылки на картинки.
  */
 class FragmentServiceTest {
 
@@ -42,6 +43,17 @@ class FragmentServiceTest {
     }
 
     @Test
+    void epubWithoutChosenEntryIsRefused() {
+        Source source = new Source(SOURCE, new SourceCard("Boyarsky", SourceKind.BOOK, "Java", null, null),
+                LocalDate.of(2026, 12, 13));
+
+        assertThatThrownBy(() -> service(Optional.of(source)).convertEpub(SOURCE, NOT_PDF, "1.x"))
+                .isInstanceOf(ImportException.class).hasMessage("Выберите пункт оглавления");
+        assertThatThrownBy(() -> service(Optional.of(source)).convertEpub(SOURCE, NOT_PDF, "1"))
+                .isInstanceOf(ImportException.class).hasMessageStartingWith("Файл не EPUB");
+    }
+
+    @Test
     void missingSourceIsRefused() {
         assertThatThrownBy(() -> service(Optional.empty()).convert(SOURCE, NOT_PDF, 1, 0))
                 .isInstanceOf(SourceNotFoundException.class);
@@ -55,7 +67,8 @@ class FragmentServiceTest {
                 + Long.parseLong(call.<ImportedFile>getArgument(2).url().substring("pdf-figure:".length())));
         FragmentService service = new FragmentService(mock(SourceRepository.class), assets,
                 new PdfProperties(MAX, 120, List.of()), mock(PdfProfiles.class));
-        List<byte[]> figures = Collections.nCopies(10, new byte[0]);
+        List<ImportedFile> figures = IntStream.rangeClosed(1, 10)
+                .mapToObj(number -> new ImportedFile("pdf-figure:" + number, "image/png", new byte[0])).toList();
 
         String result = service.withPictures(SOURCE, "![](figure:1) text ![](figure:10)", figures, "figure:");
 

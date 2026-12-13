@@ -1751,13 +1751,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // Выбор PDF в окне «Добавить» (§116, Chrome и Edge): тот же файл уходит на сервер с формой, а ссылка на него
 // запоминается для «Оригинала» этого источника — окно «Проверьте текст» открывает книгу без повторного выбора.
-// В других браузерах — обычное поле файла.
+// В других браузерах — обычное поле файла; в режиме EPUB (§190) — тоже: «Оригинала» у EPUB пока нет.
 document.addEventListener('DOMContentLoaded', () => {
     if (!('showOpenFilePicker' in window && 'indexedDB' in window)) {
         return;
     }
     document.querySelectorAll('input[type="file"][data-book-source]').forEach(input =>
         input.addEventListener('click', async event => {
+            if (input.form.querySelector('input[name="mode"]:checked')?.value !== 'fragment') {
+                return;
+            }
             event.preventDefault();
             try {
                 const [handle] = await window.showOpenFilePicker({types: BOOK_TYPES});
@@ -1772,6 +1775,57 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }
         }));
+});
+
+// Оглавление книги в окне «Добавить» (§190): файл выбран в режиме PDF или EPUB (или режим включён при выбранном файле)
+// — он уходит на сервер (data-toc-url) с режимом, ответ — дерево пунктов (fragments/toc) — встаёт в .toc-tree; пункт —
+// переключатель tocItem формы. У PDF с закладками поля страниц скрыты (.pages), без закладок — видны. Ошибка сервера
+// или сети — сообщение вместо дерева. «▸» раскрывает вложенные пункты.
+async function loadContents(form) {
+    const input = form.querySelector('input[type="file"][data-toc-url]');
+    const tree = form.querySelector('.toc-tree');
+    if (!input || !tree) {
+        return;
+    }
+    const mode = form.querySelector('input[name="mode"]:checked')?.value;
+    const pages = form.querySelector('.pages');
+    tree.replaceChildren();     // другой файл или режим — прежний выбор пункта не уходит с формой
+    tree.hidden = mode !== 'epub' && mode !== 'fragment';
+    if (pages) {
+        pages.hidden = false;
+    }
+    if (tree.hidden || !input.files.length) {
+        return;
+    }
+    tree.textContent = 'Читаю оглавление…';
+    const body = new FormData();
+    body.append('file', input.files[0]);
+    body.append('mode', mode);
+    try {
+        const response = await fetch(input.dataset.tocUrl, {method: 'POST', body});
+        tree.innerHTML = response.ok ? await response.text() : '';
+        if (!response.ok) {
+            tree.textContent = 'Оглавление не прочитано (ошибка ' + response.status + ').';
+        } else if (pages && tree.querySelector('input[name="tocItem"]')) {
+            pages.hidden = true;
+        }
+    } catch {
+        tree.textContent = 'Оглавление не прочитано: нет связи с приложением.';
+    }
+}
+
+document.addEventListener('change', event => {
+    const form = event.target.form;
+    if (form && (event.target.name === 'mode' || event.target.matches('input[type="file"][data-toc-url]'))) {
+        loadContents(form);
+    }
+});
+
+document.addEventListener('click', event => {
+    const toggle = event.target.closest('.toc-tree .picker-toggle');
+    if (toggle) {
+        toggle.parentElement.classList.toggle('open');
+    }
 });
 
 // Ссылки на другие сайты — в новой вкладке (§108): в тексте разделов, плане, предпросмотре, карточке источника. Сохранённый

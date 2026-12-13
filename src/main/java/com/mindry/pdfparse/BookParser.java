@@ -83,10 +83,18 @@ public final class BookParser {
     /**
      * Страницы фрагмента.
      *
-     * @param from первая, с 1
-     * @param to   последняя включительно
+     * @param from     первая, с 1
+     * @param to       последняя включительно
+     * @param startTop на первой странице — только строки и артефакты ниже этой высоты от верха (закладка, §190); 0 —
+     *                 страница целиком
+     * @param endTop   на последней — только выше неё (место следующей закладки); {@link Float#MAX_VALUE} — целиком
      */
-    public record Pages(int from, int to) {
+    public record Pages(int from, int to, float startTop, float endTop) {
+
+        /** Страницы целиком — номерами из окна «Добавить». */
+        public Pages(int from, int to) {
+            this(from, to, 0, Float.MAX_VALUE);
+        }
     }
 
     /**
@@ -125,7 +133,14 @@ public final class BookParser {
         PDFRenderer renderer = new PDFRenderer(document);
         List<byte[]> figures = new ArrayList<>();
         for (int number = from; number <= to; number++) {
-            pages.add(pictured(page(document, number, bookmarks), renderer, dpi, figures));
+            PageText page = page(document, number, bookmarks);
+            if (number == from) {
+                page = below(page, fragment.startTop());
+            }
+            if (number == to) {
+                page = above(page, fragment.endTop());
+            }
+            pages.add(pictured(page, renderer, dpi, figures));
         }
         return new Result(profile, ParagraphAssembler.markdown(pages, profile, junk), List.copyOf(figures));
     }
@@ -195,6 +210,20 @@ public final class BookParser {
         List<TextLine> lines = TextLine.of(outside(glyphs, artifacts));
         return new PageText(number, height, DrawnMarkers.attach(lines, drawing.shapes()),
                 bookmarks.getOrDefault(number, List.of()), List.copyOf(artifacts));
+    }
+
+    /** @return страница без строк и артефактов выше {@code top}: начало части — место её закладки (§190) */
+    private static PageText below(PageText page, float top) {
+        return new PageText(page.number(), page.height(),
+                page.lines().stream().filter(line -> line.bottom() >= top).toList(), page.bookmarks(),
+                page.artifacts().stream().filter(artifact -> artifact.area().bottom() >= top).toList());
+    }
+
+    /** @return страница без строк и артефактов ниже {@code top}: конец части — место следующей закладки (§190) */
+    private static PageText above(PageText page, float top) {
+        return new PageText(page.number(), page.height(),
+                page.lines().stream().filter(line -> line.bottom() < top).toList(), page.bookmarks(),
+                page.artifacts().stream().filter(artifact -> artifact.area().top() < top).toList());
     }
 
     /** @return буквы вне артефактов */

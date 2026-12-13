@@ -8,8 +8,8 @@ import jakarta.validation.constraints.Size;
 /**
  * Формы добавления раздела. Окно «Добавить раздел»: подтема — название и, если нужно, вводный текст страницы
  * ({@link #SUBTOPIC_MODE}), веб-страница любого сайта, одна или со вложенными по меню ({@link #PAGE_MODE}; адрес курса
- * MS Learn загружает загрузчик MS Learn), или фрагмент файла PDF — файл и страницы ({@link #FRAGMENT_MODE}). Страница и
- * фрагмент открываются в окне правки текста ({@link #TEXT_MODE}), оттуда текст сохраняется — в источник или, если
+ * MS Learn загружает загрузчик MS Learn), или часть книги — файл PDF и страницы ({@link #FRAGMENT_MODE}) или файл EPUB и
+ * пункт его оглавления ({@link #EPUB_MODE}, §190). Страница и часть книги открываются в окне правки текста ({@link #TEXT_MODE}), оттуда текст сохраняется — в источник или, если
  * задана {@link #getParentId() глава}, в неё. Обязательность полей зависит от режима — её проверяет контроллер.
  */
 public class ImportForm {
@@ -17,6 +17,7 @@ public class ImportForm {
     public static final String PAGE_MODE = "page";
     public static final String SUBTOPIC_MODE = "subtopic";
     public static final String FRAGMENT_MODE = "fragment";
+    public static final String EPUB_MODE = "epub";
     public static final String TEXT_MODE = "text";
 
     /** Режим окна при открытии — веб-страница. */
@@ -34,6 +35,10 @@ public class ImportForm {
     private Integer toPage;
 
     private String markdown;
+
+    /** Пункт оглавления книги — номера на каждом уровне через точку ({@code 3.1}), §190. */
+    @Size(max = 100, message = "Не длиннее 100 знаков")
+    private String tocItem;
 
     /** Разделы — пререквизиты источника: в оглавлении первыми. */
     private boolean prerequisite;
@@ -82,6 +87,18 @@ public class ImportForm {
 
     public boolean isFragment() {
         return FRAGMENT_MODE.equals(mode);
+    }
+
+    public boolean isEpub() {
+        return EPUB_MODE.equals(mode);
+    }
+
+    public String getTocItem() {
+        return tocItem;
+    }
+
+    public void setTocItem(String tocItem) {
+        this.tocItem = tocItem;
     }
 
     public boolean isText() {

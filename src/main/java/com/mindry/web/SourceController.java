@@ -14,6 +14,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.mindry.library.DuplicateAddressException;
 import com.mindry.library.FragmentService;
@@ -94,8 +96,8 @@ public class SourceController {
      *   <li>веб-страница с адресом курса MS Learn ({@link MsLearnPages#isTraining}) в источнике — загрузчик MS Learn
      *   (до десятков секунд, без окна правки: learning path → модули → units), затем страница источника; в подтеме
      *   и главе — ошибка у поля: курс добавляется в источник;</li>
-     *   <li>веб-страница и фрагмент — страница сайта или страницы файла PDF становятся текстом, и страница
-     *   источника возвращается с открытым окном правки;</li>
+     *   <li>веб-страница и часть книги — страница сайта, страницы файла PDF или пункт оглавления EPUB (§190)
+     *   становятся текстом, и страница источника возвращается с открытым окном правки;</li>
      *   <li>текст — исправленный текст сохраняется разделами, затем страница источника или — если текст
      *   добавлялся в главу — страница главы.</li>
      * </ul>
@@ -118,12 +120,8 @@ public class SourceController {
                 sections.importSection(id, importForm.getAddress(), importForm.isPrerequisite());
                 return "redirect:/sources/" + id;
             }
-            if (importForm.isFragment() || importForm.isPage()) {
-                importForm.setMarkdown(importForm.isPage()
-                        ? pages.convert(id, importForm.getAddress(), importForm.isSubpages())
-                        : fragments.convert(id, importForm.getFile().getBytes(),
-                                importForm.getFromPage() == null ? 1 : importForm.getFromPage(),
-                                importForm.getToPage() == null ? 0 : importForm.getToPage()));
+            if (importForm.isFragment() || importForm.isEpub() || importForm.isPage()) {
+                importForm.setMarkdown(converted(id, importForm));
                 importForm.setMode(ImportForm.TEXT_MODE);
                 return render(id, model, EDITOR_DIALOG);
             }
@@ -148,6 +146,45 @@ public class SourceController {
         }
     }
 
+    /** @return текст страницы сайта, пункта оглавления EPUB или PDF; у PDF без выбранного пункта — страниц из полей */
+    private String converted(long id, ImportForm form) throws IOException {
+        if (form.isPage()) {
+            return pages.convert(id, form.getAddress(), form.isSubpages());
+        }
+        if (form.isEpub()) {
+            return fragments.convertEpub(id, form.getFile().getBytes(), form.getTocItem());
+        }
+        if (form.getTocItem() != null && !form.getTocItem().isBlank()) {
+            return fragments.convertPdfEntry(id, form.getFile().getBytes(), form.getTocItem());
+        }
+        return fragments.convert(id, form.getFile().getBytes(), form.getFromPage() == null ? 1 : form.getFromPage(),
+                form.getToPage() == null ? 0 : form.getToPage());
+    }
+
+    /**
+     * Оглавление книги для окна «Добавить» (§190): {@code app.js} присылает выбранный файл, как только он выбран, и
+     * подставляет ответ — кусок HTML ({@code fragments/toc :: tree}) — под полем файла. Файл не хранится: с формой
+     * он уходит ещё раз вместе с выбранным пунктом. У PDF без закладок дерево пустое — страницы указываются полями.
+     *
+     * @param file файл книги
+     * @param mode режим окна: {@code epub} — EPUB, иначе PDF
+     * @return дерево пунктов или сообщение, почему его нет (не EPUB, постраничный, без оглавления, файл не читается)
+     */
+    @PostMapping("/toc")
+    public String contents(@PathVariable long id, @RequestParam("file") MultipartFile file,
+                           @RequestParam(defaultValue = ImportForm.FRAGMENT_MODE) String mode, Model model) {
+        sources.get(id);   // источника нет — 404, как у страницы источника
+        try {
+            model.addAttribute("entries", ImportForm.EPUB_MODE.equals(mode)
+                    ? fragments.epubContents(file.getBytes()) : fragments.pdfContents(file.getBytes()));
+        } catch (ImportException failed) {
+            model.addAttribute("error", failed.getMessage());
+        } catch (IOException unreadable) {
+            model.addAttribute("error", "Файл не прочитан: " + unreadable.getMessage());
+        }
+        return "fragments/toc :: tree";
+    }
+
     /** Подтема: название из формы или страницы по адресу; вводный текст — текст страницы. */
     private long addSubtopic(long sourceId, ImportForm form) {
         String title = form.getTitle();
@@ -170,11 +207,14 @@ public class SourceController {
             if ((form.getTitle() == null || form.getTitle().isBlank()) && (form.getAddress() == null || form.getAddress().isBlank())) {
                 binding.rejectValue("title", "required", "Введите название или адрес страницы");
             }
-        } else if (form.isFragment() && !form.hasFile()) {
-            binding.rejectValue("file", "required", "Выберите файл PDF");
+        } else if ((form.isFragment() || form.isEpub()) && !form.hasFile()) {
+            binding.rejectValue("file", "required", form.isEpub() ? "Выберите файл EPUB" : "Выберите файл PDF");
+        } else if (form.isEpub() && (form.getTocItem() == null || form.getTocItem().isBlank())) {
+            binding.rejectValue("file", "required", "Выберите пункт оглавления");
         } else if (form.isText() && (form.getMarkdown() == null || form.getMarkdown().isBlank())) {
             binding.rejectValue("markdown", "required", "Текст пуст");
-        } else if (!form.isFragment() && !form.isText() && (form.getAddress() == null || form.getAddress().isBlank())) {
+        } else if (!form.isFragment() && !form.isEpub() && !form.isText()
+                && (form.getAddress() == null || form.getAddress().isBlank())) {
             binding.rejectValue("address", "required", "Вставьте адрес страницы");
         }
     }
@@ -183,7 +223,7 @@ public class SourceController {
         if (form.isSubtopic()) {
             return form.getAddress() == null || form.getAddress().isBlank() ? "title" : "address";
         }
-        if (form.isFragment()) {
+        if (form.isFragment() || form.isEpub()) {
             return "file";
         }
         return form.isText() ? "markdown" : "address";
