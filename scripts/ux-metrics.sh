@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Замеры для аудита логики и удобства (контракт §5.2), аудит §93–§103: сколько видит и решает пользователь —
-# в плане обучения, на страницах узлов, в блоках вопросов; сколько пояснительного текста осталось в окнах.
+# Замеры для аудита логики и удобства (контракт §5.2), аудиты §93–§103 и §143–§188: сколько видит и решает
+# пользователь — в плане обучения, на страницах узлов, в блоках вопросов, в пометках «проверить» по источникам;
+# сколько пояснительного текста осталось в окнах.
 # Только чтение: запросы SELECT к локальной базе (docker compose, служба db) и подсчёт по шаблонам.
 # Запуск из корня проекта при запущенной базе (docker compose up -d):  scripts/ux-metrics.sh
 # Результат: target/ux-metrics.txt
@@ -66,6 +67,23 @@ select
   count(*) filter (where markdown like '%<!-- проверить:%') as nodes_with_doubts,
   coalesce(sum((select count(*) from regexp_matches(markdown, '<!-- проверить:', 'g'))), 0) as doubts_left
 from lib_section where markdown is not null;"
+
+echo; echo "== 4а. Пометки «проверить» по источникам: решения пользователя на источник (строка «Не проверено мест»)"
+echo "   doubts — пометок; nodes — узлов, в тексте которых есть пометки; ниже — пометок по видам"
+sql "
+with marks as (
+  select x.source_id, x.id as node_id, m[1] as kind
+  from lib_section x, regexp_matches(x.markdown, '<!-- проверить: (?:стр\. [0-9]+ — )?([^«\n]+): «', 'g') as m
+  where x.markdown like '%<!-- проверить:%'
+)
+select s.id, left(s.title, 50) as source, count(*) as doubts, count(distinct m.node_id) as nodes
+from marks m join lib_source s on s.id = m.source_id
+group by s.id, s.title order by s.id;"
+sql "
+select x.source_id, m[1] as kind, count(*) as doubts
+from lib_section x, regexp_matches(x.markdown, '<!-- проверить: (?:стр\. [0-9]+ — )?([^«\n]+): «', 'g') as m
+where x.markdown like '%<!-- проверить:%'
+group by x.source_id, m[1] order by x.source_id, doubts desc;"
 
 echo; echo "== 5. Блоки вопросов: вопросов на блок, пора повторить сегодня"
 sql "

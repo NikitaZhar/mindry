@@ -85,44 +85,43 @@ public class SectionService {
      */
     public List<Unchecked> unchecked(long id) {
         Section section = section(id);
-        return unchecked(List.of(new OutlineNode(section,
-                Outline.childrenOf(sections.findBySource(section.position().sourceId()), id))));
+        long sourceId = section.position().sourceId();
+        return unchecked(List.of(new OutlineNode(section, Outline.childrenOf(sections.findBySource(sourceId), id))),
+                sourceId);
     }
 
     /** @return то же для всего источника ({@link #unchecked(long)}) */
     public List<Unchecked> uncheckedInSource(long sourceId) {
-        return unchecked(outline(sourceId));
+        return unchecked(outline(sourceId), sourceId);
     }
 
-    private List<Unchecked> unchecked(List<OutlineNode> roots) {
-        Map<Long, SectionRepository.SectionText> texts = sections.findTexts(ids(roots));
+    /** Пометки считаются в базе по всему источнику ({@link SectionRepository#countMarks}), тексты не читаются (§189). */
+    private List<Unchecked> unchecked(List<OutlineNode> roots, long sourceId) {
+        Map<Long, Integer> counts = sections.countMarks(sourceId, CHECK_MARK);
         List<Unchecked> found = new ArrayList<>();
-        collectUnchecked(roots, texts, found);
+        collectUnchecked(roots, counts, found);
         return found;
     }
 
     /** Пометки заголовка внутри текста — у ближайшего узла со своей страницей: они в тексте его окна «Изменить». */
-    private static void collectUnchecked(List<OutlineNode> nodes, Map<Long, SectionRepository.SectionText> texts,
-                                         List<Unchecked> found) {
+    private static void collectUnchecked(List<OutlineNode> nodes, Map<Long, Integer> counts, List<Unchecked> found) {
         for (OutlineNode node : nodes) {
             if (node.section().page()) {
-                int count = marks(node, texts);
+                int count = marks(node, counts);
                 if (count > 0) {
                     found.add(new Unchecked(node.section(), count));
                 }
-                collectUnchecked(node.children(), texts, found);
+                collectUnchecked(node.children(), counts, found);
             }
         }
     }
 
     /** @return пометок «проверить» в тексте узла и его заголовков внутри текста (без узлов со своей страницей под ним) */
-    private static int marks(OutlineNode node, Map<Long, SectionRepository.SectionText> texts) {
-        SectionRepository.SectionText own = texts.get(node.section().id());
-        String markdown = own == null || own.markdown() == null ? "" : own.markdown();
-        int count = (int) CHECK_MARK.matcher(markdown).results().count();
+    private static int marks(OutlineNode node, Map<Long, Integer> counts) {
+        int count = counts.getOrDefault(node.section().id(), 0);
         for (OutlineNode child : node.children()) {
             if (!child.section().page()) {
-                count += marks(child, texts);
+                count += marks(child, counts);
             }
         }
         return count;
@@ -563,9 +562,9 @@ public class SectionService {
         events.publishEvent(new SectionsChanged(sourceId));
     }
 
-    /** Первая строка текста — заголовок с названием узла: «# Skill 1.1 …» у фрагмента PDF, загруженного в «Skill 1.1». */
     /** Пометка «проверить» разбора PDF в тексте узла (§90; {@code DOUBT} в app.js). */
-    private static final Pattern CHECK_MARK = Pattern.compile("<!-- проверить: ");
+    private static final String CHECK_MARK = "<!-- проверить: ";
+    /** Первая строка текста — заголовок с названием узла: «# Skill 1.1 …» у фрагмента PDF, загруженного в «Skill 1.1». */
     private static final Pattern FIRST_HEADING = Pattern.compile("\\A\\s*#{1,6}[ \\t]+([^\\n]*)\\n?(?:[ \\t]*<!-- source: [^\\n]*-->[ \\t]*\\n?)?");
 
     /**

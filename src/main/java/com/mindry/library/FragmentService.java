@@ -71,12 +71,12 @@ public class FragmentService {
 
     /**
      * Картинки фрагмента — черновыми рисунками источника; ссылки {@code (<link>N)} в тексте — на {@code /assets/id}.
-     * С последней: «figure:1» не задевает «figure:10» — ссылка сравнивается со скобками.
+     * С последней: «figure:1» не задевает «figure:10» — ссылка сравнивается со скобками. Доступен пакету — для теста.
      *
      * @param figures картинки PNG по номерам: N-я — {@code figures.get(N - 1)}
      * @param link    начало ссылки разбора: {@code figure:}
      */
-    private String withPictures(long sourceId, String markdown, List<byte[]> figures, String link) {
+    String withPictures(long sourceId, String markdown, List<byte[]> figures, String link) {
         String result = markdown;
         for (int index = figures.size(); index >= 1; index--) {
             long id = assets.insert(sourceId, null, new ImportedFile(FIGURE_ADDRESS + index, PNG, figures.get(index - 1)));
@@ -86,7 +86,7 @@ public class FragmentService {
     }
 
     /**
-     * Страницы фрагмента — как у прежнего разбора ({@code PdfReader.read}): те же правила и сообщения.
+     * Страницы фрагмента: проверка номеров страниц и сообщения пользователю.
      *
      * @param to    последняя страница; 0 — до конца файла
      * @param pages страниц в файле

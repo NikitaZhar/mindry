@@ -109,13 +109,18 @@ final class CodeNotes {
         return parts;
     }
 
-    /** @return первый кусок пояснения: он и все правее — пояснение, кусок левее — код; нет — -1 */
+    /**
+     * @return первый кусок пояснения: он и все правее — пояснение, все куски левее вместе — код; нет — -1. Код
+     *         проверяется по всем кускам левее (они станут строкой кода): иначе строка не кода попала бы в код, и
+     *         продолжению пояснения не нашлось бы строки кода ({@link #nearest})
+     */
     private static int noteStart(List<List<Glyph>> parts, String bodyStyle) {
         int first = parts.size();
         while (first > 1 && isNote(parts.get(first - 1), bodyStyle)) {
             first--;
         }
-        if (first == parts.size() || !new TextLine(parts.get(first - 1), List.of(), 0).isCode()) {
+        List<Glyph> codePart = parts.subList(0, first).stream().flatMap(List::stream).toList();
+        if (first == parts.size() || !new TextLine(codePart, List.of(), 0).isCode()) {
             return -1;
         }
         return first;

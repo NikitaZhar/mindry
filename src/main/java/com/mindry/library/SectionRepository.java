@@ -61,7 +61,6 @@ public class SectionRepository {
         return statement.query(SectionRepository::mapRow).optional();
     }
 
-    /** @return текст unit или пусто, если текста нет */
     /**
      * Тексты нескольких разделов одним запросом — там, где нужны тексты всех узлов поддерева (страница узла с
      * заголовками внутри, окно «Изменить», текст блока вопросов).
@@ -82,6 +81,26 @@ public class SectionRepository {
     }
 
     /**
+     * Пометки «проверить» в текстах разделов источника — подсчёт в базе, без чтения самих текстов (строка «Не проверено
+     * мест», §161, §189): число вхождений — разница длины текста с пометками и без них, делённая на длину пометки.
+     *
+     * @param sourceId источник
+     * @param mark     начало пометки ({@code <!-- проверить: })
+     * @return номер раздела → число пометок в его Markdown; раздела без пометок (и без Markdown) в ответе нет
+     */
+    public Map<Long, Integer> countMarks(long sourceId, String mark) {
+        Map<Long, Integer> counts = new HashMap<>();
+        jdbc.sql("""
+                select id, (length(markdown) - length(replace(markdown, :mark, ''))) / length(:mark)
+                from lib_section where source_id = :sourceId and strpos(markdown, :mark) > 0""")
+                .param("sourceId", sourceId).param("mark", mark)
+                .query((ResultSet row) -> {
+                    counts.put(row.getLong(1), row.getInt(2));
+                });
+        return counts;
+    }
+
+    /**
      * Текст раздела.
      *
      * @param markdown исходный Markdown или {@code null} (текст с сайта — только HTML)
@@ -90,6 +109,7 @@ public class SectionRepository {
     public record SectionText(String markdown, String content) {
     }
 
+    /** @return текст unit или пусто, если текста нет */
     public Optional<String> findContent(long id) {
         return jdbc.sql("select content from lib_section where id = :id and content is not null").param("id", id)
                 .query(String.class).optional();

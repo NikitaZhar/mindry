@@ -21,6 +21,17 @@ class MissingNotesTest {
     }
 
     @Test
+    void referenceIsCheckedAgainstNearestFollowingNotesSoChaptersRestartNumbers() {
+        List<String> blocks = List.of("First[^3] chapter.", "[^3]: note one", "Second[^3] chapter.", "Again[^3] here.",
+                "[^1]: other note");
+
+        assertThat(MissingNotes.mark(blocks, List.of(1, 1, 2, 2, 2))).containsExactly(
+                "First[^3] chapter.", "[^3]: note one",
+                "Second[^3] chapter.", "<!-- проверить: стр. 2 — сноска без текста: «Second[^3]» -->",
+                "Again[^3] here.", "[^1]: other note");
+    }
+
+    @Test
     void quoteIsLastLineOfBlockUpToReferenceWithoutClosingQuote() {
         assertThat(MissingNotes.quote("- item one\n  see «this» note[^7] here", 32)).isEqualTo("  see «this\" note[^7]");
     }

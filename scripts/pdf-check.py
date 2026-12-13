@@ -4,7 +4,7 @@
 Запуск из корня проекта: python3 scripts/pdf-check.py library-src/regression/new [книга ...]
 Нужны pdfplumber и pypdf (pip install pdfplumber pypdf). Отчёт — по книгам: число расхождений и примеры.
 
-Что проверяется (книга — PDF из library-src, диапазон — как в scripts/pdf-regression.sh):
+Что проверяется (книга — PDF из library-src, диапазон — как в scripts/parse-regression.sh):
   1. Заголовки. Каждая закладка PDF на страницах диапазона — заголовок Markdown своего уровня: глава — `#`, глубже —
      `##`, `###`, `####` (уровень = глубина закладки от глубины глав; глав глубже 4 не проверяются). Глава — самая
      верхняя глубина, где хотя бы две закладки названы «Chapter N …» или «N. …». Заголовки Markdown, которых нет в
@@ -162,7 +162,7 @@ def outline(reader):
         if CHAPTER.match(title):
             depths[depth] += 1
     chapter = min((depth for depth, count in depths.items() if count >= 2), default=0)
-    # Уровень — от ближайшей главы выше (как PdfReader.fromChapters): глава бывает выше общей глубины глав (Lauret,
+    # Уровень — от ближайшей главы выше (как прежний разбор, §54): глава бывает выше общей глубины глав (Lauret,
     # глава 1 — вне частей); закладка не глубже текущей главы и не глава — снова от общей глубины.
     levels, current = [], chapter
     for page, depth, title in marks:

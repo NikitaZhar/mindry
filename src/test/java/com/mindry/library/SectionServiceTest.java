@@ -297,13 +297,8 @@ class SectionServiceTest {
         List<Section> all = List.of(chapter, inside, clean, marked);
         when(sections.findById(1L)).thenReturn(Optional.of(chapter));
         when(sections.findBySource(SOURCE)).thenReturn(all);
-        String mark = "<!-- проверить: стр. 5 — таблица: «Method» -->";
-        Map<Long, String> markdown = Map.of(1L, "Text.\n\n" + mark, 2L, mark + "\n\n" + mark, 3L, "Clean text.", 4L, mark);
-        when(sections.findTexts(any())).thenAnswer(call -> {
-            Map<Long, SectionRepository.SectionText> texts = new HashMap<>();
-            call.<Collection<Long>>getArgument(0).forEach(id -> texts.put(id, new SectionRepository.SectionText(markdown.get(id), null)));
-            return texts;
-        });
+        // Пометки считает база (countMarks, §189): раздел 2 — две, 1 и 4 — по одной, 3 — без пометок.
+        when(sections.countMarks(SOURCE, "<!-- проверить: ")).thenReturn(Map.of(1L, 1, 2L, 2, 4L, 1));
 
         assertThat(service.unchecked(1)).containsExactly(new SectionService.Unchecked(chapter, 3),
                 new SectionService.Unchecked(marked, 1));

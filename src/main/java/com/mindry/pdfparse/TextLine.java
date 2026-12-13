@@ -288,10 +288,12 @@ public record TextLine(List<Glyph> glyphs, List<Area> spaces, float bottom) {
     /**
      * @return самая частая ширина моноширинной буквы строки (с точностью до десятой); моноширинных нет — пусто. Код в
      *         книге бывает разного размера (§173, JLS: в тексте — Courier 8, ширина 4,8; листинги — Courier 9, 5,4):
-     *         по ширине книги буквы листинга легли бы в узкие столбцы с пробелами внутри слов («args.le ngth»)
+     *         по ширине книги буквы листинга легли бы в узкие столбцы с пробелами внутри слов («args.le ngth»).
+     *         Буквы нулевой ширины (шрифт без ширин) не считаются: отступ в буквах делился бы на 0
      */
     Optional<Float> monoWidth() {
-        Map<Float, Long> widths = glyphs.stream().filter(glyph -> Fonts.isMono(glyph.font()) && !glyph.text().isBlank())
+        Map<Float, Long> widths = glyphs.stream()
+                .filter(glyph -> Fonts.isMono(glyph.font()) && !glyph.text().isBlank() && glyph.area().width() > 0)
                 .collect(Collectors.groupingBy(glyph -> Math.round(glyph.area().width() / glyph.text().length() * SIZE_STEP)
                         / SIZE_STEP, Collectors.counting()));
         return widths.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey);

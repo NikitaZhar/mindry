@@ -68,14 +68,11 @@ public final class ProfileBuilder {
      *
      * @param page   номер страницы
      * @param edge   ключ строки у края ({@link Edges#key}) или {@code null}
-     * @param left   левый край
-     * @param right  правый край
-     * @param bottom линия строки
+     * @param box    место строки: левый ({@code x0}) и правый ({@code x1}) края, линия строки ({@code bottom})
      * @param size   размер её текста ({@link TextLine#textSize}); у кода — 0
      * @param spaces ширины её символов пробела
      */
-    private record LineStat(int page, String edge, float left, float right, float bottom, float size,
-                            List<Float> spaces) {
+    private record LineStat(int page, String edge, Area box, float size, List<Float> spaces) {
 
         private boolean code() {
             return size == 0;
@@ -100,10 +97,12 @@ public final class ProfileBuilder {
                 sizes.merge(TextLine.rounded(glyph.size()), 1L, Long::sum);
                 styles.merge(TextLine.styleOf(glyph), 1L, Long::sum);
             });
-            line.glyphs().stream().filter(glyph -> Fonts.isMono(glyph.font()))
+            // Буквы нулевой ширины (шрифт без ширин) — не ширина кода: отступ в буквах делился бы на 0.
+            line.glyphs().stream().filter(glyph -> Fonts.isMono(glyph.font()) && glyph.area().width() > 0)
                     .forEach(glyph -> mono.merge(glyph.area().width(), 1L, Long::sum));
             float size = line.isCode() ? 0 : line.textSize();
-            lines.add(new LineStat(page.number(), edge, line.left(), line.right(), line.bottom(), size,
+            lines.add(new LineStat(page.number(), edge,
+                    new Area(line.left(), line.top(), line.right(), line.bottom()), size,
                     line.spaces().stream().map(Area::width).toList()));
         }
         page.bookmarks().forEach(bookmark -> deepest = Math.max(deepest, bookmark.depth()));
@@ -143,7 +142,7 @@ public final class ProfileBuilder {
             }
             LineStat upper = index > 0 ? lines.get(index - 1) : null;
             if (upper != null && upper.page() == lower.page() && isBody.test(upper) && isBody.test(lower)) {
-                gaps.merge(halfPoint((lower.bottom() - upper.bottom()) * share), 1L, Long::sum);
+                gaps.merge(halfPoint((lower.box().bottom() - upper.box().bottom()) * share), 1L, Long::sum);
             }
         }
         float pitch = mostCommon(gaps).orElseThrow(() -> new IllegalStateException("В файле нет абзацев в несколько строк"));
@@ -156,8 +155,8 @@ public final class ProfileBuilder {
             LineStat upper = lines.get(index - 1);
             LineStat lower = lines.get(index);
             if (upper.page() == lower.page() && upper.code() && lower.code()) {
-                codeGaps.merge(halfPoint((lower.bottom() - upper.bottom()) * bodySize / bodyOf.get(upper.page())),
-                        1L, Long::sum);
+                float lineGap = lower.box().bottom() - upper.box().bottom();
+                codeGaps.merge(halfPoint(lineGap * bodySize / bodyOf.get(upper.page())), 1L, Long::sum);
             }
         }
         Map<Float, Long> mono = new HashMap<>();
@@ -186,12 +185,12 @@ public final class ProfileBuilder {
             return null;
         }
         Map<Float, Long> lefts = new HashMap<>();
-        body.forEach(line -> lefts.merge(halfPoint(line.left()), 1L, Long::sum));
-        List<Float> rights = new ArrayList<>(body.stream().map(LineStat::right).toList());
+        body.forEach(line -> lefts.merge(halfPoint(line.box().x0()), 1L, Long::sum));
+        List<Float> rights = new ArrayList<>(body.stream().map(line -> line.box().x1()).toList());
         rights.sort(null);
         Map<Float, Long> codeLefts = new HashMap<>();
         lines.stream().filter(line -> line.code() && pages.test(line.page()))
-                .forEach(line -> codeLefts.merge(halfPoint(line.left()), 1L, Long::sum));
+                .forEach(line -> codeLefts.merge(halfPoint(line.box().x0()), 1L, Long::sum));
         float left = mostCommon(lefts).orElseThrow();
         return new BookProfile.Column(left, rights.get((int) Math.ceil((1 - RIGHT_OUTLIERS) * (rights.size() - 1))),
                 mostCommon(codeLefts).orElse(left));

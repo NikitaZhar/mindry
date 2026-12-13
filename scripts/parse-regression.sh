@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Регрессия нового разбора PDF (com.mindry.pdfparse, переход — стенограмма §170–§172): те же книги и страницы, что у
-# scripts/pdf-regression.sh (нынешний разбор), → Markdown в папку (по файлу на книгу) и профиль книги рядом
-# (<имя>.profile.txt). Сравнение двух разборов: оба прогона — в свои папки, затем scripts/pdf-check.py по каждой.
+# Регрессия разбора PDF (com.mindry.pdfparse, стенограмма §170–§172, §188): восемь книг и страниц → Markdown в папку
+# (по файлу на книгу) и профиль книги рядом (<имя>.profile.txt). Сравнение двух прогонов — каждый в свою папку, затем
+# новые и пропавшие пометки по книгам; scripts/pdf-check.py — по каждой папке.
 # Запуск из корня проекта:  scripts/parse-regression.sh library-src/regression/new172
 # Папка в library-src/ — не попадает в git и не стирается mvn clean. Профиль строится по всем страницам файла — большие
-# книги идут дольше нынешнего разбора.
+# книги идут дольше.
 set -euo pipefail
 OUT="${1:?Укажите папку для результатов, например library-src/regression/new172}"
 mkdir -p "$OUT"
 
-# книга (файл в library-src) | первая страница | последняя | имя результата — как в scripts/pdf-regression.sh
+# книга (файл в library-src) | первая страница | последняя | имя результата
 run() {
     echo "== $4: страницы $2–$3"
     mvn -q test -Dtest=BookParseRun -Dpdf="library-src/$1" -Dfrom="$2" -Dto="$3" -Dout="$OUT/$4.md"

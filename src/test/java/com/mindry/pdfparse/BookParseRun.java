@@ -15,7 +15,7 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
  */
 class BookParseRun {
 
-    /** Шаблоны мусора — как {@code mindry.pdf.junk-patterns} и прогон прежнего разбора ({@code PdfSampleRun}). */
+    /** Шаблоны мусора — как {@code mindry.pdf.junk-patterns} в {@code application.yml}. */
     private static final List<Pattern> JUNK = List.of("^\\s*©.*", ".*t\\.me/.*", ".*doi\\.org/.*",
             "Click here to view code image").stream().map(Pattern::compile).toList();
 

@@ -16,8 +16,9 @@ import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
 
 /**
- * Новый разбор книги PDF (правила разбора PDF §0, технический проект §5а): профиль по всем страницам файла
- * ({@link #profile}; импорт хранит его у источника, §183), затем шесть обязательных объектов на страницах фрагмента. Сделано: абзацы и заголовки ({@link ParagraphAssembler}).
+ * Разбор книги PDF (правила разбора PDF §0, технический проект §5а): профиль по всем страницам файла
+ * ({@link #profile}; импорт хранит его у источника, §183), затем текст страниц фрагмента в Markdown
+ * ({@link ParagraphAssembler}): абзацы, заголовки, код, списки, выделение, сноски, таблицы и рисунки (§140–§187).
  * Закладки PDF ({@link Bookmarks}) — опора заголовков.
  */
 public final class BookParser {
@@ -131,11 +132,12 @@ public final class BookParser {
 
     /**
      * Картинки артефактов страницы без распознанного текста (§175): страница рисуется один раз, область каждого — в
-     * {@code figures}, артефакт получает её номер; распознанные (таблица с сеткой, §158) — без картинки.
+     * {@code figures}, артефакт получает её номер; распознанные (таблица с сеткой, §158) — без картинки. Доступен
+     * пакету — для теста.
      *
      * @return страница с пронумерованными артефактами
      */
-    private static PageText pictured(PageText page, PDFRenderer renderer, float dpi, List<byte[]> figures)
+    static PageText pictured(PageText page, PDFRenderer renderer, float dpi, List<byte[]> figures)
             throws IOException {
         if (page.artifacts().stream().noneMatch(artifact -> artifact.markdown().isEmpty())) {
             return page;
@@ -178,7 +180,7 @@ public final class BookParser {
         boolean upright = rotation % (2 * QUARTER) == 0;
         float height = upright ? box.getHeight() : box.getWidth();
         float width = upright ? box.getWidth() : box.getHeight();
-        PageGlyphs read = GlyphReader.read(document, number, rotation, true);
+        PageGlyphs read = GlyphReader.read(document, number, rotation);
         List<Glyph> glyphs = read.upright();
         MarkReader.Drawing drawing = MarkReader.read(page, rotation);
         List<Artifact> tables = Tables.find(glyphs, drawing.shapes(), width, height);
