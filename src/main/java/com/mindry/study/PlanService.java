@@ -1,14 +1,16 @@
 package com.mindry.study;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.nodes.TextNode;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.mindry.library.OutlineNode;
 import com.mindry.library.SectionService;
@@ -16,13 +18,12 @@ import com.mindry.library.Source;
 import com.mindry.text.Markdown;
 
 /**
- * План темы обучения — текст Markdown (загрузка файла — {@link PlanImport}, разбор текста — {@link PlanText}): загрузка файла в редактор, сохранение, дерево для страницы.
+ * План темы обучения — текст Markdown, составляется вручную в редакторе (технический проект §3б, п. 2–3; разбор текста —
+ * {@link PlanText}): сохранение с метками пунктов, дерево для страницы, выбор материала из библиотеки.
  */
 @Service
 public class PlanService {
 
-    /** Знак порядка байтов UTF-8 в начале файла, который ставят некоторые редакторы. */
-    private static final String BYTE_ORDER_MARK = "﻿";
     /** Класс метки материала из библиотеки в HTML плана — для оформления. */
     private static final String LIBRARY_MARK_CLASS = "library-mark";
     /** Метка вместо значка при показе плана: видно, что материал — из Библиотеки, а не просто книга (§110). */
@@ -31,11 +32,16 @@ public class PlanService {
     private static final String LIBRARY_MARK_SPLIT = java.util.regex.Pattern.quote(PlanText.LIBRARY_MARK);
 
     private final PlanRepository repository;
+    private final ItemRepository items;
     private final SectionService sections;
+    private final TransactionTemplate transactions;
 
-    public PlanService(PlanRepository repository, SectionService sections) {
+    public PlanService(PlanRepository repository, ItemRepository items, SectionService sections,
+                       TransactionTemplate transactions) {
         this.repository = repository;
+        this.items = items;
         this.sections = sections;
+        this.transactions = transactions;
     }
 
     /**
@@ -58,27 +64,8 @@ public class PlanService {
     }
 
     /**
-     * Файл учебного плана → чистый текст плана для редактора; ничего не сохраняет.
-     *
-     * @param file содержимое файла {@code .md} в UTF-8
-     * @return текст плана: заголовки узлов и материалы
-     * @throws PlanException если в плане файла нет ни одного заголовка
-     */
-    public String fromFile(byte[] file) {
-        String text = new String(file, StandardCharsets.UTF_8);
-        if (text.startsWith(BYTE_ORDER_MARK)) {
-            text = text.substring(1);
-        }
-        String plan = PlanImport.clean(text);
-        if (plan.isEmpty()) {
-            throw new PlanException("В файле не найдено ни одного заголовка плана.");
-        }
-        return plan;
-    }
-
-    /**
      * @param topicId номер темы
-     * @return текст плана для редактора; пустой, если план не загружен
+     * @return текст плана для редактора; пустой, если плана нет
      * @throws TopicNotFoundException если темы нет
      */
     public String text(long topicId) {
@@ -86,16 +73,43 @@ public class PlanService {
     }
 
     /**
-     * Заменяет текст плана; пробелы и пустые строки по краям убираются.
+     * Заменяет текст плана; пробелы и пустые строки по краям убираются, верхний уровень становится {@code #}
+     * ({@link PlanText#withTopLevel}). Пункты плана сверяются с сохранёнными по названиям ({@link ItemMatch}): тот же
+     * пункт сохраняет номер, получая новое место и название, новый — новый номер, ушедший из текста удаляется. Всё —
+     * одной транзакцией: пункты и текст плана не расходятся.
      *
      * @param topicId номер темы
      * @param plan    текст из редактора; {@code null} — пустой план
      * @throws TopicNotFoundException если темы нет
      */
     public void save(long topicId, String plan) {
-        if (repository.updatePlan(topicId, plan == null ? "" : plan.strip()) == 0) {
-            throw new TopicNotFoundException(topicId);
-        }
+        String text = PlanText.withTopLevel(plan == null ? "" : plan.strip());
+        List<String> titles = PlanText.itemTitles(text);
+        transactions.executeWithoutResult(status -> {
+            if (repository.findPlan(topicId).isEmpty()) {
+                throw new TopicNotFoundException(topicId);
+            }
+            List<ItemRepository.StoredItem> stored = items.list(topicId);
+            int[] matched = ItemMatch.match(stored.stream().map(ItemRepository.StoredItem::title).toList(), titles);
+            repository.updatePlan(topicId, text);
+            Set<Long> removed = new HashSet<>();
+            stored.forEach(item -> removed.add(item.id()));
+            for (int ord = 0; ord < titles.size(); ord++) {
+                if (matched[ord] == ItemMatch.NEW) {
+                    items.insert(topicId, ord, titles.get(ord));
+                } else {
+                    ItemRepository.StoredItem item = stored.get(matched[ord]);
+                    // Сохранённые пункты идут по ord подряд с 0: то же место и название — писать нечего.
+                    if (matched[ord] != ord || !item.title().equals(titles.get(ord))) {
+                        items.update(item.id(), ord, titles.get(ord));
+                    }
+                    removed.remove(item.id());
+                }
+            }
+            if (!removed.isEmpty()) {
+                items.delete(topicId, removed);
+            }
+        });
     }
 
     /**

@@ -8,12 +8,9 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import com.mindry.library.Source;
 import com.mindry.library.SourceService;
-import com.mindry.study.PlanException;
 import com.mindry.study.PlanService;
 import com.mindry.study.Topic;
 import com.mindry.study.TopicForm;
@@ -23,7 +20,7 @@ import jakarta.validation.Valid;
 
 /**
  * Раздел «Обучение»: страница {@code /study} — темы по алфавиту и окно «Добавить»;
- * страница темы {@code /study/topics/{id}} — план, его правка в редакторе Markdown и загрузка из файла, изменение и
+ * страница темы {@code /study/topics/{id}} — план, его правка в редакторе Markdown, изменение и
  * удаление темы с подтверждением; {@code /study/library/{sourceId}} — оглавление источника для окна «Вставить из
  * библиотеки» редактора плана (кусок HTML, его подставляет {@code app.js}).
  * Неизвестный номер — ответ 404.
@@ -33,8 +30,6 @@ import jakarta.validation.Valid;
 public class StudyController {
 
     private static final String TOPIC_DIALOG = "topic-dialog";
-    private static final String PLAN_DIALOG = "plan-dialog";
-    private static final String EDITOR_DIALOG = "plan-editor";
 
     private final TopicService topics;
     private final PlanService plans;
@@ -82,31 +77,6 @@ public class StudyController {
         return "redirect:/study/topics/" + id;
     }
 
-    /**
-     * Файл плана {@code .md} → очищенный текст в окне редактора на той же странице; план сохранится только по
-     * «Сохранить». При ошибке — страница темы с открытым окном загрузки и причиной (flash-атрибуты переживают
-     * переход Post/Redirect/Get).
-     */
-    @PostMapping("/study/topics/{id}/plan/file")
-    public String loadPlan(@PathVariable long id, @RequestParam("file") MultipartFile file, Model model,
-                           RedirectAttributes redirect) {
-        try {
-            if (file.isEmpty()) {
-                throw new PlanException("Выберите файл плана.");
-            }
-            Topic topic = topics.get(id);
-            model.addAttribute("form", TopicForm.of(topic));
-            model.addAttribute("planText", plans.fromFile(file.getBytes()));
-            return renderTopic(topic, plans.text(id), model, EDITOR_DIALOG);
-        } catch (PlanException refused) {
-            redirect.addFlashAttribute("planProblem", refused.getMessage());
-        } catch (java.io.IOException unreadable) {
-            redirect.addFlashAttribute("planProblem", "Файл не прочитан: " + unreadable.getMessage());
-        }
-        redirect.addFlashAttribute("openDialog", PLAN_DIALOG);
-        return "redirect:/study/topics/" + id;
-    }
-
     /** Сохраняет текст плана из окна редактора, заменяя прежний. */
     @PostMapping("/study/topics/{id}/plan")
     public String savePlan(@PathVariable long id, @RequestParam("markdown") String markdown) {
@@ -143,8 +113,7 @@ public class StudyController {
 
     /**
      * @param topic      тема
-     * @param savedPlan  сохранённый текст плана — дерево на странице (в окне редактора может быть другой текст —
-     *                   загруженный из файла, {@code planText})
+     * @param savedPlan  сохранённый текст плана — дерево на странице (текст окна редактора — {@code planText})
      * @param openDialog окно, открытое сразу (форма вернулась с ошибками), или {@code null}
      */
     private String renderTopic(Topic topic, String savedPlan, Model model, String openDialog) {

@@ -2,18 +2,25 @@ package com.mindry.study;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.mindry.library.OutlineNode;
 import com.mindry.library.Section;
@@ -30,37 +37,58 @@ import com.mindry.library.SourceKind;
 class PlanServiceTest {
 
     private PlanRepository repository;
+    private ItemRepository items;
     private SectionService sections;
     private PlanService service;
 
     @BeforeEach
     void setUp() {
         repository = mock(PlanRepository.class);
+        items = mock(ItemRepository.class);
         sections = mock(SectionService.class);
-        service = new PlanService(repository, sections);
+        service = new PlanService(repository, items, sections, new TransactionTemplate(mock(PlatformTransactionManager.class)));
     }
 
     @Test
-    void fileWithByteOrderMarkBecomesCleanPlanFileWithoutPlanNodesIsRejected() {
-        assertThat(service.fromFile("﻿## Этап 1\n- [Курс](https://a.b)\n".getBytes(StandardCharsets.UTF_8)))
-                .isEqualTo("# Этап 1\n\n- [Курс](https://a.b)");
-        // Этапы того же уровня, что заголовок плана, — вне плана: одни «Источники» планом не считаются.
-        byte[] onlySources = "# Анализ\n- [Книга](https://a.b/c)\n\n# Учебный план\n\n# Этап 1\n- m\n"
-                .getBytes(StandardCharsets.UTF_8);
-        assertThatThrownBy(() -> service.fromFile(onlySources)).isInstanceOf(PlanException.class);
-    }
+    void saveStripsTextLiftsTopLevelNullIsEmptyMissingTopicIsNotFound() {
+        when(repository.findPlan(5)).thenReturn(Optional.of(""));
+        when(repository.findPlan(9)).thenReturn(Optional.empty());
 
-    @Test
-    void saveStripsTextNullIsEmptyMissingTopicIsNotFound() {
-        when(repository.updatePlan(eq(5L), anyString())).thenReturn(1);
-        when(repository.updatePlan(eq(9L), anyString())).thenReturn(0);
-
-        service.save(5, "\n  # Этап 1\n\n");
+        service.save(5, "\n  ## Этап 1\n### 1.1 Сети\n\n");
         service.save(5, null);
 
-        verify(repository).updatePlan(5, "# Этап 1");
+        verify(repository).updatePlan(5, "# Этап 1\n## 1.1 Сети");
+        verify(items).insert(5, 0, "1.1 Сети");
         verify(repository).updatePlan(5, "");
         assertThatThrownBy(() -> service.save(9, "# Этап")).isInstanceOf(TopicNotFoundException.class);
+        verify(items, never()).insert(eq(9L), anyInt(), anyString());
+    }
+
+    @Test
+    void saveKeepsRenamedItemsMovesOthersAddsNew() {
+        when(repository.findPlan(5)).thenReturn(Optional.of("старый"));
+        when(items.list(5)).thenReturn(List.of(new ItemRepository.StoredItem(30, "Сети"),
+                new ItemRepository.StoredItem(31, "Группы"), new ItemRepository.StoredItem(32, "Роли")));
+
+        service.save(5, "# Этап\n## Сети\n## Группы и пользователи\n## Политики\n## Роли\n");
+
+        verify(items, never()).update(eq(30L), anyInt(), anyString());
+        verify(items).update(31, 1, "Группы и пользователи");
+        verify(items).insert(5, 2, "Политики");
+        verify(items).update(32, 3, "Роли");
+        verify(items, never()).delete(anyLong(), anyCollection());
+    }
+
+    @Test
+    void unchangedItemsAreNotRewrittenGoneOnesAreDeleted() {
+        when(repository.findPlan(5)).thenReturn(Optional.of("старый"));
+        when(items.list(5)).thenReturn(List.of(new ItemRepository.StoredItem(30, "Сети"),
+                new ItemRepository.StoredItem(31, "Группы")));
+
+        service.save(5, "# Сети");
+
+        verify(items, never()).update(anyLong(), anyInt(), anyString());
+        verify(items).delete(5, Set.of(31L));
     }
 
     @Test

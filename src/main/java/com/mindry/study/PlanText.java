@@ -15,9 +15,12 @@ import com.mindry.text.Markdown;
  *   <li>{@link #outline} — текст → дерево для страницы темы: каждый заголовок — узел, текст под ним показывается
  *   как есть;</li>
  *   <li>{@link #libraryLine} — строка плана со ссылкой на раздел библиотеки (окно «Вставить из библиотеки»);</li>
- *   <li>{@link #withPlanContext} — пометка плана у таких ссылок при показе.</li>
+ *   <li>{@link #withPlanContext} — пометка плана у таких ссылок при показе;</li>
+ *   <li>{@link #withTopLevel}, {@link #itemTitles} — уровни и пункты плана при сохранении.</li>
  * </ul>
- * Здесь же разбор заголовков Markdown, общий с {@link PlanImport}.
+ * <b>Пункт</b> — заголовок без вложенных заголовков, заголовки над ним — <b>группы</b> (технический проект §3б,
+ * п. 2.1). Верхний уровень — {@code #} (решение владельца 14.12, §203). Постоянные номера пунктов хранятся отдельно от
+ * текста ({@code study_item}, {@link ItemMatch}): в тексте плана меток нет.
  */
 public final class PlanText {
 
@@ -48,6 +51,11 @@ public final class PlanText {
      * @param children вложенные узлы по порядку
      */
     public record Section(String title, String markdown, List<Section> children) {
+
+        /** @return узел — пункт плана: заголовок без вложенных заголовков; иначе — группа */
+        public boolean isItem() {
+            return children.isEmpty();
+        }
     }
 
     /**
@@ -138,6 +146,67 @@ public final class PlanText {
             }
         }
         return new Outline(leading.toString().strip(), roots.stream().map(SectionDraft::toSection).toList());
+    }
+
+    /**
+     * Верхний уровень плана — {@code #} (решение владельца 14.12, §203): самый крупный заголовок плана мельче
+     * {@code #} — все заголовки поднимаются на столько уровней, чтобы он стал {@code #}; вложенность не меняется.
+     * Строки внутри блоков кода не трогаются.
+     *
+     * @param plan текст плана
+     * @return тот же текст, если заголовков нет или самый крупный — {@code #}
+     */
+    public static String withTopLevel(String plan) {
+        List<String> lines = lines(plan);
+        int[] levels = headingLevels(lines);
+        int top = java.util.Arrays.stream(levels).filter(level -> level > 0).min().orElse(1);
+        if (top == 1) {
+            return plan;
+        }
+        List<String> shifted = new ArrayList<>(lines.size());
+        for (int index = 0; index < lines.size(); index++) {
+            shifted.add(levels[index] == 0 ? lines.get(index) : lines.get(index).substring(top - 1));
+        }
+        return String.join("\n", shifted);
+    }
+
+    /**
+     * @param plan текст плана
+     * @return названия пунктов — заголовков без вложенных заголовков — по порядку, без разметки (как {@link #outline})
+     */
+    public static List<String> itemTitles(String plan) {
+        List<String> lines = lines(plan);
+        int[] levels = headingLevels(lines);
+        List<String> titles = new ArrayList<>();
+        for (int index = 0; index < lines.size(); index++) {
+            if (levels[index] > 0 && isItem(levels, index)) {
+                titles.add(Markdown.plainTitle(heading(lines.get(index))));
+            }
+        }
+        return titles;
+    }
+
+    /** @return уровень заголовка каждой строки; 0 — не заголовок или строка внутри блока кода */
+    private static int[] headingLevels(List<String> lines) {
+        int[] levels = new int[lines.size()];
+        boolean inCode = false;
+        for (int index = 0; index < lines.size(); index++) {
+            levels[index] = inCode ? 0 : headingLevel(lines.get(index));
+            if (FENCE.matcher(lines.get(index)).find()) {
+                inCode = !inCode;
+            }
+        }
+        return levels;
+    }
+
+    /** @return заголовок строки {@code index} — пункт: следующий заголовок не глубже его (или его нет) */
+    private static boolean isItem(int[] levels, int index) {
+        for (int next = index + 1; next < levels.length; next++) {
+            if (levels[next] > 0) {
+                return levels[next] <= levels[index];
+            }
+        }
+        return true;
     }
 
     /** @return строки текста; переводы строк Windows — как {@code \n} */

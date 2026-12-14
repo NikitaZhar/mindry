@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 
-/** Сохранённый текст плана {@link PlanText}: дерево, строки и пометки ссылок на библиотеку. */
+/** Сохранённый текст плана {@link PlanText}: дерево, пункты и уровни, строки и пометки ссылок на библиотеку. */
 class PlanTextTest {
 
     @Test
@@ -49,5 +49,32 @@ class PlanTextTest {
         assertThat(PlanText.sectionIds(text)).containsExactly(45L, 46L);
         assertThat(PlanText.withDeletedMarked(text, java.util.Set.of(45L)))
                 .isEqualTo("- 📖 [Операторы](/sections/45) — OCP\n- 📖 Arrays \\[\\] *(раздел удалён)* — OCP");
+    }
+
+    @Test
+    void itemsAreHeadingsWithoutNestedHeadingsInPlanOrder() {
+        String plan = """
+                Вступление
+                # 2. Identity
+                ## 2.1 Основы **Entra ID**
+                - 📖 [Глава](/sections/45) — Книга
+                ## 2.2 Пользователи
+                ```
+                ## не заголовок
+                ```
+                # 3. Доступ""";
+
+        assertThat(PlanText.itemTitles(plan)).containsExactly("2.1 Основы Entra ID", "2.2 Пользователи", "3. Доступ");
+        PlanText.Section group = PlanText.outline(plan).sections().get(0);
+        assertThat(group.isItem()).isFalse();
+        assertThat(group.children()).allMatch(PlanText.Section::isItem);
+    }
+
+    @Test
+    void topLevelIsLiftedToOneHashCodeIsUntouched() {
+        assertThat(PlanText.withTopLevel("Текст\n## Этап\n### 1.1\n```\n## код\n```"))
+                .isEqualTo("Текст\n# Этап\n## 1.1\n```\n## код\n```");
+        assertThat(PlanText.withTopLevel("# Этап\n## 1.1")).isEqualTo("# Этап\n## 1.1");
+        assertThat(PlanText.withTopLevel("без заголовков")).isEqualTo("без заголовков");
     }
 }

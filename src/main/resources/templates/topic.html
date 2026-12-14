@@ -32,12 +32,11 @@
             <h2>План</h2>
             <div class="actions">
                 <button type="button" onclick="document.getElementById('plan-editor').showModal()">Изменить план</button>
-                <button type="button" class="secondary" onclick="document.getElementById('plan-dialog').showModal()">Загрузить из файла</button>
             </div>
         </div>
-        <p th:if="${plan.isEmpty()}" class="empty">План не загружен.</p>
+        <p th:if="${plan.isEmpty()}" class="empty">План пуст.</p>
         <div class="plan-leading" th:unless="${plan.leadingHtml().isEmpty()}" th:utext="${plan.leadingHtml()}"></div>
-        <ul th:replace="~{fragments/plan :: nodes(${plan.items()}, 0)}"></ul>
+        <ul th:replace="~{fragments/plan :: nodes(${plan.items()})}"></ul>
     </section>
 </main>
 
@@ -91,19 +90,6 @@
     <div class="actions">
         <button type="button" class="secondary" onclick="this.closest('dialog').close()">Закрыть</button>
     </div>
-</dialog>
-
-<dialog id="plan-dialog">
-    <h2>Загрузить план из файла</h2>
-    <p th:unless="${plan.isEmpty()}" class="error">План откроется в редакторе; текущий план заменится им по «Сохранить».</p>
-    <form method="post" enctype="multipart/form-data" th:action="@{/study/topics/{id}/plan/file(id=${topic.id()})}" class="source-form">
-        <label>Файл учебного плана (.md) <input type="file" name="file" accept=".md,text/markdown" required></label>
-        <p class="error" th:if="${planProblem}" th:text="${planProblem}"></p>
-        <div class="actions">
-            <button type="submit">Загрузить</button>
-            <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>
-        </div>
-    </form>
 </dialog>
 
 <dialog id="delete-dialog">
