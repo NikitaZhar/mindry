@@ -5,7 +5,7 @@
 <header th:replace="~{fragments/layout :: menu}"></header>
 
 <main>
-    <p class="crumbs"><a th:href="@{/study}">Обучение</a> · <span th:text="${topic.state().label}">Изучаю</span></p>
+    <p class="crumbs"><a th:href="@{/study}">Обучение</a></p>
 
     <div class="page-title">
         <h1 th:text="${topic.title()}">AZ-104</h1>
@@ -14,6 +14,18 @@
             <button type="button" class="danger" onclick="document.getElementById('delete-dialog').showModal()">Удалить</button>
         </div>
     </div>
+
+    <!-- Цель и срок темы (технический проект §3б, п. 1.2–1.3); нет ни того, ни другого — строки нет. -->
+    <dl class="card" th:if="${topic.goal() != null or topic.deadline() != null}">
+        <th:block th:if="${topic.goal() != null}">
+            <dt>Цель</dt>
+            <dd class="topic-goal" th:text="${topic.goal()}">сдать AZ-104</dd>
+        </th:block>
+        <th:block th:if="${topic.deadline() != null}">
+            <dt>Срок</dt>
+            <dd th:text="${#temporals.format(topic.deadline(), 'dd.MM.yyyy')}">15.03.2027</dd>
+        </th:block>
+    </dl>
 
     <section>
         <div class="page-title">

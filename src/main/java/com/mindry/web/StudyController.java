@@ -18,12 +18,11 @@ import com.mindry.study.PlanService;
 import com.mindry.study.Topic;
 import com.mindry.study.TopicForm;
 import com.mindry.study.TopicService;
-import com.mindry.study.TopicState;
 
 import jakarta.validation.Valid;
 
 /**
- * Раздел «Обучение»: страница {@code /study} — темы по состоянию и окно «Добавить»;
+ * Раздел «Обучение»: страница {@code /study} — темы по алфавиту и окно «Добавить»;
  * страница темы {@code /study/topics/{id}} — план, его правка в редакторе Markdown и загрузка из файла, изменение и
  * удаление темы с подтверждением; {@code /study/library/{sourceId}} — оглавление источника для окна «Вставить из
  * библиотеки» редактора плана (кусок HTML, его подставляет {@code app.js}).
@@ -136,9 +135,8 @@ public class StudyController {
 
     /** @param openDialog окно, открытое сразу (форма вернулась с ошибками), или {@code null} */
     private String renderList(Model model, TopicForm form, String openDialog) {
-        model.addAttribute("groups", topics.groupedByState());
+        model.addAttribute("topics", topics.list());
         model.addAttribute("form", form);
-        model.addAttribute("states", TopicState.values());
         model.addAttribute("openDialog", openDialog);
         return "study";
     }
@@ -153,7 +151,6 @@ public class StudyController {
         model.addAttribute("topic", topic);
         model.addAttribute("plan", plans.plan(topic.id(), savedPlan));
         model.addAttribute("libraryGroups", sources.groupedByTechnology());
-        model.addAttribute("states", TopicState.values());
         if (openDialog != null || !model.containsAttribute("openDialog")) {
             model.addAttribute("openDialog", openDialog);
         }

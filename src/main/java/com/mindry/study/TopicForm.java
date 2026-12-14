@@ -1,8 +1,11 @@
 package com.mindry.study;
 
+import java.time.LocalDate;
+
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+
+import org.springframework.format.annotation.DateTimeFormat;
 
 /**
  * Данные формы темы — одной и той же для «Создать» и «Изменить».
@@ -15,21 +18,23 @@ public class TopicForm {
     @Size(max = 300, message = "Не длиннее 300 знаков")
     private String title;
 
-    @NotNull(message = "Выберите состояние")
-    private TopicState state;
+    @Size(max = 1000, message = "Не длиннее 1000 знаков")
+    private String goal;
 
-    /** @return форма новой темы: состояние «Изучаю» */
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+    private LocalDate deadline;
+
+    /** @return форма новой темы: без цели и срока */
     public static TopicForm empty() {
-        TopicForm form = new TopicForm();
-        form.state = TopicState.STUDYING;
-        return form;
+        return new TopicForm();
     }
 
     /** @return форма, заполненная данными сохранённой темы, — для «Изменить» */
     public static TopicForm of(Topic topic) {
         TopicForm form = new TopicForm();
         form.title = topic.title();
-        form.state = topic.state();
+        form.goal = topic.goal();
+        form.deadline = topic.deadline();
         return form;
     }
 
@@ -41,11 +46,19 @@ public class TopicForm {
         this.title = title;
     }
 
-    public TopicState getState() {
-        return state;
+    public String getGoal() {
+        return goal;
     }
 
-    public void setState(TopicState state) {
-        this.state = state;
+    public void setGoal(String goal) {
+        this.goal = goal;
+    }
+
+    public LocalDate getDeadline() {
+        return deadline;
+    }
+
+    public void setDeadline(LocalDate deadline) {
+        this.deadline = deadline;
     }
 }

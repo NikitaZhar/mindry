@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.LocalDate;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -16,6 +17,8 @@ import org.junit.jupiter.api.Test;
 
 /** Правила {@link TopicService} без базы: репозиторий заменён заглушкой Mockito. */
 class TopicServiceTest {
+
+    private static final LocalDate EXAM = LocalDate.of(2027, 3, 15);
 
     private TopicRepository repository;
     private TopicService service;
@@ -27,47 +30,54 @@ class TopicServiceTest {
     }
 
     @Test
-    void groupsByStateInStateOrderAndTitlesAlphabeticallyIgnoringCase() {
+    void listsTitlesAlphabeticallyIgnoringCase() {
         when(repository.findAll()).thenReturn(List.of(
-                new Topic(1, "REST API", TopicState.POSTPONED),
-                new Topic(2, "java в Azure", TopicState.STUDYING),
-                new Topic(3, "AZ-104", TopicState.STUDYING)));
+                new Topic(1, "REST API", null, null),
+                new Topic(2, "java в Azure", null, null),
+                new Topic(3, "AZ-104", "сдать AZ-104", EXAM)));
 
-        List<StateGroup> groups = service.groupedByState();
-
-        assertThat(groups).extracting(StateGroup::state).containsExactly(TopicState.STUDYING, TopicState.POSTPONED);
-        assertThat(groups.get(0).topics()).extracting(Topic::title).containsExactly("AZ-104", "java в Azure");
+        assertThat(service.list()).extracting(Topic::title).containsExactly("AZ-104", "java в Azure", "REST API");
     }
 
     @Test
-    void noTopicsNoGroups() {
+    void noTopicsEmptyList() {
         when(repository.findAll()).thenReturn(List.of());
 
-        assertThat(service.groupedByState()).isEmpty();
+        assertThat(service.list()).isEmpty();
     }
 
     @Test
-    void createTrimsTitle() {
-        when(repository.insert(anyString(), any())).thenReturn(4L);
+    void createTrimsTitleAndGoalAndKeepsDeadline() {
+        when(repository.insert(anyString(), any(), any())).thenReturn(4L);
 
-        assertThat(service.create(form("  AZ-104 ", TopicState.REVIEWING))).isEqualTo(4);
-        verify(repository).insert("AZ-104", TopicState.REVIEWING);
+        assertThat(service.create(form("  AZ-104 ", "  сдать AZ-104\n", EXAM))).isEqualTo(4);
+        verify(repository).insert("AZ-104", "сдать AZ-104", EXAM);
+    }
+
+    @Test
+    void blankGoalIsNotSet() {
+        when(repository.update(anyLong(), anyString(), any(), any())).thenReturn(1);
+
+        service.update(4, form("AZ-104", "   ", null));
+
+        verify(repository).update(4, "AZ-104", null, null);
     }
 
     @Test
     void updateOrDeleteOfMissingTopicIsNotFound() {
-        when(repository.update(anyLong(), anyString(), any())).thenReturn(0);
+        when(repository.update(anyLong(), anyString(), any(), any())).thenReturn(0);
         when(repository.delete(anyLong())).thenReturn(0);
 
-        assertThatThrownBy(() -> service.update(9, form("AZ-104", TopicState.DONE)))
+        assertThatThrownBy(() -> service.update(9, form("AZ-104", null, null)))
                 .isInstanceOf(TopicNotFoundException.class);
         assertThatThrownBy(() -> service.delete(9)).isInstanceOf(TopicNotFoundException.class);
     }
 
-    private static TopicForm form(String title, TopicState state) {
+    private static TopicForm form(String title, String goal, LocalDate deadline) {
         TopicForm form = new TopicForm();
         form.setTitle(title);
-        form.setState(state);
+        form.setGoal(goal);
+        form.setDeadline(deadline);
         return form;
     }
 }

@@ -195,8 +195,7 @@
 <dialog id="quiz-dialog" class="quiz" th:if="${reading.ownBlock() and quiz.total() > 0}"
         th:attr="data-quiz-url=@{/sections/{id}/quiz(id=${reading.section().id()})},
                  data-answer-url=@{/questions/},
-                 data-section-url=@{/sections/},
-                 data-quiz-title=${reading.section().heading().title()}">
+                 data-section-url=@{/sections/}">
     <header><h2 th:text="${reading.section().heading().title()} + ' — Quiz'">Quiz</h2></header>
     <div class="quiz-body"></div>
 </dialog>

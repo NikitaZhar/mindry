@@ -2,6 +2,7 @@ package com.mindry.study;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -12,7 +13,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class TopicRepository {
 
-    private static final String SELECT = "select id, title, state from study_topic";
+    private static final String SELECT = "select id, title, goal, deadline from study_topic";
 
     private final JdbcClient jdbc;
 
@@ -30,19 +31,29 @@ public class TopicRepository {
         return jdbc.sql(SELECT + " where id = :id").param("id", id).query(TopicRepository::mapRow).optional();
     }
 
-    /** @return номер новой темы */
-    public long insert(String title, TopicState state) {
-        return jdbc.sql("insert into study_topic (title, state) values (:title, :state) returning id")
+    /**
+     * @param goal     цель или {@code null}
+     * @param deadline срок или {@code null}
+     * @return номер новой темы
+     */
+    public long insert(String title, String goal, LocalDate deadline) {
+        return jdbc.sql("insert into study_topic (title, goal, deadline) values (:title, :goal, :deadline) returning id")
                 .param("title", title)
-                .param("state", state.name())
+                .param("goal", goal)
+                .param("deadline", deadline)
                 .query(Long.class).single();
     }
 
-    /** @return число изменённых строк: 0, если темы нет */
-    public int update(long id, String title, TopicState state) {
-        return jdbc.sql("update study_topic set title = :title, state = :state where id = :id")
+    /**
+     * @param goal     цель или {@code null}
+     * @param deadline срок или {@code null}
+     * @return число изменённых строк: 0, если темы нет
+     */
+    public int update(long id, String title, String goal, LocalDate deadline) {
+        return jdbc.sql("update study_topic set title = :title, goal = :goal, deadline = :deadline where id = :id")
                 .param("title", title)
-                .param("state", state.name())
+                .param("goal", goal)
+                .param("deadline", deadline)
                 .param("id", id)
                 .update();
     }
@@ -53,6 +64,7 @@ public class TopicRepository {
     }
 
     private static Topic mapRow(ResultSet row, int rowNumber) throws SQLException {
-        return new Topic(row.getLong("id"), row.getString("title"), TopicState.valueOf(row.getString("state")));
+        return new Topic(row.getLong("id"), row.getString("title"), row.getString("goal"),
+                row.getObject("deadline", LocalDate.class));
     }
 }
