@@ -38,8 +38,11 @@
             <button type="button" th:if="${reading.ownBlock() and quiz.total() > 0}" data-quiz-open
                     th:text="${quiz.due() > 0} ? 'Вопросы (' + ${quiz.due()} + ')' : 'Вопросы'">Вопросы</button>
             <th:block th:if="${planTopic == null}">
-                <button type="button" th:if="${reading.ownBlock()}" class="secondary"
-                        onclick="document.getElementById('questions-dialog').showModal()">Подготовить вопросы</button>
+                <a class="button secondary" th:if="${reading.ownBlock()}"
+                   th:href="@{/sections/{id}/questions(id=${section.id()})}">Все вопросы</a>
+                <button type="button" class="secondary" th:if="${reading.ownBlock() and !reading.block().splitTargets().isEmpty()}"
+                        onclick="document.getElementById('block-split-dialog').showModal()"
+                        title="Перенести вопросы на разделы ниже">Разделить по разделам</button>
                 <button type="button" th:if="${importForm != null}" class="secondary"
                         onclick="document.getElementById('import-dialog').showModal()"
                         >Добавить</button>
@@ -155,34 +158,6 @@
     </form>
 </dialog>
 
-<dialog id="questions-dialog" th:if="${reading.ownBlock()}">
-    <h2>Подготовить вопросы</h2>
-    <p class="hint">Блок вопросов — текст «<span th:text="${reading.section().heading().title()}">узла</span>» со всем,
-        что под ним. 1. Скачайте текст блока и вставьте его в чат с ассистентом. 2. Загрузите полученный файл вопросов
-        (<code>.json</code>). Повторная загрузка заменяет вопросы блока; у вопросов с тем же текстом повторение и
-        комментарий остаются.</p>
-    <p><a th:href="@{/sections/{id}/chapter.md(id=${reading.section().id()})}" download>Получить текст блока</a></p>
-    <form method="post" enctype="multipart/form-data" class="source-form"
-          th:action="@{/sections/{id}/questions(id=${reading.section().id()})}">
-        <input type="file" name="file" accept=".json,application/json" required>
-        <p class="done" th:if="${quizLoaded != null}" th:text="'Загружено вопросов: ' + ${quizLoaded}"></p>
-        <div class="error" th:if="${quizProblems != null}">
-            <p>Файл не загружен:</p>
-            <ul><li th:each="problem : ${quizProblems}" th:text="${problem}"></li></ul>
-        </div>
-        <div class="actions">
-            <button type="submit">Загрузить вопросы</button>
-            <button type="button" class="secondary" onclick="this.closest('dialog').close()">Закрыть</button>
-        </div>
-    </form>
-    <!-- Перенести флажок на разделы ниже (§0б, п. 15); снять — в окне «Изменить». -->
-    <div class="actions" th:if="${!reading.block().splitTargets().isEmpty()}">
-        <button type="button" class="secondary"
-                onclick="document.getElementById('block-split-dialog').showModal()">Разделить по разделам</button>
-    </div>
-</dialog>
-
-
 <dialog id="block-split-dialog" th:if="${reading.ownBlock() and !reading.block().splitTargets().isEmpty()}">
     <h2>Разделить по разделам?</h2>
     <p>Блок вопросов перейдёт с «<span th:text="${reading.section().heading().title()}">узла</span>» на разделы:</p>
@@ -201,7 +176,8 @@
         th:attr="data-quiz-url=@{/sections/{id}/quiz(id=${reading.section().id()})},
                  data-answer-url=@{/questions/},
                  data-section-url=@{/sections/}">
-    <header><h2 th:text="${reading.section().heading().title()} + ' — Quiz'">Quiz</h2></header>
+    <header><h2 th:text="${reading.section().heading().title()} + ' — Quiz'">Quiz</h2>
+        <a data-all-questions target="_blank" rel="noopener">Все вопросы</a></header>
     <div class="quiz-body"></div>
 </dialog>
 

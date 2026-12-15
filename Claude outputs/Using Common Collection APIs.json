@@ -1,0 +1,681 @@
+{
+  "chapter": "Using Common Collection APIs",
+  "questions": [
+    {
+      "section": "Using Common Collection APIs",
+      "question": "Which description matches the Java Collections Framework?",
+      "options": [
+        "A set of java.util classes for storing collections",
+        "A set of java.util.function interfaces for processing elements",
+        "A set of java.util.stream classes for transforming data",
+        "A set of java.lang classes for wrapping primitive values"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "The framework consists of java.util classes whose purpose is storing collections, that is, groups of objects held in one object. [Statements: 0-01]"
+    },
+    {
+      "section": "Using Common Collection APIs",
+      "question": "An application keeps visit dates in arrival order, preserves repeated dates, and reads the third date by its position. Which interface fits?",
+      "options": [
+        "List",
+        "Set",
+        "Map",
+        "Queue"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "A List is ordered, allows duplicate entries, and gives access by an int index. A Set would drop the repeated dates. [Statements: 0-02]"
+    },
+    {
+      "section": "Using Common Collection APIs",
+      "question": "Which statements about duplicates are correct? (Choose Two)",
+      "options": [
+        "A Set does not allow duplicate elements",
+        "A Map does not allow duplicate keys",
+        "A List does not allow duplicate elements",
+        "A Map does not allow duplicate values",
+        "A Queue does not allow duplicate elements"
+      ],
+      "answer": [
+        0,
+        1
+      ],
+      "explanation": "A Set has no duplicate entries, and a Map has no duplicate keys. Map values may repeat, and a List allows duplicates. [Statements: 0-03, 0-06]"
+    },
+    {
+      "section": "Using Common Collection APIs",
+      "question": "How are Queue and Deque related?",
+      "options": [
+        "Deque extends Queue and adds access at both ends",
+        "Queue extends Deque and restricts access to one end",
+        "Both extend Map and order entries by their keys",
+        "They are unrelated interfaces that share some method names"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "A Queue keeps elements in a specific order for processing. Deque is its subinterface with access at both ends. [Statements: 0-04, 0-05]"
+    },
+    {
+      "section": "Using Common Collection APIs",
+      "question": "Which statement describes the place of Map in the Java Collections Framework?",
+      "options": [
+        "It belongs to the framework without implementing Collection",
+        "It implements Collection and stores entries as elements",
+        "It implements Collection but sits outside the framework",
+        "It belongs to neither the framework nor java.util"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Map is part of the framework even though it \"isn't technically a Collection\". [Statements: 0-07]"
+    },
+    {
+      "section": "Using Common Collection APIs",
+      "question": "Why are maps treated differently from lists, sets, and queues and kept apart from Collection?",
+      "options": [
+        "Key/value pairs need different methods",
+        "Their elements have no defined iteration order",
+        "They forbid duplicates among the stored values",
+        "They were added later than the other interfaces"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Maps hold key/value pairs, so they need different methods from those of Collection. [Statements: 0-07, 0-08]"
+    },
+    {
+      "section": "Using Common Collection APIs",
+      "question": "What makes a method of the Collections API a convenience method?",
+      "options": [
+        "It simplifies code that could be written another way",
+        "It runs faster than any equivalent code you write",
+        "It works on every collection without an import statement",
+        "It avoids creating new objects while the program runs"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Convenience methods could be implemented in other ways; they exist to make code easier to write and read. [Statements: 0-10]"
+    },
+    {
+      "section": "Understanding Generic Types",
+      "question": "What does the term generics mean in Java?",
+      "options": [
+        "Parameterized types",
+        "Primitive wrapper types",
+        "Anonymous inner types",
+        "Implicitly converted types"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Generics is another name for a parameterized type, such as List<Integer>. [Statements: 1-01]"
+    },
+    {
+      "section": "Understanding Generic Types",
+      "question": "What does the type Set<String> express?",
+      "options": [
+        "A set whose elements are strings",
+        "A set that converts elements into strings",
+        "A set whose name is given as a string",
+        "A string that is split into a set"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "The type in angle brackets is the parameter: Set<String> is a set of strings. Nothing is converted. [Statements: 1-01]"
+    },
+    {
+      "section": "Understanding Generic Types",
+      "question": "A list is declared as List numbers = new ArrayList(List.of(1,2,3)); without generics. What follows? (Choose Two)",
+      "options": [
+        "Assigning an element to Integer needs a cast",
+        "Adding a String to the list compiles",
+        "Adding a String to the list fails to compile",
+        "Assigning an element to Integer works without a cast",
+        "Creating the list fails because its type is missing"
+      ],
+      "answer": [
+        0,
+        1
+      ],
+      "explanation": "Without generics, the result of get() has to be cast to Integer, and unrelated objects can be added. [Statements: 1-02, 1-03]"
+    },
+    {
+      "section": "Understanding Generic Types",
+      "question": "The variable numbers is declared as List<Integer>. What is the result of writing numbers.add(\"Welcome to the zoo!\");?",
+      "options": [
+        "It does not compile",
+        "It throws a ClassCastException",
+        "It adds the string",
+        "add() returns false"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "The generic type keeps unrelated objects out: the compiler rejects the line, so the mistake is known right away. [Statements: 1-04]"
+    },
+    {
+      "section": "Understanding Generic Types",
+      "question": "What do you gain by changing List to List<Integer>? (Choose Two)",
+      "options": [
+        "No cast when reading an element",
+        "Wrong element types found during compilation",
+        "Faster access to list elements by index",
+        "Removal of repeated values from the list",
+        "Protection from null elements in the list"
+      ],
+      "answer": [
+        0,
+        1
+      ],
+      "explanation": "Generics remove the cast and help prevent unrelated objects from being added. They do not affect speed, duplicates, or nulls. [Statements: 1-02, 1-04]"
+    },
+    {
+      "section": "Understanding Generic Types",
+      "question": "You wrote a class Visitor. What is enough to get a typed list of its objects?",
+      "options": [
+        "Declaring the list as List<Visitor>",
+        "Making Visitor a subclass of ArrayList",
+        "Having Visitor implement the Collection interface",
+        "Writing a VisitorList class that implements List"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "You can use your own class as the generic type; the code of List does not change with the type. [Statements: 1-05]"
+    },
+    {
+      "section": "Applying the Diamond Operator",
+      "question": "Which declaration uses the diamond operator correctly?",
+      "options": [
+        "List<Integer> list = new ArrayList<>();",
+        "List<> list = new ArrayList<Integer>();",
+        "List<> list = new ArrayList<>();",
+        "<>List list = new ArrayList<Integer>();"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "The diamond goes on the right side of the assignment, where the type can be inferred. It is not allowed as the type of the variable. [Statements: 2-01, 2-02]"
+    },
+    {
+      "section": "Applying the Diamond Operator",
+      "question": "How does the compiler treat Map<Long,List<Integer>> map = new HashMap<>();?",
+      "options": [
+        "As new HashMap<Long,List<Integer>>()",
+        "As new HashMap<Object,Object>()",
+        "As new HashMap<Long,Object>()",
+        "As new HashMap<Long,List>()"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "The omitted type is inferred in full, nested generics included: the short and the long declarations are equivalent. [Statements: 2-01, 2-03]"
+    },
+    {
+      "section": "Applying the Diamond Operator",
+      "question": "Why does the method declaration void use(List<> data) {} fail to compile?",
+      "options": [
+        "The diamond is not allowed in variable types",
+        "The diamond works with classes but not interfaces",
+        "The method body does not use the parameter",
+        "The method needs at least one more parameter"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "The diamond may not be used as the type in a variable declaration, and a method parameter is such a declaration. [Statements: 2-02]"
+    },
+    {
+      "section": "Applying var",
+      "question": "From which side of a declaration do var and the diamond operator infer the generic type?",
+      "options": [
+        "var from the right side, diamond from the left",
+        "var from the left side, diamond from the right",
+        "Both from the left side of the declaration statement",
+        "Both from the right side of the declaration statement"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "var looks at the right side of the declaration, while the diamond takes the type from the left side. [Statements: 2-04]"
+    },
+    {
+      "section": "Applying var",
+      "question": "You want to use var and still get a list of Integer values. Which declaration is right?",
+      "options": [
+        "var list = new ArrayList<Integer>();",
+        "var list = new ArrayList<>();",
+        "var<Integer> list = new ArrayList<>();",
+        "var<Integer> list = new ArrayList<Integer>();"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "With var the generic type has to be on the right side. With the diamond there, the line compiles but gives ArrayList<Object>. [Statements: 2-04, 2-05]"
+    },
+    {
+      "section": "Applying var",
+      "question": "What is the result of the line var map = new HashMap<>();?",
+      "options": [
+        "Compiles as HashMap<Object, Object>",
+        "Compiles as HashMap<String, Object>",
+        "Fails to compile",
+        "Throws an exception"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Both sides try to infer the type, there is not enough information, and Object is used. The line does compile. [Statements: 2-05]"
+    },
+    {
+      "section": "Adding Data",
+      "question": "animals is an empty HashSet<String>. What do two consecutive calls animals.add(\"Sparrow\") return?",
+      "options": [
+        "true, then false",
+        "true, then true",
+        "false, then true",
+        "false, then false"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "The first call inserts the element. The second is a duplicate, which a Set does not allow, so add() returns false. [Statements: 3-03]"
+    },
+    {
+      "section": "Adding Data",
+      "question": "The value \"Sparrow\" is added twice to an empty collection. Which results are correct? (Choose Two)",
+      "options": [
+        "An ArrayList ends with two elements",
+        "A HashSet ends with one element",
+        "An ArrayList ends with one element",
+        "A HashSet ends with two elements",
+        "A HashSet throws an exception on the second call"
+      ],
+      "answer": [
+        0,
+        1
+      ],
+      "explanation": "A List allows duplicates, a Set does not. The rejected duplicate is reported by the return value, not by an exception. [Statements: 3-02, 3-03]"
+    },
+    {
+      "section": "Adding Data",
+      "question": "A program checks the result of add() on an ArrayList to detect repeated values. Why does this check fail?",
+      "options": [
+        "add() returns true for duplicates too",
+        "add() returns nothing for a list",
+        "add() returns false for every list element",
+        "add() returns the previous value instead"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "add() reports whether the insertion was successful. A List accepts duplicates, so the result is true each time. [Statements: 3-01, 3-02]"
+    },
+    {
+      "section": "Adding Data",
+      "question": "In the signature boolean add(E element), what does E stand for?",
+      "options": [
+        "The generic type used to create the collection",
+        "The type of exception thrown for invalid elements",
+        "The enum class that lists the allowed elements",
+        "The event object created for each new element"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "E means the generic type that was used to create the collection: for Collection<String>, it is String. [Statements: 3-04]"
+    },
+    {
+      "section": "Removing Data",
+      "question": "birds is an ArrayList with the contents [hawk, hawk]. What does it contain after birds.remove(\"hawk\")?",
+      "options": [
+        "[hawk]",
+        "[]",
+        "[hawk, hawk]",
+        "[null, hawk]"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "remove() removes a single matching value, so one of the two equal elements stays. [Statements: 4-01]"
+    },
+    {
+      "section": "Removing Data",
+      "question": "Which statements about the call remove(object) on a Collection are correct? (Choose Two)",
+      "options": [
+        "One call removes at most one match",
+        "true means that a match was removed",
+        "One call removes every match it finds",
+        "true means that the collection is now empty",
+        "A missing element makes the call throw an exception"
+      ],
+      "answer": [
+        0,
+        1
+      ],
+      "explanation": "remove() removes one matching value and returns whether it did. For a missing element it returns false. [Statements: 4-01, 4-02]"
+    },
+    {
+      "section": "Counting Elements",
+      "question": "\"hawk\" is added twice to a new ArrayList named birds. What do birds.isEmpty() and birds.size() return?",
+      "options": [
+        "false and 2",
+        "false and 1",
+        "true and 2",
+        "true and 0"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "size() counts all elements, including equal ones, and a collection with elements is not empty. [Statements: 5-01, 5-02]"
+    },
+    {
+      "section": "Counting Elements",
+      "question": "How do size and capacity compare right after new ArrayList<>() according to the chapter?",
+      "options": [
+        "The size is 0, the capacity is greater",
+        "The size is 10, the capacity is 0",
+        "The size equals the capacity until elements are added",
+        "The size is undefined until elements are added"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "size() counts elements, and there are none yet. The chapter notes that the capacity is greater than 0 even so. [Statements: 5-01, 5-03]"
+    },
+    {
+      "section": "Clearing the Collection",
+      "question": "birds is an ArrayList with two elements. What is true after birds.clear()? (Choose Two)",
+      "options": [
+        "birds.isEmpty() returns true",
+        "birds.size() returns 0",
+        "birds refers to null",
+        "birds contains two nulls",
+        "birds.size() returns 2"
+      ],
+      "answer": [
+        0,
+        1
+      ],
+      "explanation": "clear() discards all elements. The object is still there: an empty ArrayList of size 0. [Statements: 6-01, 6-02]"
+    },
+    {
+      "section": "Clearing the Collection",
+      "question": "Which method discards all elements of a collection whatever their values and returns nothing?",
+      "options": [
+        "clear()",
+        "remove()",
+        "removeIf()",
+        "isEmpty()"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "clear() is void and takes no arguments. remove() and removeIf() depend on a value or a condition and return a boolean. [Statements: 6-01, 6-03]"
+    },
+    {
+      "section": "Checking Contents",
+      "question": "How does contains() on an ArrayList decide that an element matches?",
+      "options": [
+        "It calls equals() on the elements",
+        "It calls compareTo() on the elements",
+        "It compares the references with ==",
+        "It compares the results of toString()"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "contains() calls equals() on the elements to see whether there are any matches. [Statements: 7-02]"
+    },
+    {
+      "section": "Checking Contents",
+      "question": "visitors is an ArrayList<Visitor>. visitors.contains(v) returns false, although the list holds a visitor with the same data as v. Which method of Visitor do you check first?",
+      "options": [
+        "equals()",
+        "toString()",
+        "compareTo()",
+        "clone()"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "contains() reports whether a value is in the collection, and equals() decides what counts as the same value. [Statements: 7-01, 7-02]"
+    },
+    {
+      "section": "Removing with Conditions",
+      "question": "names contains [Ann, Bob, Ann, Cid]. Which single call removes both \"Ann\" elements?",
+      "options": [
+        "names.removeIf(s -> s.equals(\"Ann\"))",
+        "names.remove(\"Ann\" + \"Ann\")",
+        "names.forEach(s -> s.equals(\"Ann\"))",
+        "names.remove(s -> s.equals(\"Ann\"))"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "removeIf() removes all elements that match the condition, while remove() takes a value and removes one match. [Statements: 8-01]"
+    },
+    {
+      "section": "Removing with Conditions",
+      "question": "Which functional interface describes the parameter of removeIf(), and why?",
+      "options": [
+        "Predicate, since it returns a boolean",
+        "Consumer, since it returns no value",
+        "Supplier, since it takes no parameters",
+        "Function, since it returns any type"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "A Predicate takes one parameter and returns a boolean: for each element it answers whether to remove it. [Statements: 8-02]"
+    },
+    {
+      "section": "Removing with Conditions",
+      "question": "list contains [Magician, Assistant]. What does it contain after list.removeIf(s -> s.startsWith(\"A\"))?",
+      "options": [
+        "[Magician]",
+        "[Assistant]",
+        "[]",
+        "[Magician, Assistant]"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Elements for which the condition is true are removed, not kept, so Assistant disappears. [Statements: 8-01, 8-02]"
+    },
+    {
+      "section": "Removing with Conditions",
+      "question": "Which lambda can replace the method reference in set.removeIf(String::isEmpty)?",
+      "options": [
+        "s -> s.isEmpty()",
+        "s -> !s.isEmpty()",
+        "() -> String.isEmpty()",
+        "s -> String.isEmpty(s)"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "The condition can be a lambda or a method reference. String::isEmpty calls isEmpty() on each element. [Statements: 8-03, 8-04]"
+    },
+    {
+      "section": "Iterating on a Collection",
+      "question": "cats is a Collection<String>. Which calls print every name without a loop? (Choose Two)",
+      "options": [
+        "cats.forEach(System.out::println)",
+        "cats.forEach(c -> System.out.println(c))",
+        "cats.forEach(() -> System.out.println())",
+        "cats.forEach(c -> c.println(System.out))",
+        "cats.removeIf(c -> System.out.println(c))"
+      ],
+      "answer": [
+        0,
+        1
+      ],
+      "explanation": "forEach() takes the place of a loop and accepts a method reference or a lambda with one parameter. [Statements: 9-01, 9-03]"
+    },
+    {
+      "section": "Iterating on a Collection",
+      "question": "What does the Consumer passed to forEach() do for each element?",
+      "options": [
+        "Takes one parameter and returns nothing",
+        "Takes one parameter and returns a boolean",
+        "Takes no parameters and returns an element",
+        "Takes two parameters and returns their order"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "A Consumer takes a single parameter and doesn't return anything. Returning a boolean is the job of a Predicate. [Statements: 9-02]"
+    },
+    {
+      "section": "Iterating on a Collection",
+      "question": "You already have a Predicate<String> variable named test. Why is cats.forEach(test) rejected by the compiler?",
+      "options": [
+        "forEach() expects a Consumer",
+        "forEach() expects a Supplier",
+        "forEach() expects a method reference",
+        "forEach() expects a Function"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "The parameter of forEach() is a Consumer, an action on an element. A Predicate fits removeIf(). [Statements: 9-01, 9-02]"
+    },
+    {
+      "section": "Iterating on a Collection",
+      "question": "coll is a Collection<String>. Which loop header is a correct enhanced for loop?",
+      "options": [
+        "for (String element: coll)",
+        "for (coll: String element)",
+        "for (String element in coll)",
+        "forEach (String element: coll)"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "The enhanced for loop names the variable first, then a colon and the collection. [Statements: 9-04]"
+    },
+    {
+      "section": "Iterating on a Collection",
+      "question": "How do the Iterator methods hasNext() and next() differ?",
+      "options": [
+        "hasNext() checks for a value; next() moves to it",
+        "hasNext() moves forward; next() returns the current value again",
+        "hasNext() returns the next value; next() then removes it",
+        "hasNext() counts remaining values; next() resets the iterator position"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "hasNext() checks whether there is a next value. next() actually moves the Iterator to the next element. [Statements: 9-05, 9-06]"
+    },
+    {
+      "section": "Iterating on a Collection",
+      "question": "A list has two elements. Code calls next() on its iterator three times and never calls hasNext(). What happens on the third call?",
+      "options": [
+        "An exception is thrown",
+        "null is returned",
+        "The first element returns",
+        "The last element returns"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Each next() moves on by one element, so nothing is left for the third call. hasNext() tells you whether next() will run without an exception. [Statements: 9-05, 9-06]"
+    },
+    {
+      "section": "Determining Equality",
+      "question": "Which comparisons return true? (Choose Two)",
+      "options": [
+        "Set.of(1, 2).equals(Set.of(2, 1))",
+        "List.of(1, 2).equals(List.of(1, 2))",
+        "List.of(1, 2).equals(List.of(2, 1))",
+        "List.of(1, 2).equals(Set.of(1, 2))",
+        "Set.of(1, 2).equals(List.of(2, 1))"
+      ],
+      "answer": [
+        0,
+        1
+      ],
+      "explanation": "A List cares about order, a Set does not, and a List is not equal to a Set because the types are different. [Statements: 10-02, 10-03, 10-04]"
+    },
+    {
+      "section": "Determining Equality",
+      "question": "What does the implementation of equals() in collections compare?",
+      "options": [
+        "The types and the contents",
+        "The references to the objects",
+        "The sizes and the capacities",
+        "The contents but not the types"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Collections have a custom equals() that compares the type and the contents. [Statements: 10-01]"
+    },
+    {
+      "section": "Determining Equality",
+      "question": "Two groups of ticket numbers count as equal when they hold the same numbers in any order. Which collection gives this result from equals(), and why?",
+      "options": [
+        "HashSet, since its equals() ignores order",
+        "ArrayList, since its equals() ignores order",
+        "HashSet, since its equals() checks order",
+        "ArrayList, since its equals() checks order"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "ArrayList checks order when comparing, while HashSet does not. [Statements: 10-02, 10-03]"
+    },
+    {
+      "section": "Determining Equality",
+      "question": "List.of(1, 2).equals(Set.of(1, 2)) returns false. What is the reason?",
+      "options": [
+        "The types are different",
+        "The order is different",
+        "The sizes are different",
+        "The references are different"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "The values match, but equals() also compares the type, and a List is not a Set. [Statements: 10-01, 10-04]"
+    },
+    {
+      "section": "Determining Equality",
+      "question": "heights is an empty ArrayList<Integer>. The code runs heights.add(null); and then int h = heights.get(0); Which part throws a NullPointerException?",
+      "options": [
+        "Unboxing the element to int",
+        "Adding null to the list",
+        "Boxing null into an Integer",
+        "Reading index 0 with get()"
+      ],
+      "answer": [
+        0
+      ],
+      "explanation": "Adding null is legal, and get(0) returns it. The exception comes from turning that null into an int. [Statements: 10-05, 10-06]"
+    },
+    {
+      "section": "Determining Equality",
+      "question": "Which statements about null and an ArrayList<Integer> are correct? (Choose Two)",
+      "options": [
+        "The list accepts null as an element",
+        "Unboxing a null element throws an exception",
+        "Unboxing a null element gives the value 0",
+        "The list replaces each added null with 0",
+        "The call add(null) on the list fails to compile"
+      ],
+      "answer": [
+        0,
+        1
+      ],
+      "explanation": "A null can be assigned to any reference variable, so the list accepts it. Getting an int value from null ends with a NullPointerException. [Statements: 10-05, 10-06]"
+    }
+  ]
+}

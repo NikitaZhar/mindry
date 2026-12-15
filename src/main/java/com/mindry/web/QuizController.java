@@ -9,7 +9,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -22,25 +24,27 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import com.mindry.library.SectionService;
 import com.mindry.quiz.QuizCard;
 import com.mindry.quiz.QuizException;
+import com.mindry.quiz.QuizQuestion;
 import com.mindry.quiz.QuizService;
+import com.mindry.study.TopicService;
 
 /**
- * Блок вопросов узла (флажок ставится и снимается в окне «Изменить» — {@link SectionController#update}): разделить
- * по разделам, текст блока для подготовки
- * вопросов ({@code .md}), загрузка файла вопросов ({@code .json}), вопросы для прохождения (JSON для страницы), запись
- * ответа и комментария.
+ * Вопросы раздела: страница «Вопросы» (§215) — список, загрузка, правка; текст раздела для
+ * подготовки вопросов ({@code .md}), перенос вопросов на разделы ниже, вопросы для прохождения (JSON для страницы),
+ * запись ответа и комментария. Флажок «Вопросы» ставится и снимается и в окне «Изменить» ({@link
+ * SectionController#update}).
  */
 @Controller
 public class QuizController {
 
-    private static final String QUESTIONS_DIALOG = "questions-dialog";
-
     private final QuizService quiz;
     private final SectionService sections;
+    private final TopicService topics;
 
-    public QuizController(QuizService quiz, SectionService sections) {
+    public QuizController(QuizService quiz, SectionService sections, TopicService topics) {
         this.quiz = quiz;
         this.sections = sections;
+        this.topics = topics;
     }
 
     /** Текст блока вопросов со всем, что под узлом, — файл Markdown для скачивания. */
@@ -56,23 +60,70 @@ public class QuizController {
     }
 
     /**
-     * Загружает файл вопросов блока; при нарушениях — та же страница с открытым окном и списком нарушений.
+     * Страница «Вопросы» раздела (§215): список, загрузка файла, правка.
+     *
+     * @param plan     тема плана, из которого открыта страница, или {@code null}; неизвестная — 404
+     * @param question вопрос, раскрытый сразу, или {@code null}
      */
+    @GetMapping("/sections/{id}/questions")
+    public String questions(@PathVariable long id, @RequestParam(required = false) Long plan,
+                            @RequestParam(required = false) Long question, Model model) {
+        return render(id, plan, question, quiz.list(id), model);
+    }
+
+    private String render(long id, Long plan, Long opened, List<QuizService.Listed> list, Model model) {
+        model.addAttribute("section", sections.section(id));
+        model.addAttribute("plan", plan == null ? null : topics.get(plan));
+        model.addAttribute("questions", list);
+        model.addAttribute("opened", opened);
+        return "questions";
+    }
+
+    /** Загружает файл вопросов раздела; при нарушениях не сохраняет ничего — на той же странице их список. */
     @PostMapping("/sections/{id}/questions")
-    public String load(@PathVariable long id, @RequestParam("file") MultipartFile file, RedirectAttributes redirect) {
+    public String load(@PathVariable long id, @RequestParam("file") MultipartFile file,
+                       @RequestParam(required = false) Long plan, RedirectAttributes redirect) {
         try {
             if (file.isEmpty()) {
                 throw new QuizException(List.of("Выберите файл вопросов."));
             }
-            int count = quiz.load(id, file.getBytes());
-            redirect.addFlashAttribute("quizLoaded", count);
+            redirect.addFlashAttribute("loaded", quiz.load(id, file.getBytes()));
         } catch (QuizException refused) {
-            redirect.addFlashAttribute("quizProblems", refused.problems());
+            redirect.addFlashAttribute("loadProblems", refused.problems());
         } catch (java.io.IOException unreadable) {
-            redirect.addFlashAttribute("quizProblems", List.of("Файл не прочитан: " + unreadable.getMessage()));
+            redirect.addFlashAttribute("loadProblems", List.of("Файл не прочитан: " + unreadable.getMessage()));
         }
-        redirect.addFlashAttribute("openDialog", QUESTIONS_DIALOG);
-        return "redirect:/sections/" + id;
+        return "redirect:" + page(id, plan);
+    }
+
+    /**
+     * Сохраняет правку вопроса. Нарушены правила — та же страница: вопрос раскрыт с введённым текстом и списком нарушений.
+     */
+    @PostMapping("/questions/{id}")
+    public String edit(@PathVariable long id, @RequestParam(required = false) Long plan,
+                       @ModelAttribute("questionForm") QuestionForm form, Model model) {
+        QuizQuestion old = quiz.question(id);
+        try {
+            quiz.edit(id, form.item(old.item().section()));
+            return "redirect:" + page(old.blockId(), plan) + "#q-" + id;
+        } catch (QuizException refused) {
+            model.addAttribute("problems", refused.problems());
+            QuizQuestion typed = new QuizQuestion(id, old.blockId(), form.item(old.item().section()), old.comment(), old.repetition());
+            return render(old.blockId(), plan, id, quiz.list(old.blockId()).stream()
+                    .map(row -> row.question().id() == id ? new QuizService.Listed(typed, row.due()) : row).toList(), model);
+        }
+    }
+
+    /** Удаляет вопрос после подтверждения на странице. */
+    @PostMapping("/questions/{id}/delete")
+    public String delete(@PathVariable long id, @RequestParam(required = false) Long plan) {
+        long section = quiz.question(id).blockId();
+        quiz.delete(id);
+        return "redirect:" + page(section, plan);
+    }
+
+    private static String page(long id, Long plan) {
+        return "/sections/" + id + "/questions" + (plan == null ? "" : "?plan=" + plan);
     }
 
     /** Переносит флажок «Вопросы» на разделы под узлом; вопросы переходят в блоки своих заголовков. */

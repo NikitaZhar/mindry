@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${'Вопросы — ' + section.heading().title()})}"></head>
+<body>
+<header th:replace="~{fragments/layout :: menu}"></header>
+
+<!--
+  Вопросы блока теории (§215): загрузка файла, список, правка на месте, удаление. Открывается из плана (plan — тема,
+  ссылки и формы несут её дальше), из окна вопросов и со страницы раздела в библиотеке.
+-->
+<main th:with="base=${'/sections/' + section.id() + '/questions'}, query=${plan == null ? '' : '?plan=' + plan.id()}">
+    <p class="crumbs" th:if="${plan != null}">
+        <a th:href="@{${'/study/topics/' + plan.id() + '#from-' + section.id()}}"
+           th:text="${'← Вернуться в план ' + plan.title()}">← Вернуться в план</a>
+    </p>
+    <p class="crumbs" th:if="${plan == null}">
+        <a th:href="@{/sections/{id}(id=${section.id()})}" th:text="${'← ' + section.heading().title()}">← Раздел</a>
+    </p>
+
+    <div class="page-title">
+        <h1 th:text="${'Вопросы: ' + section.heading().title()}">Вопросы: Using the List Interface</h1>
+        <div class="actions">
+            <a class="button secondary" th:href="@{/sections/{id}/chapter.md(id=${section.id()})}" download
+               title="Текст раздела со всем, что под ним, — для подготовки вопросов">Скачать теорию</a>
+            <form method="post" enctype="multipart/form-data" class="inline-action" th:action="@{${base + query}}">
+                <input type="file" name="file" accept=".json,application/json" hidden onchange="this.form.submit()">
+                <button type="button" onclick="this.form.file.click()"
+                        title="Файл .json заменяет вопросы; у вопросов с тем же текстом повторение и комментарий остаются">Загрузить вопросы</button>
+            </form>
+        </div>
+    </div>
+
+    <p class="done" th:if="${loaded != null}" th:text="${'Загружено вопросов: ' + loaded}"></p>
+    <div class="error" th:if="${loadProblems != null}">
+        <p>Файл не загружен:</p>
+        <ul><li th:each="problem : ${loadProblems}" th:text="${problem}"></li></ul>
+    </div>
+
+    <p class="empty" th:if="${questions.isEmpty()}">Вопросов пока нет.</p>
+    <!-- Вопрос свёрнут строкой; щелчок раскрывает правку. opened — открыт сразу: из окна вопросов или с ошибкой. -->
+    <div class="question-list" th:unless="${questions.isEmpty()}">
+        <details th:each="row : ${questions}" th:with="question=${row.question()}, item=${row.question().item()}"
+                 th:id="${'q-' + question.id()}" th:open="${opened == question.id()}">
+            <summary>
+                <span class="question-text" th:text="${item.question()}">What does Optional.orElseThrow() do?</span>
+                <span class="hint" th:text="${question.repetition().box() == 0 ? 'новый' : (row.due() ? 'пора повторить'
+                        : 'повтор ' + #temporals.format(question.repetition().nextReview(), 'dd.MM.yyyy'))}">новый</span>
+            </summary>
+            <form method="post" class="source-form" th:action="@{${'/questions/' + question.id() + query}}">
+                <ul class="error" th:if="${opened == question.id() and problems != null}">
+                    <li th:each="problem : ${problems}" th:text="${problem}"></li>
+                </ul>
+                <label>Вопрос <textarea name="question" rows="2" th:text="${item.question()}"></textarea></label>
+                <fieldset>
+                    <legend>Варианты — отметьте верные</legend>
+                    <div class="question-option" th:each="option, at : ${item.options()}">
+                        <input type="checkbox" name="answer" th:value="${at.index}" th:checked="${item.answer().contains(at.index)}"
+                               th:attr="aria-label=${'Верный вариант ' + at.count}">
+                        <input type="text" name="options" th:value="${option}" th:attr="aria-label=${'Вариант ' + at.count}">
+                    </div>
+                </fieldset>
+                <label>Пояснение <textarea name="explanation" rows="3" th:text="${item.explanation()}"></textarea></label>
+                <div class="actions">
+                    <button type="submit">Сохранить</button>
+                    <button type="submit" class="danger" th:formaction="@{${'/questions/' + question.id() + '/delete' + query}}"
+                            onclick="return confirm('Удалить вопрос вместе с историей ответов?')">Удалить</button>
+                </div>
+            </form>
+        </details>
+    </div>
+</main>
+</body>
+</html>

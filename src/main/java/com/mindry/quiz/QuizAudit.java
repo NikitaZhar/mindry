@@ -63,6 +63,13 @@ public final class QuizAudit {
         return problems;
     }
 
+    /** @return нарушения одного вопроса — правка на странице «Вопросы» (§215); пусто — вопрос годен */
+    public static List<String> check(QuizFile.Item item) {
+        List<String> problems = new ArrayList<>();
+        checkItem(item, problems);
+        return problems;
+    }
+
     /** @return варианты и номера верных годны — по ним можно считать подсказки по всему файлу */
     private static boolean checkItem(QuizFile.Item item, List<String> problems) {
         if (blank(item.section())) {

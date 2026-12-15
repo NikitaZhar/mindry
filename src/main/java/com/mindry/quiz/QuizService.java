@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.event.EventListener;
@@ -81,7 +82,19 @@ public class QuizService {
      *                       него, ни под ним нет текста (п. 12)
      */
     public void addBlock(long nodeId) {
-        Section node = sections.section(nodeId);
+        requireFree(sections.section(nodeId));
+        transactions.executeWithoutResult(status -> {
+            for (Section below : sections.blocksBelow(nodeId)) {
+                questions.moveBlock(below.id(), nodeId);
+                sections.setQuiz(below.id(), false);
+            }
+            sections.setQuiz(nodeId, true);
+        });
+    }
+
+    /** Узел может получить свой блок вопросов: своя страница, вне других блоков, есть текст (п. 12). */
+    private void requireFree(Section node) {
+        long nodeId = node.id();
         String title = node.heading().title();
         if (!node.page()) {
             throw new QuizException(List.of("«" + title + "» — заголовок внутри текста: блок вопросов вставляется в узел со своей страницей."));
@@ -95,13 +108,6 @@ public class QuizService {
         if (!sections.hasTextIn(nodeId)) {
             throw new QuizException(List.of("Ни у «" + title + "», ни под ним нет текста для вопросов."));
         }
-        transactions.executeWithoutResult(status -> {
-            for (Section below : sections.blocksBelow(nodeId)) {
-                questions.moveBlock(below.id(), nodeId);
-                sections.setQuiz(below.id(), false);
-            }
-            sections.setQuiz(nodeId, true);
-        });
     }
 
     /**
@@ -168,25 +174,30 @@ public class QuizService {
         questions.prune(event.sourceId());
     }
 
-    /**
-     * @return текст блока в Markdown — узел с флажком со всем, что под ним, — для подготовки вопросов
-     * @throws QuizException если у узла нет флажка «Вопросы»
-     */
+    /** @return текст узла со всем, что под ним, в Markdown — для подготовки вопросов; вопросов у узла может ещё не быть */
     public String blockText(long blockId) {
-        requireBlock(blockId);
         return sections.blockMarkdown(blockId);
     }
 
     /**
      * Загружает файл вопросов блока. Файл проверяется целиком ({@link QuizAudit}, название узла с флажком, разделы и их
      * покрытие); при нарушениях не сохраняется ничего. Вопрос с тем же текстом сохраняет повторение и комментарий,
-     * вопросы, которых в файле нет, удаляются.
+     * вопросы, которых в файле нет, удаляются. Вопросов у узла ещё не было — он становится блоком вопросов (§215), если
+     * может ({@link #requireFree}) и у узлов под ним своих вопросов нет: иначе они попали бы под замену.
      *
      * @return число вопросов
      * @throws QuizException со списком нарушений
      */
     public int load(long blockId, byte[] file) {
-        Section block = requireBlock(blockId);
+        Section block = sections.section(blockId);
+        if (!block.quiz()) {
+            requireFree(block);
+            List<Section> below = sections.blocksBelow(blockId);
+            if (!below.isEmpty()) {
+                throw new QuizException(List.of("Вопросы уже есть у разделов под «" + block.heading().title() + "»: "
+                        + below.stream().map(each -> "«" + each.heading().title() + "»").collect(Collectors.joining(", ")) + "."));
+            }
+        }
         QuizFile quiz;
         try {
             quiz = json.readValue(file, QuizFile.class);
@@ -207,6 +218,9 @@ public class QuizService {
             throw new QuizException(problems);
         }
         transactions.executeWithoutResult(status -> {
+            if (!block.quiz()) {
+                sections.setQuiz(blockId, true);
+            }
             for (int ord = 0; ord < quiz.questions().size(); ord++) {
                 questions.save(blockId, ord, quiz.questions().get(ord));
             }
@@ -271,6 +285,61 @@ public class QuizService {
         return new Counts(all.size(), due);
     }
 
+    /**
+     * Вопрос в списке страницы «Вопросы».
+     *
+     * @param due пора показать: новый или срок повторения подошёл
+     */
+    public record Listed(QuizQuestion question, boolean due) {
+    }
+
+    /** @return вопросы узла по порядку файла; пусто, если их нет */
+    public List<Listed> list(long blockId) {
+        LocalDate today = LocalDate.now(clock);
+        return questions.findByBlock(blockId).stream()
+                .map(question -> new Listed(question, isDue(question, today))).toList();
+    }
+
+    /**
+     * @return вопрос
+     * @throws QuizException если вопроса нет
+     */
+    public QuizQuestion question(long id) {
+        return questions.findById(id).orElseThrow(() -> new QuizException(List.of("Вопроса " + id + " нет.")));
+    }
+
+    /**
+     * Правит вопрос (§215): по тем же правилам, что при загрузке файла ({@link QuizAudit}); повторение и комментарий
+     * остаются. Переносы строк в тексте вопроса и вариантах становятся пробелами: в базе варианты разделены переносом.
+     *
+     * @param item новое содержимое; раздел — прежний
+     * @throws QuizException со списком нарушений или если вопроса нет
+     */
+    public void edit(long id, QuizFile.Item item) {
+        QuizQuestion old = question(id);
+        QuizFile.Item edited = new QuizFile.Item(old.item().section(), oneLine(item.question()),
+                item.options().stream().map(QuizService::oneLine).toList(), item.answer(),
+                item.explanation() == null ? "" : item.explanation().strip());
+        List<String> problems = new ArrayList<>(QuizAudit.check(edited));
+        if (questions.findByBlock(old.blockId()).stream()
+                .anyMatch(other -> other.id() != id && normal(other.item().question()).equals(normal(edited.question())))) {
+            problems.add("такой вопрос уже есть");
+        }
+        if (!problems.isEmpty()) {
+            throw new QuizException(problems);
+        }
+        questions.update(id, edited);
+    }
+
+    /** Удаляет вопрос с историей ответов. */
+    public void delete(long id) {
+        questions.delete(id);
+    }
+
+    private static String oneLine(String text) {
+        return text == null ? "" : text.strip().replaceAll("\\s*\\R\\s*", " ");
+    }
+
     /** @return состояние вопросов узлов на сегодня — для плана обучения (§213); узел без вопросов не попадает */
     public Map<Long, BlockState> states(Set<Long> nodeIds) {
         return nodeIds.isEmpty() ? Map.of() : questions.states(nodeIds, LocalDate.now(clock));
@@ -289,8 +358,7 @@ public class QuizService {
      * @throws QuizException если вопроса нет
      */
     public void answer(long questionId, boolean correct) {
-        QuizQuestion question = questions.findById(questionId)
-                .orElseThrow(() -> new QuizException(List.of("Вопроса " + questionId + " нет.")));
+        QuizQuestion question = question(questionId);
         int box = Review.nextBox(question.repetition().box(), correct);
         questions.updateReview(questionId, box, Review.nextReview(box, LocalDate.now(clock)));
     }

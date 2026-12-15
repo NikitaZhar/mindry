@@ -202,6 +202,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let mistakes = [];
     let review = false;
     let recorded = false;
+    let questionsUrl = '';
 
     function start(list, isReview) {
         // Содержимое вопроса приходит в card.item (QuizCard) — разворачивается в саму карточку; повтор ошибок
@@ -288,7 +289,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 card.comment = comment.value;
                 post(dialog.dataset.answerUrl + card.id + '/comment', comment.value, 'text/plain;charset=UTF-8');
             });
-            result.append(comment);
+            // Ошибку в вопросе видно после ответа: правка — в новой вкладке, прохождение не прерывается.
+            result.append(comment, Object.assign(element('a', 'quiz-edit', 'Изменить вопрос'),
+                {href: questionsUrl + '?question=' + card.id + '#q-' + card.id, target: '_blank', rel: 'noopener'}));
             check.disabled = true;
             next.disabled = false;
             next.focus();
@@ -322,7 +325,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // В плане обучения (§213) кнопок много: адрес вопросов и название — у кнопки; на странице раздела — у окна.
     openers.forEach(opener => opener.addEventListener('click', async () => {
-        const response = await fetch(opener.dataset.quizOpen || dialog.dataset.quizUrl);
+        const url = opener.dataset.quizOpen || dialog.dataset.quizUrl;
+        questionsUrl = url.replace(/quiz$/, 'questions');       // страница «Вопросы» того же раздела (§215)
+        dialog.querySelector('[data-all-questions]').href = questionsUrl;
+        const response = await fetch(url);
         if (!response.ok) {
             location.reload();      // вопросы убраны, пока страница была открыта
             return;

@@ -118,7 +118,7 @@ class QuizServiceTest {
     void nodeWithoutFlagHasNoQuestions() {
         when(sections.section(TENANTS.id())).thenReturn(TENANTS);
 
-        assertThatThrownBy(() -> service.blockText(TENANTS.id()))
+        assertThatThrownBy(() -> service.session(TENANTS.id()))
                 .isInstanceOf(QuizException.class).hasMessageContaining("нет блока вопросов");
     }
 
@@ -222,5 +222,36 @@ class QuizServiceTest {
         // Без разделов базу не спрашивают: «in ()» — ошибка SQL.
         assertThat(service.states(java.util.Set.of())).isEmpty();
         org.mockito.Mockito.verifyNoInteractions(questions);
+    }
+
+    @Test
+    void loadIntoSectionWithoutQuestionsMakesItBlockUnlessSectionsBelowHaveTheirOwn() {
+        when(sections.section(TENANTS.id())).thenReturn(TENANTS);
+        when(sections.blockOf(TENANTS.id())).thenReturn(java.util.Optional.empty());
+        when(sections.hasTextIn(TENANTS.id())).thenReturn(true);
+        when(sections.subtree(TENANTS.id())).thenReturn(List.of());
+        byte[] file = file("Microsoft Entra Tenants", "Microsoft Entra Tenants");
+        when(sections.blocksBelow(TENANTS.id())).thenReturn(List.of(CHECK));
+
+        assertThatThrownBy(() -> service.load(TENANTS.id(), file))
+                .isInstanceOf(QuizException.class).hasMessageContaining("уже есть у разделов под").hasMessageContaining("«Knowledge check»");
+        verify(sections, never()).setQuiz(anyLong(), org.mockito.ArgumentMatchers.anyBoolean());
+
+        when(sections.blocksBelow(TENANTS.id())).thenReturn(List.of());
+        assertThat(service.load(TENANTS.id(), file)).isEqualTo(1);
+        verify(sections).setQuiz(TENANTS.id(), true);
+    }
+
+    @Test
+    void editedQuestionFollowsRulesAndKeepsItsSection() {
+        when(questions.findById(20)).thenReturn(java.util.Optional.of(question(20, "Users")));
+        when(questions.findByBlock(CHAPTER)).thenReturn(List.of(question(20, "Users"), question(21, "Users")));
+
+        service.edit(20, new QuizFile.Item(null, " Which one\r\nis right? ", List.of("A", " C "), List.of(1), " Because. "));
+
+        verify(questions).update(20, new QuizFile.Item("Users", "Which one is right?", List.of("A", "C"), List.of(1), "Because."));
+        assertThatThrownBy(() -> service.edit(20, new QuizFile.Item(null, "question 21?", List.of("A", "C"), List.of(), "")))
+                .isInstanceOfSatisfying(QuizException.class, refused -> assertThat(refused.problems())
+                        .containsExactly("нет пояснения", "номера верных вариантов неверны", "такой вопрос уже есть"));
     }
 }

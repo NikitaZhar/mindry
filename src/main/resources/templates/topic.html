@@ -96,7 +96,7 @@
 
 <!-- Вопросы блока теории — прямо из плана (§213): адрес вопросов и название — у кнопки блока (app.js). -->
 <dialog id="quiz-dialog" class="quiz" th:attr="data-answer-url=@{/questions/},data-section-url=@{/sections/}">
-    <header><h2>Quiz</h2></header>
+    <header><h2>Quiz</h2><a data-all-questions target="_blank" rel="noopener">Все вопросы</a></header>
     <div class="quiz-body"></div>
 </dialog>
 

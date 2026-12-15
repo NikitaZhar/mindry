@@ -86,6 +86,10 @@ button {
 }
 button.secondary { background: #fff; color: var(--text); border-color: var(--line); }
 button.danger { background: #fff; color: var(--danger); border-color: var(--danger); }
+/* Ссылка видом кнопки — рядом с кнопками (§215). */
+a.button { padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--text);
+    white-space: nowrap; }
+a.button:hover { text-decoration: none; background: var(--surface); }
 button:disabled { opacity: 0.5; cursor: default; }
 
 dialog {
@@ -250,7 +254,8 @@ dialog.fit .actions { margin-top: 12px; }
 .done { color: #1a7f37; font-size: 14px; }
 .error ul { margin: 4px 0 0; padding-left: 20px; }
 dialog.quiz { width: min(860px, 96vw); padding: 0; }
-dialog.quiz header { padding: 20px 28px; border-bottom: 1px solid var(--line); }
+dialog.quiz header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+    padding: 20px 28px; border-bottom: 1px solid var(--line); }
 dialog.quiz header h2 { margin: 0; font-size: 20px; }
 .quiz-body { padding: 20px 28px 24px; }
 .quiz-status { display: flex; justify-content: space-between; color: var(--muted); font-size: 14px; }
@@ -273,6 +278,23 @@ dialog.quiz header h2 { margin: 0; font-size: 20px; }
     border-radius: 6px; }
 .quiz-body .actions { margin-top: 18px; }
 
+/* Страница «Вопросы» (§215): вопрос — строкой, раскрывается в правку. */
+.question-list details { border-top: 1px solid var(--line); }
+.question-list summary { display: flex; align-items: baseline; gap: 16px; padding: 10px 4px; cursor: pointer; list-style: none; }
+.question-list summary::-webkit-details-marker { display: none; }
+.question-list summary:hover { background: var(--surface); }
+.question-list details[open] > summary { font-weight: 600; }
+.question-text { flex: 1; min-width: 0; }
+.question-list summary .hint { flex: none; margin: 0; font-weight: 400; }
+.question-list form { padding: 0 4px 20px; }
+.question-list textarea { display: block; width: 100%; margin-top: 4px; padding: 6px 8px; font: inherit; font-size: 16px;
+    color: var(--text); border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
+.question-list fieldset { margin: 12px 0 0; padding: 0; border: none; }
+.question-list legend { padding: 0; color: var(--muted); font-size: 14px; }
+.question-option { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.source-form .question-option input { margin: 0; }
+.source-form .question-option input[type="checkbox"] { display: inline; flex: none; width: 18px; height: 18px; }
+
 /* План обучения (§213): слева свёрнутый список, справа содержимое выбранного; на узком экране — одно под другим. */
 main.wide-page { max-width: 1180px; }
 .study-plan { display: flex; flex-wrap: wrap; gap: 24px 32px; align-items: flex-start; margin-top: 12px; }
@@ -294,6 +316,7 @@ details[open] > summary .repeat-icon { display: none; }
 .study-block { display: flex; align-items: center; gap: 12px; min-height: 42px; }
 .study-theory { flex: 1; min-width: 0; }
 .study-action { flex: 0 0 136px; color: var(--muted); font-size: 14px; }
+.study-action .study-date { color: var(--muted); text-decoration: underline dotted; }
 .study-action button { width: 110px; padding: 4px 8px; font-size: 14px; }
 .study-empty { margin: 0; padding: 9px 0; color: var(--muted); font-size: 14px; }
 .plan-text { margin: 9px 0; }

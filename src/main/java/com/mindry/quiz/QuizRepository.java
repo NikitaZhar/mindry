@@ -66,6 +66,19 @@ public class QuizRepository {
                 .update();
     }
 
+    /** Меняет содержание вопроса; раздел, коробка, дата показа и комментарий остаются. */
+    public void update(long id, QuizFile.Item item) {
+        jdbc.sql("""
+                        update quiz_question set question = :question, options = string_to_array(:options, E'\\n'),
+                               answer = string_to_array(:answer, ',')::integer[], explanation = :explanation
+                        where id = :id""")
+                .param("question", item.question())
+                .param("options", String.join(OPTION_SEPARATOR, item.options()))
+                .param("answer", item.answer().stream().map(String::valueOf).collect(Collectors.joining(",")))
+                .param("explanation", item.explanation())
+                .param("id", id).update();
+    }
+
     /** Удаляет вопросы блока, которых нет среди этих текстов. */
     public void deleteOthers(long blockId, List<String> questions) {
         jdbc.sql("delete from quiz_question where block_id = :blockId and not (question = any(string_to_array(:questions, E'\\n')))")

@@ -64,9 +64,11 @@
                         <button type="button" th:if="${quiz.toRepeat() or quiz.toLearn()}" th:classappend="${quiz.toLearn()} ? 'secondary'"
                                 th:text="${quiz.toRepeat()} ? 'Повторить' : 'Учить'"
                                 th:attr="data-quiz-open=@{/sections/{id}/quiz(id=${block.link().sectionId()})},data-quiz-title=${block.link().title()}">Повторить</button>
-                        <span th:if="${quiz.total() == 0}">нет вопросов</span>
-                        <span th:if="${quiz.answered() > 0 and !quiz.toRepeat()}"
-                              th:text="${'повтор ' + #temporals.format(quiz.next(), 'dd.MM.yyyy')}">повтор 14.01.2027</span>
+                        <!-- Вместо кнопки — ссылка на страницу «Вопросы» (§215); у кнопки туда ведёт окно вопросов. -->
+                        <a th:unless="${quiz.toRepeat() or quiz.toLearn()}"
+                           th:href="@{/sections/{id}/questions(id=${block.link().sectionId()},plan=${topicId})}"
+                           th:classappend="${quiz.total() == 0 ? '' : 'study-date'}"
+                           th:text="${quiz.total() == 0 ? 'Добавить вопросы' : 'повтор ' + #temporals.format(quiz.next(), 'dd.MM.yyyy')}">Добавить вопросы</a>
                     </span>
                 </div>
             </th:block>
