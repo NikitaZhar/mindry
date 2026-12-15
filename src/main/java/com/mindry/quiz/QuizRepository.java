@@ -5,6 +5,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -147,6 +148,28 @@ public class QuizRepository {
                     due.put(row.getLong(1), row.getInt(2));
                 });
         return due;
+    }
+
+    /**
+     * @param blockIds узлы, не пусто ({@code in ()} без значений — ошибка SQL)
+     * @return состояние вопросов по блокам; узел без флажка «Вопросы» или без вопросов не попадает
+     */
+    public Map<Long, BlockState> states(Collection<Long> blockIds, LocalDate today) {
+        Map<Long, BlockState> states = new HashMap<>();
+        jdbc.sql("""
+                        select q.block_id, count(*), count(*) filter (where q.box > 0),
+                               count(*) filter (where q.box = 0 or q.next_review is null or q.next_review <= :today),
+                               min(q.next_review) filter (where q.box > 0)
+                        from quiz_question q join lib_section s on s.id = q.block_id
+                        where s.quiz and q.block_id in (:ids)
+                        group by q.block_id""")
+                .param("ids", blockIds).param("today", Date.valueOf(today))
+                .query((ResultSet row) -> {
+                    Date next = row.getDate(5);
+                    states.put(row.getLong(1), new BlockState(row.getInt(2), row.getInt(3), row.getInt(4),
+                            next == null ? null : next.toLocalDate()));
+                });
+        return states;
     }
 
     private static QuizQuestion mapRow(ResultSet row, int number) throws SQLException {

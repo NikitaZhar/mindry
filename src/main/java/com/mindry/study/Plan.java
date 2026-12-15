@@ -2,16 +2,59 @@ package com.mindry.study;
 
 import java.util.List;
 
+import com.mindry.quiz.BlockState;
+
 /**
- * План темы для страницы.
+ * План темы для страницы (технический проект §3б, п. 7; §213): слева — два верхних уровня заголовков свёрнутым списком,
+ * справа — содержимое выбранного: блоки теории по подразделам.
  *
  * @param leadingHtml очищенный HTML текста до первого заголовка, может быть пустым
- * @param items       узлы верхнего уровня по порядку
+ * @param items       верхний уровень по порядку
  */
-public record Plan(String leadingHtml, List<PlanItem> items) {
+public record Plan(String leadingHtml, List<Item> items) {
 
     /** @return план не загружен или пуст */
     public boolean isEmpty() {
         return leadingHtml.isEmpty() && items.isEmpty();
+    }
+
+    /**
+     * Строка списка слева: верхний уровень или уровень под ним.
+     *
+     * @param number   номер строки на странице, с 1, — по нему открывается содержимое справа
+     * @param title    название
+     * @param repeat   есть вопросы, которые отвечали и пора повторить, — у блоков под ним
+     * @param sections содержимое справа; пусто — показывать нечего (группа без своего текста)
+     * @param children уровень под ним; у второго уровня — пусто
+     */
+    public record Item(int number, String title, boolean repeat, List<Section> sections, List<Item> children) {
+    }
+
+    /**
+     * Подраздел справа.
+     *
+     * @param title название; {@code null} — содержимое прямо под самим пунктом
+     * @param parts текст и блоки теории по порядку; пусто — теории нет
+     */
+    public record Section(String title, List<Part> parts) {
+    }
+
+    /**
+     * Кусок подраздела: или текст, или блок теории.
+     *
+     * @param html  очищенный HTML текста; {@code null} — это блок
+     * @param block блок теории; {@code null} — это текст
+     */
+    public record Part(String html, Block block) {
+    }
+
+    /**
+     * Блок теории — раздел библиотеки, на который ссылается план; вопросы — этого раздела (решение владельца 15.12, §213).
+     *
+     * @param link   ссылка в тексте плана: раздел, название, источник
+     * @param exists раздел в библиотеке есть; нет — удалён
+     * @param quiz   его вопросы на сегодня
+     */
+    public record Block(PlanText.Link link, boolean exists, BlockState quiz) {
     }
 }

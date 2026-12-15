@@ -191,8 +191,8 @@ function post(url, body, type) {
 
 document.addEventListener('DOMContentLoaded', () => {
     const dialog = document.getElementById('quiz-dialog');
-    const opener = document.querySelector('[data-quiz-open]');
-    if (!dialog || !opener) {
+    const openers = document.querySelectorAll('[data-quiz-open]');
+    if (!dialog || !openers.length) {
         return;
     }
     const body = dialog.querySelector('.quiz-body');
@@ -320,11 +320,19 @@ document.addEventListener('DOMContentLoaded', () => {
         body.append(summary, buttons);
     }
 
-    opener.addEventListener('click', async () => {
-        const response = await fetch(dialog.dataset.quizUrl);
+    // В плане обучения (§213) кнопок много: адрес вопросов и название — у кнопки; на странице раздела — у окна.
+    openers.forEach(opener => opener.addEventListener('click', async () => {
+        const response = await fetch(opener.dataset.quizOpen || dialog.dataset.quizUrl);
+        if (!response.ok) {
+            location.reload();      // вопросы убраны, пока страница была открыта
+            return;
+        }
+        if (opener.dataset.quizTitle) {
+            dialog.querySelector('h2').textContent = opener.dataset.quizTitle;
+        }
         dialog.showModal();
         start(await response.json(), false);
-    });
+    }));
     dialog.addEventListener('close', () => {
         if (recorded) {
             location.reload();
@@ -1849,23 +1857,53 @@ document.addEventListener('click', event => {
     }
 });
 
-// Возврат из раздела в план: адрес страницы темы с #from-45 — раскрыть узлы плана, где стоит материал-ссылка на
-// раздел 45 (from=45 в её адресе), и показать его посреди экрана с подсветкой.
+// План обучения (§213): справа — содержимое пункта из адреса страницы (#item-N), его группа слева раскрыта; адрес — чтобы
+// после прохождения вопросов (страница обновляется) и по «Назад» открылся тот же пункт. Возврат из раздела — #from-45:
+// пункт, где стоит ссылка на раздел 45 (from=45 в её адресе), и она сама — с подсветкой. Без адреса всё свёрнуто.
 document.addEventListener('DOMContentLoaded', () => {
-    const match = location.hash.match(/^#from-(\d+)$/);
-    if (!match) {
+    const plan = document.querySelector('.study-plan');
+    if (!plan) {
         return;
     }
-    const pattern = new RegExp('[?&]from=' + match[1] + '(&|$)');
-    const link = Array.from(document.querySelectorAll('.plan a[href]')).find(each => pattern.test(each.getAttribute('href')));
-    if (!link) {
-        return;
-    }
-    for (let node = link.closest('details'); node; node = node.parentElement.closest('details')) {
-        node.open = true;
-    }
-    link.classList.add('plan-current');
-    link.scrollIntoView({block: 'center'});
+    const panels = Array.from(plan.querySelectorAll('[data-panel]'));
+    const show = number => {
+        const current = panels.find(panel => panel.dataset.panel === number);
+        panels.forEach(panel => panel.hidden = panel !== current);
+        plan.querySelector('[data-plan-hint]').hidden = Boolean(current);
+        plan.querySelectorAll('.study-item').forEach(item => {
+            if (current && item.dataset.item === number) {
+                item.setAttribute('aria-current', 'true');
+                const group = item.closest('details');
+                if (group) {
+                    group.open = true;
+                }
+            } else {
+                item.removeAttribute('aria-current');
+            }
+        });
+    };
+    const open = () => {
+        const from = location.hash.match(/^#from-(\d+)$/);
+        const link = from && Array.from(plan.querySelectorAll('[data-panel] a[href]'))
+            .find(each => new RegExp('[?&]from=' + from[1] + '(&|$)').test(each.getAttribute('href')));
+        plan.querySelectorAll('.plan-current').forEach(each => each.classList.remove('plan-current'));
+        if (link) {
+            const number = link.closest('[data-panel]').dataset.panel;
+            show(number);
+            link.classList.add('plan-current');
+            link.scrollIntoView({block: 'center'});
+        } else {
+            show(location.hash.match(/^#item-(\d+)$/)?.[1]);
+        }
+    };
+    // У группы свой текст под заголовком — раскрытие группы показывает и его.
+    plan.querySelectorAll('summary[data-item]').forEach(summary => summary.addEventListener('click', () => {
+        if (!summary.parentElement.open) {
+            location.hash = 'item-' + summary.dataset.item;
+        }
+    }));
+    window.addEventListener('hashchange', open);
+    open();
 });
 
 // Перестановка строк списка (§207): <… data-reorder> — список, его строки — [data-section] с data-move-url, ручка ⠿ —

@@ -204,4 +204,23 @@ class QuizServiceTest {
                 new QuizFile.Item(sectionTitle, "Question " + id + "?", List.of("A", "B"), List.of(0), "Because."), null,
                 new QuizQuestion.Repetition(0, null));
     }
+
+    @Test
+    void blockStateTellsWhatToDoToday() {
+        java.time.LocalDate today = java.time.LocalDate.of(2026, 11, 27);
+
+        BlockState fresh = new BlockState(5, 0, 5, null);
+        BlockState due = new BlockState(5, 5, 2, today);
+        BlockState later = new BlockState(5, 5, 0, today.plusDays(3));
+
+        assertThat(fresh.toLearn()).isTrue();
+        assertThat(fresh.toRepeat()).isFalse();
+        assertThat(due.toRepeat()).isTrue();
+        assertThat(due.toLearn()).isFalse();
+        assertThat(later.toRepeat() || later.toLearn()).isFalse();
+        assertThat(BlockState.EMPTY.toLearn() || BlockState.EMPTY.toRepeat()).isFalse();
+        // Без разделов базу не спрашивают: «in ()» — ошибка SQL.
+        assertThat(service.states(java.util.Set.of())).isEmpty();
+        org.mockito.Mockito.verifyNoInteractions(questions);
+    }
 }

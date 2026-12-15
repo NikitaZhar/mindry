@@ -77,4 +77,23 @@ class PlanTextTest {
         assertThat(PlanText.withTopLevel("# Этап\n## 1.1")).isEqualTo("# Этап\n## 1.1");
         assertThat(PlanText.withTopLevel("без заголовков")).isEqualTo("без заголовков");
     }
+
+    @Test
+    void libraryLinesAreSeparatedFromTextInOrder() {
+        // Материал строкой списка и продолжением пункта (перенос «\\» над ним уходит); ссылка внутри строки и в коде — текст.
+        assertThat(PlanText.pieces("""
+                - Списки\\
+                  📖 [Using \\[List\\]](/sections/45) — Boyarsky, Java SE 21
+                - 📖 [Map](/sections/46)
+                - **Теория** — [Set](/sections/47)
+                ```
+                - 📖 [Код](/sections/48)
+                ```
+                """)).containsExactly(
+                new PlanText.Piece("- Списки", null),
+                new PlanText.Piece(null, new PlanText.Link(45, "Using [List]", "Boyarsky, Java SE 21")),
+                new PlanText.Piece(null, new PlanText.Link(46, "Map", "")),
+                new PlanText.Piece("- **Теория** — [Set](/sections/47)\n```\n- 📖 [Код](/sections/48)\n```", null));
+        assertThat(PlanText.pieces("\n")).isEmpty();
+    }
 }

@@ -2,19 +2,76 @@
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
 <body>
 <!--
-  План темы — дерево узлов любой глубины; под названием — HTML текста узла (материалы списком). Фрагмент вызывает сам себя для вложенных узлов; рекурсия кончается
-  на узлах без вложенных (пустой список — ни одного li). Все узлы при открытии страницы свёрнуты (details, решение
-  владельца 14.12, §202): видны только названия верхнего уровня. Возврат из раздела (#from-N в адресе) раскрывает узлы
-  с материалом и показывает его (app.js).
+  План темы (§213): слева два верхних уровня — свёрнуты (details), справа — содержимое выбранного. Выбор — адресом
+  страницы #item-N (app.js): после «Изменить», прохождения вопросов и «Назад» открыт тот же пункт. Значок у строки — есть
+  вопросы, которые пора повторить. Строка блока теории: название (теория — внутри плана), действие.
 -->
-<ul th:fragment="nodes(items)" th:unless="${items.isEmpty()}" class="plan">
-    <li th:each="item : ${items}">
-        <details>
-            <summary th:text="${item.title()}">Этап 0. Пререквизиты</summary>
-            <div class="plan-text" th:unless="${item.html().isEmpty()}" th:utext="${item.html()}"></div>
-            <ul th:replace="~{fragments/plan :: nodes(${item.children()})}"></ul>
-        </details>
-    </li>
-</ul>
+<div th:fragment="view(plan, topicId)" class="study-plan">
+    <nav aria-label="План">
+        <th:block th:each="top : ${plan.items()}">
+            <details th:unless="${top.children().isEmpty()}">
+                <summary th:attr="data-item=${top.sections().isEmpty() ? null : top.number()}">
+                    <span th:text="${top.title()}">1. Java, Maven, Git</span>
+                    <th:block th:if="${top.repeat()}"><svg th:replace="~{fragments/plan :: repeat}"></svg></th:block>
+                </summary>
+                <th:block th:each="item : ${top.children()}">
+                    <a th:replace="~{fragments/plan :: item(${item})}"></a>
+                </th:block>
+            </details>
+            <!-- Условие — на обёртке: th:replace на том же теге выполнился бы раньше th:if. -->
+            <th:block th:if="${top.children().isEmpty()}">
+                <a th:replace="~{fragments/plan :: item(${top})}"></a>
+            </th:block>
+        </th:block>
+    </nav>
+    <div class="study-panels">
+        <p class="empty" data-plan-hint>Выберите пункт плана.</p>
+        <th:block th:each="top : ${plan.items()}">
+            <div th:replace="~{fragments/plan :: panel(${top}, ${topicId})}"></div>
+            <th:block th:each="item : ${top.children()}">
+                <div th:replace="~{fragments/plan :: panel(${item}, ${topicId})}"></div>
+            </th:block>
+        </th:block>
+    </div>
+</div>
+
+<a th:fragment="item(item)" class="study-item" th:href="${'#item-' + item.number()}" th:attr="data-item=${item.number()}">
+    <span class="study-item-title" th:text="${item.title()}">1.1 Java для серверного приложения</span>
+    <th:block th:if="${item.repeat()}"><svg th:replace="~{fragments/plan :: repeat}"></svg></th:block>
+</a>
+
+<!-- Есть что повторить: стрелка по кругу — у пункта и, пока она свёрнута, у его группы. -->
+<svg th:fragment="repeat" class="repeat-icon" role="img" aria-label="есть что повторить" width="16" height="16"
+     viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <title>Есть что повторить</title>
+    <path d="M13.2 8a5.2 5.2 0 1 1-1.5-3.7L13.2 5.8"></path>
+    <path d="M13.4 2.4v3.4H10"></path>
+</svg>
+
+<div th:fragment="panel(item, topicId)" th:unless="${item.sections().isEmpty()}" class="study-panel"
+     th:attr="data-panel=${item.number()}" hidden>
+    <section th:each="section : ${item.sections()}" class="study-section" th:classappend="${section.title() == null ? 'untitled' : ''}">
+        <h3 th:if="${section.title() != null}" th:text="${section.title()}">Коллекции</h3>
+        <div>
+            <p class="study-empty" th:if="${section.parts().isEmpty()}">нет теории</p>
+            <th:block th:each="part : ${section.parts()}">
+                <div class="plan-text" th:if="${part.html() != null}" th:utext="${part.html()}"></div>
+                <div class="study-block" th:if="${part.block() != null}" th:with="block=${part.block()}, quiz=${part.block().quiz()}">
+                    <a class="study-theory" th:if="${block.exists()}" th:text="${block.link().title()}" th:title="${block.link().source()}"
+                       th:href="@{/sections/{id}(id=${block.link().sectionId()},plan=${topicId},from=${block.link().sectionId()})}">Using the List Interface</a>
+                    <span class="study-theory" th:unless="${block.exists()}"><span th:text="${block.link().title()}">Раздел</span> <em>(раздел удалён)</em></span>
+                    <span class="study-action" th:if="${block.exists()}">
+                        <button type="button" th:if="${quiz.toRepeat() or quiz.toLearn()}" th:classappend="${quiz.toLearn()} ? 'secondary'"
+                                th:text="${quiz.toRepeat()} ? 'Повторить' : 'Учить'"
+                                th:attr="data-quiz-open=@{/sections/{id}/quiz(id=${block.link().sectionId()})},data-quiz-title=${block.link().title()}">Повторить</button>
+                        <span th:if="${quiz.total() == 0}">нет вопросов</span>
+                        <span th:if="${quiz.answered() > 0 and !quiz.toRepeat()}"
+                              th:text="${'повтор ' + #temporals.format(quiz.next(), 'dd.MM.yyyy')}">повтор 14.01.2027</span>
+                    </span>
+                </div>
+            </th:block>
+        </div>
+    </section>
+</div>
 </body>
 </html>

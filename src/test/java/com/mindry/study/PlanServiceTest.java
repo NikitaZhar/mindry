@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -32,6 +33,8 @@ import com.mindry.library.SectionService;
 import com.mindry.library.Source;
 import com.mindry.library.SourceCard;
 import com.mindry.library.SourceKind;
+import com.mindry.quiz.BlockState;
+import com.mindry.quiz.QuizService;
 
 /** Правила {@link PlanService} без базы: репозиторий и оглавление библиотеки заменены заглушками Mockito. */
 class PlanServiceTest {
@@ -39,6 +42,7 @@ class PlanServiceTest {
     private PlanRepository repository;
     private ItemRepository items;
     private SectionService sections;
+    private QuizService quiz;
     private PlanService service;
 
     @BeforeEach
@@ -46,7 +50,9 @@ class PlanServiceTest {
         repository = mock(PlanRepository.class);
         items = mock(ItemRepository.class);
         sections = mock(SectionService.class);
-        service = new PlanService(repository, items, sections, new TransactionTemplate(mock(PlatformTransactionManager.class)));
+        quiz = mock(QuizService.class);
+        service = new PlanService(repository, items, sections, quiz,
+                new TransactionTemplate(mock(PlatformTransactionManager.class)));
     }
 
     @Test
@@ -91,25 +97,63 @@ class PlanServiceTest {
         verify(items).delete(5, Set.of(31L));
     }
 
+    /** HTML текста прямо под первым заголовком плана. */
+    private static String firstText(Plan plan) {
+        return plan.items().getFirst().sections().getFirst().parts().getFirst().html();
+    }
+
     @Test
-    void planIsTreeWithHtmlAndLibraryLinksKnowThePlan() {
-        when(sections.existing(java.util.Set.of(45L))).thenReturn(java.util.Set.of(45L));
-        Plan plan = service.plan(7, "Вступление\n\n# Этап 1\n- 📖 [Глава](/sections/45) — Книга\n## 1.1 Сети\n");
+    void twoTopLevelsAreListDeeperOnesAreSectionsWithBlocks() {
+        when(sections.existing(Set.of(45L, 46L, 47L))).thenReturn(Set.of(45L, 46L));
+        when(quiz.states(Set.of(45L, 46L))).thenReturn(Map.of(
+                45L, new BlockState(12, 12, 3, LocalDate.of(2026, 12, 15))));
+
+        Plan plan = service.plan(7, """
+                Вступление
+
+                # Комментарии
+                Текст
+                # 1. Java
+                ## 1.1 Java для серверного приложения
+                ### Коллекции
+                - 📖 [List](/sections/45) — Boyarsky
+                - 📖 [Map](/sections/46) — Boyarsky
+                #### Порядок
+                - 📖 [Sorting](/sections/47) — Boyarsky
+                ### Неизменяемость
+                ## 1.2 Maven
+                """);
 
         assertThat(plan.leadingHtml()).contains("Вступление");
-        assertThat(plan.items()).extracting(PlanItem::title).containsExactly("Этап 1");
-        PlanItem stage = plan.items().get(0);
-        assertThat(stage.html()).contains("/sections/45?plan=7", "from=45", "<span class=\"library-mark\">Библиотека</span>");
-        assertThat(stage.children()).singleElement().satisfies(section -> assertThat(section.html()).isEmpty());
+        assertThat(plan.items()).extracting(Plan.Item::title).containsExactly("Комментарии", "1. Java");
+        Plan.Item group = plan.items().get(1);
+        assertThat(group.sections()).isEmpty();      // своего текста нет — справа показывать нечего
+        assertThat(group.repeat()).isTrue();
+        Plan.Item item = group.children().getFirst();
+        assertThat(item.number()).isEqualTo(3);      // номера — по порядку строк списка
+        assertThat(item.repeat()).isTrue();
+        assertThat(item.sections()).extracting(Plan.Section::title).containsExactly("Коллекции", "Порядок", "Неизменяемость");
+        assertThat(item.sections().getFirst().parts()).extracting(Plan.Part::block).containsExactly(
+                new Plan.Block(new PlanText.Link(45, "List", "Boyarsky"), true,
+                        new BlockState(12, 12, 3, LocalDate.of(2026, 12, 15))),
+                new Plan.Block(new PlanText.Link(46, "Map", "Boyarsky"), true, BlockState.EMPTY));
+        assertThat(item.sections().get(1).parts().getFirst().block().exists()).isFalse();      // раздел удалён
+        assertThat(item.sections().get(2).parts()).isEmpty();      // «нет теории»
+        // Пустой пункт — тоже «нет теории», повторять нечего.
+        Plan.Item empty = group.children().get(1);
+        assertThat(empty.sections()).containsExactly(new Plan.Section(null, List.of()));
+        assertThat(empty.repeat()).isFalse();
         assertThat(service.plan(7, "").isEmpty()).isTrue();
     }
 
     @Test
-    void libraryMarkAtEndOfTextIsWrappedToo() {
-        when(sections.existing(java.util.Set.of(45L))).thenReturn(java.util.Set.of(45L));
-        Plan plan = service.plan(7, "# Этап\n- 📖[Глава](/sections/45)\n- **📖**\n- Обозначения: 📘 · 📖\n");
+    void libraryLinkInsideTextLineStaysTextWithPlanContextAndMark() {
+        when(sections.existing(Set.of(45L))).thenReturn(Set.of(45L));
 
-        assertThat(plan.items().get(0).html()).contains("<span class=\"library-mark\">Библиотека</span><a",
+        Plan plan = service.plan(7, "# Этап\n- Теория: 📖 [Глава](/sections/45)\n- **📖**\n- Обозначения: 📘 · 📖\n");
+
+        assertThat(firstText(plan)).contains("/sections/45?plan=7", "from=45",
+                "<span class=\"library-mark\">Библиотека</span> <a",
                 "<strong><span class=\"library-mark\">Библиотека</span></strong>", "📘 · <span class=\"library-mark\">Библиотека</span>");
     }
 
@@ -117,8 +161,7 @@ class PlanServiceTest {
     void libraryMarkInLinkTitleStaysInsideAttribute() {
         Plan plan = service.plan(7, "# Этап\n- Тема — [сайт](https://site.org/ \"📖 подпись\")\n");
 
-        assertThat(plan.items().get(0).html()).contains("title=\"📖 подпись\"", ">сайт</a>")
-                .doesNotContain("library-mark");
+        assertThat(firstText(plan)).contains("title=\"📖 подпись\"", ">сайт</a>").doesNotContain("library-mark");
     }
 
     @Test
@@ -144,12 +187,11 @@ class PlanServiceTest {
     }
 
     @Test
-    void linkToDeletedSectionIsMarked() {
-        when(sections.existing(java.util.Set.of(45L, 46L))).thenReturn(java.util.Set.of(45L));
+    void linkToDeletedSectionInsideTextIsMarked() {
+        when(sections.existing(Set.of(46L))).thenReturn(Set.of());
 
-        Plan plan = service.plan(7, "# Этап\n- 📖 [Глава](/sections/45) — Книга\n- 📖 [Раздел](/sections/46) — Книга\n");
+        Plan plan = service.plan(7, "# Этап\n- Теория: [Раздел](/sections/46)\n");
 
-        String html = plan.items().get(0).html();
-        assertThat(html).contains("/sections/45?plan=7", "Раздел <em>(раздел удалён)</em>").doesNotContain("/sections/46");
+        assertThat(firstText(plan)).contains("Раздел <em>(раздел удалён)</em>").doesNotContain("/sections/46");
     }
 }

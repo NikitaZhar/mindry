@@ -273,12 +273,30 @@ dialog.quiz header h2 { margin: 0; font-size: 20px; }
     border-radius: 6px; }
 .quiz-body .actions { margin-top: 18px; }
 
-/* План темы обучения: дерево свёрнутых узлов, под названием — текст узла (материалы списком). */
-.plan { list-style: none; margin: 0; padding-left: 0; }
-.plan .plan { padding-left: 20px; }
-.plan > li { margin: 4px 0; }
-.plan summary { cursor: pointer; padding: 2px 0; }
-.plan-text { margin: 4px 0 8px 20px; }
+/* План обучения (§213): слева свёрнутый список, справа содержимое выбранного; на узком экране — одно под другим. */
+main.wide-page { max-width: 1180px; }
+.study-plan { display: flex; flex-wrap: wrap; gap: 24px 32px; align-items: flex-start; margin-top: 12px; }
+.study-plan > nav { flex: 1 1 300px; max-width: 360px; min-width: 0; }
+.study-panels { flex: 999 1 560px; min-width: 0; padding-left: 32px; border-left: 1px solid var(--line); }
+.study-plan summary { padding: 8px 10px; border-radius: 6px; font-weight: 600; cursor: pointer; }
+.study-item { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 10px; border-radius: 6px; color: var(--text); }
+details > .study-item { padding-left: 24px; }
+.study-item:hover { background: var(--surface); text-decoration: none; }
+.study-item[aria-current] { background: #ddf4ff; font-weight: 600; }
+.study-item-title { flex: 1; min-width: 0; }
+/* Есть что повторить: значок у пункта; у группы — пока она свёрнута. */
+.repeat-icon { flex: none; margin-left: 6px; color: #bc4c00; vertical-align: -2px; }
+details[open] > summary .repeat-icon { display: none; }
+.study-section { display: flex; flex-wrap: wrap; gap: 0 16px; padding: 4px 0; }
+.study-section + .study-section { border-top: 1px solid var(--line); }
+.study-section > h3 { flex: 0 0 160px; margin: 0; padding: 9px 0; font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+.study-section > div { flex: 999 1 380px; min-width: 0; }
+.study-block { display: flex; align-items: center; gap: 12px; min-height: 42px; }
+.study-theory { flex: 1; min-width: 0; }
+.study-action { flex: 0 0 136px; color: var(--muted); font-size: 14px; }
+.study-action button { width: 110px; padding: 4px 8px; font-size: 14px; }
+.study-empty { margin: 0; padding: 9px 0; color: var(--muted); font-size: 14px; }
+.plan-text { margin: 9px 0; }
 .plan-text ul { margin: 0; padding-left: 20px; }
 .plan-text > :first-child { margin-top: 0; }
 /* Метка материала из библиотеки в плане (§110): видно, что материал — из Библиотеки, а не просто книга. */

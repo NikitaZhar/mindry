@@ -15,6 +15,7 @@ import com.mindry.text.Markdown;
  *   <li>{@link #outline} — текст → дерево для страницы темы: каждый заголовок — узел, текст под ним показывается
  *   как есть;</li>
  *   <li>{@link #libraryLine} — строка плана со ссылкой на раздел библиотеки (окно «Вставить из библиотеки»);</li>
+ *   <li>{@link #pieces} — текст под заголовком → текст и блоки теории (§213);</li>
  *   <li>{@link #withPlanContext} — пометка плана у таких ссылок при показе;</li>
  *   <li>{@link #withTopLevel}, {@link #itemTitles} — уровни и пункты плана при сохранении.</li>
  * </ul>
@@ -37,10 +38,72 @@ public final class PlanText {
     private static final Pattern SECTION_LINK_WHOLE = Pattern.compile("\\[((?:\\\\.|[^\\]\\\\])*)\\]\\(/sections/(\\d{1,18})\\)");
     /** Знаки, которые в названии раздела ломают ссылку Markdown {@code [название](адрес)}: экранируются. */
     private static final Pattern LINK_TEXT_SPECIAL = Pattern.compile("([\\\\\\[\\]])");
+    /**
+     * Строка — только материал из библиотеки ({@link #libraryLine}): пункт списка или продолжение пункта выше, значок
+     * может не стоять, после ссылки — источник; в конце — перенос {@code \}.
+     */
+    private static final Pattern LIBRARY_LINE = Pattern.compile("^\\s*(?:[-*+]\\s+)?(?:📖\\s*)?" + SECTION_LINK_WHOLE.pattern()
+            + "(?:\\s*[—–-]\\s*(.*?))?\\s*\\\\?\\s*$");
+    /** Перенос строки {@code \} в конце текста: строка-материал под ним ушла в блок. */
+    private static final Pattern TRAILING_BREAK = Pattern.compile("\\\\\\s*$");
     /** Значок материала из библиотеки в строке плана ({@link #libraryLine}). */
     public static final String LIBRARY_MARK = "📖";
 
     private PlanText() {
+    }
+
+    /**
+     * Ссылка плана на раздел библиотеки.
+     *
+     * @param sectionId номер раздела
+     * @param title     название, как в тексте плана
+     * @param source    источник, как в тексте плана; может быть пустым
+     */
+    public record Link(long sectionId, String title, String source) {
+    }
+
+    /**
+     * Кусок текста под заголовком: или текст, или строка-материал из библиотеки.
+     *
+     * @param markdown текст; {@code null} — это материал
+     * @param link     материал; {@code null} — это текст
+     */
+    public record Piece(String markdown, Link link) {
+    }
+
+    /**
+     * Текст под заголовком по порядку: строки-материалы из библиотеки отдельно, остальное — текстом (§213). Ссылка на
+     * раздел внутри другой строки («Теория — …») остаётся текстом; строки в блоках кода — тоже.
+     *
+     * @param markdown текст узла плана ({@link Section#markdown})
+     * @return куски по порядку; пусто, если текста нет
+     */
+    public static List<Piece> pieces(String markdown) {
+        List<Piece> pieces = new ArrayList<>();
+        StringBuilder text = new StringBuilder();
+        boolean inCode = false;
+        for (String line : lines(markdown)) {
+            Matcher link = inCode ? null : LIBRARY_LINE.matcher(line);
+            if (link != null && link.matches()) {
+                addText(pieces, TRAILING_BREAK.matcher(text).replaceFirst(""));
+                text.setLength(0);
+                pieces.add(new Piece(null, new Link(Long.parseLong(link.group(2)), Markdown.plainTitle(link.group(1)),
+                        link.group(3) == null ? "" : link.group(3).strip())));
+            } else {
+                text.append(line).append('\n');
+            }
+            if (FENCE.matcher(line).find()) {
+                inCode = !inCode;
+            }
+        }
+        addText(pieces, text.toString());
+        return pieces;
+    }
+
+    private static void addText(List<Piece> pieces, String text) {
+        if (!text.isBlank()) {
+            pieces.add(new Piece(text.stripTrailing(), null));
+        }
     }
 
     /**

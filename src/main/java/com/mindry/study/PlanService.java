@@ -3,6 +3,8 @@ package com.mindry.study;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import org.jsoup.Jsoup;
@@ -15,11 +17,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.mindry.library.OutlineNode;
 import com.mindry.library.SectionService;
 import com.mindry.library.Source;
+import com.mindry.quiz.BlockState;
+import com.mindry.quiz.QuizService;
 import com.mindry.text.Markdown;
 
 /**
  * План темы обучения — текст Markdown, составляется вручную в редакторе (технический проект §3б, п. 2–3; разбор текста —
- * {@link PlanText}): сохранение со сверкой пунктов по названиям, дерево для страницы, выбор материала из библиотеки.
+ * {@link PlanText}): сохранение со сверкой пунктов по названиям, план для страницы, выбор материала из
+ * библиотеки.
  */
 @Service
 public class PlanService {
@@ -34,13 +39,15 @@ public class PlanService {
     private final PlanRepository repository;
     private final ItemRepository items;
     private final SectionService sections;
+    private final QuizService quiz;
     private final TransactionTemplate transactions;
 
     public PlanService(PlanRepository repository, ItemRepository items, SectionService sections,
-                       TransactionTemplate transactions) {
+                       QuizService quiz, TransactionTemplate transactions) {
         this.repository = repository;
         this.items = items;
         this.sections = sections;
+        this.quiz = quiz;
         this.transactions = transactions;
     }
 
@@ -113,32 +120,76 @@ public class PlanService {
     }
 
     /**
-     * Дерево плана для страницы. Ссылка на удалённый раздел библиотеки — названием без ссылки с пометкой «раздел
-     * удалён» ({@link PlanText#withDeletedMarked}).
+     * План для страницы (§213): два верхних уровня заголовков — список слева, всё глубже — подразделы справа.
      *
      * @param topicId номер темы — для пометки ссылок на разделы библиотеки ({@link PlanText#withPlanContext})
      * @param text    сохранённый текст плана ({@link #text})
-     * @return дерево с HTML текста узлов; пустой план, если текст пуст
+     * @return план; пустой, если текст пуст
      */
     public Plan plan(long topicId, String text) {
         PlanText.Outline outline = PlanText.outline(text);
-        java.util.Set<Long> linked = PlanText.sectionIds(text);
-        java.util.Set<Long> existing = linked.isEmpty() ? java.util.Set.of() : sections.existing(linked);
-        return new Plan(html(outline.leading(), topicId, existing), items(outline.sections(), topicId, existing));
+        Set<Long> linked = PlanText.sectionIds(text);
+        Set<Long> existing = linked.isEmpty() ? Set.of() : sections.existing(linked);
+        View view = new View(topicId, existing, quiz.states(existing));
+        List<Plan.Item> list = new ArrayList<>();
+        int number = 1;
+        for (PlanText.Section top : outline.sections()) {
+            List<Plan.Item> children = new ArrayList<>();
+            int topNumber = number++;
+            for (PlanText.Section item : top.children()) {
+                List<Plan.Section> content = new ArrayList<>(List.of(new Plan.Section(null, parts(item.markdown(), view))));
+                item.children().forEach(child -> collect(child, view, content));
+                children.add(item(number++, item.title(), content, List.of()));
+            }
+            list.add(item(topNumber, top.title(), List.of(new Plan.Section(null, parts(top.markdown(), view))), children));
+        }
+        return new Plan(html(outline.leading(), topicId, existing), list);
     }
 
-    private static List<PlanItem> items(List<PlanText.Section> sections, long topicId, java.util.Set<Long> existing) {
-        return sections.stream()
-                .map(section -> new PlanItem(section.title(), html(section.markdown(), topicId, existing),
-                        items(section.children(), topicId, existing)))
+    /** Что нужно для показа текста плана: тема, разделы библиотеки, которые есть, и вопросы по ним. */
+    private record View(long topicId, Set<Long> existing, Map<Long, BlockState> quiz) {
+    }
+
+    /** Подраздел и всё, что под ним, — подряд, каждый под своим названием. */
+    private static void collect(PlanText.Section section, View view, List<Plan.Section> content) {
+        List<Plan.Part> parts = parts(section.markdown(), view);
+        // Заголовок только над другими заголовками — без «нет теории»: теория у них.
+        if (!parts.isEmpty() || section.isItem()) {
+            content.add(new Plan.Section(section.title(), parts));
+        }
+        section.children().forEach(child -> collect(child, view, content));
+    }
+
+    /** Строка списка слева: содержимое — без пустого безымянного подраздела. */
+    private static Plan.Item item(int number, String title, List<Plan.Section> content, List<Plan.Item> children) {
+        List<Plan.Section> shown = content.stream()
+                .filter(section -> section.title() != null || !section.parts().isEmpty()).toList();
+        boolean repeat = children.stream().anyMatch(Plan.Item::repeat)
+                || shown.stream().flatMap(section -> section.parts().stream()).map(Plan.Part::block)
+                        .filter(Objects::nonNull).anyMatch(block -> block.quiz().toRepeat());
+        // Пункт без всего (ещё не заполнен) — не группа: справа «нет теории».
+        boolean unfilled = shown.isEmpty() && children.isEmpty();
+        return new Plan.Item(number, title, repeat, unfilled ? content : shown, children);
+    }
+
+    private static List<Plan.Part> parts(String markdown, View view) {
+        return PlanText.pieces(markdown).stream()
+                .map(piece -> piece.link() == null
+                        ? new Plan.Part(html(piece.markdown(), view.topicId(), view.existing()), null)
+                        : new Plan.Part(null, block(piece.link(), view)))
                 .toList();
+    }
+
+    private static Plan.Block block(PlanText.Link link, View view) {
+        return new Plan.Block(link, view.existing().contains(link.sectionId()),
+                view.quiz().getOrDefault(link.sectionId(), BlockState.EMPTY));
     }
 
     /**
      * @return HTML текста; ссылки на разделы библиотеки — с пометкой плана ({@link PlanText#withPlanContext}); значок
      *         материала из библиотеки — метка «Библиотека» ({@code span.library-mark}, §103, §110)
      */
-    private static String html(String markdown, long topicId, java.util.Set<Long> existing) {
+    private static String html(String markdown, long topicId, Set<Long> existing) {
         return markdown.isEmpty() ? ""
                 : withLibraryMarks(Markdown.toHtml(PlanText.withPlanContext(PlanText.withDeletedMarked(markdown, existing), topicId)));
     }

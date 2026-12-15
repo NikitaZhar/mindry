@@ -4,7 +4,7 @@
 <body th:attr="data-open-dialog=${openDialog}">
 <header th:replace="~{fragments/layout :: menu}"></header>
 
-<main>
+<main class="wide-page">
     <p class="crumbs"><a th:href="@{/study}">Обучение</a></p>
 
     <div class="page-title">
@@ -36,7 +36,9 @@
         </div>
         <p th:if="${plan.isEmpty()}" class="empty">План пуст.</p>
         <div class="plan-leading" th:unless="${plan.leadingHtml().isEmpty()}" th:utext="${plan.leadingHtml()}"></div>
-        <ul th:replace="~{fragments/plan :: nodes(${plan.items()})}"></ul>
+        <th:block th:unless="${plan.items().isEmpty()}">
+            <div th:replace="~{fragments/plan :: view(${plan}, ${topic.id()})}"></div>
+        </th:block>
     </section>
 </main>
 
@@ -90,6 +92,12 @@
     <div class="actions">
         <button type="button" class="secondary" onclick="this.closest('dialog').close()">Закрыть</button>
     </div>
+</dialog>
+
+<!-- Вопросы блока теории — прямо из плана (§213): адрес вопросов и название — у кнопки блока (app.js). -->
+<dialog id="quiz-dialog" class="quiz" th:attr="data-answer-url=@{/questions/},data-section-url=@{/sections/}">
+    <header><h2>Quiz</h2></header>
+    <div class="quiz-body"></div>
 </dialog>
 
 <dialog id="delete-dialog">

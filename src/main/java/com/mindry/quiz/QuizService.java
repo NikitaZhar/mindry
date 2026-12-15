@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.event.EventListener;
@@ -268,6 +269,11 @@ public class QuizService {
         List<QuizQuestion> all = questions.findByBlock(blockId);
         int due = (int) all.stream().filter(question -> isDue(question, today)).count();
         return new Counts(all.size(), due);
+    }
+
+    /** @return состояние вопросов узлов на сегодня — для плана обучения (§213); узел без вопросов не попадает */
+    public Map<Long, BlockState> states(Set<Long> nodeIds) {
+        return nodeIds.isEmpty() ? Map.of() : questions.states(nodeIds, LocalDate.now(clock));
     }
 
     /**
