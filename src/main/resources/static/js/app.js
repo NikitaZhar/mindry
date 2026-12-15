@@ -1779,7 +1779,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // Оглавление книги в окне «Добавить» (§190): файл выбран в режиме PDF или EPUB (или режим включён при выбранном файле)
 // — он уходит на сервер (data-toc-url) с режимом, ответ — дерево пунктов (fragments/toc) — встаёт в .toc-tree; пункт —
-// переключатель tocItem формы. У PDF с закладками поля страниц скрыты (.pages), без закладок — видны. Ошибка сервера
+// поле tocItem формы: у EPUB — флажок, у PDF — переключатель. У PDF с закладками поля страниц скрыты (.pages), без закладок — видны. Ошибка сервера
 // или сети — сообщение вместо дерева. «▸» раскрывает вложенные пункты.
 async function loadContents(form) {
     const input = form.querySelector('input[type="file"][data-toc-url]');
@@ -1821,6 +1821,17 @@ document.addEventListener('change', event => {
     }
 });
 
+// Отмеченный пункт EPUB берётся со всем под ним (§206): вложенные — отмечены и отключены (отключённое поле с формой не
+// уходит, отдельными узлами они не станут); флажок снят — вложенные снова свободны. :scope — сам пункт li.
+document.addEventListener('change', event => {
+    if (event.target.matches('.toc-tree input[type="checkbox"]')) {
+        event.target.closest('li').querySelectorAll(':scope > .picker-list input').forEach(nested => {
+            nested.checked = event.target.checked;
+            nested.disabled = event.target.checked;
+        });
+    }
+});
+
 document.addEventListener('click', event => {
     const toggle = event.target.closest('.toc-tree .picker-toggle');
     if (toggle) {
@@ -1857,3 +1868,139 @@ document.addEventListener('DOMContentLoaded', () => {
     link.scrollIntoView({block: 'center'});
 });
 
+// Перестановка строк списка (§207): <… data-reorder> — список, его строки — [data-section] с data-move-url, ручка ⠿ —
+// .move-handle (draggable). Строка встаёт на новое место уже под мышью; отпущена — новое место уходит на сервер (before —
+// номер следующей строки, пусто — последняя), Esc — строка возвращается. С клавиатуры — ↑ и ↓ на ручке. Сервер отказал
+// или нет связи — страница открывается заново с сохранённым порядком.
+document.querySelectorAll('[data-reorder]').forEach(list => {
+    let moving = null;          // строка, которую тащат
+    let next = null;            // строка под ней до перетаскивания
+    let saving = Promise.resolve();     // запросы — по одному: быстрые ↑ ↑ ↑ сохраняются в своём порядке
+
+    const save = (row, first) => {
+        const before = row.nextElementSibling?.dataset.section ?? '';
+        saving = saving.then(() => fetch(row.dataset.moveUrl, {method: 'POST', body: new URLSearchParams({before})}))
+            .then(response => {
+                // Первая строка другая — на странице раздела меняется и ссылка «следующая» внизу.
+                if (!response.ok || (document.querySelector('.pager') && list.firstElementChild !== first)) {
+                    location.reload();
+                }
+            }).catch(() => location.reload());
+    };
+    let firstBefore = null;
+
+    list.addEventListener('dragstart', event => {
+        if (!event.target.matches?.('.move-handle')) {
+            return;     // тащат ссылку или выделенный текст
+        }
+        moving = event.target.closest('[data-section]');
+        next = moving.nextElementSibling;
+        firstBefore = list.firstElementChild;
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', '');       // без данных Firefox не начинает перетаскивание
+        event.dataTransfer.setDragImage(moving, 0, 0);
+        moving.classList.add('moving');
+        list.classList.add('reordering');
+    });
+    // Место — по высоте мыши, где бы она ни была: попадать точно в список не нужно.
+    document.addEventListener('dragover', event => {
+        if (!moving) {
+            return;
+        }
+        event.preventDefault();
+        const below = Array.from(list.children).find(row => {
+            const box = row.getBoundingClientRect();
+            return row !== moving && event.clientY < box.top + box.height / 2;
+        }) ?? null;
+        if (below !== moving.nextElementSibling) {
+            list.insertBefore(moving, below);
+        }
+    });
+    document.addEventListener('drop', event => moving && event.preventDefault());
+    list.addEventListener('dragend', event => {
+        if (!moving) {
+            return;
+        }
+        if (event.dataTransfer.dropEffect === 'none') {
+            list.insertBefore(moving, next);
+        } else if (moving.nextElementSibling !== next) {
+            save(moving, firstBefore);
+        }
+        moving.classList.remove('moving');
+        list.classList.remove('reordering');
+        moving = null;
+    });
+    list.addEventListener('keydown', event => {
+        const row = event.target.matches('.move-handle') ? event.target.closest('[data-section]') : null;
+        const up = event.key === 'ArrowUp';
+        const neighbour = row && (up ? row.previousElementSibling : event.key === 'ArrowDown' ? row.nextElementSibling : null);
+        if (!neighbour) {
+            return;
+        }
+        event.preventDefault();
+        const first = list.firstElementChild;
+        list.insertBefore(row, up ? neighbour : neighbour.nextElementSibling);
+        event.target.focus();
+        save(row, first);
+    });
+});
+
+// Разделы, которые уже есть в источнике (§208, §210): до окна «Проверьте текст» — по окну на каждый, одно за другим.
+// «Заменить» — согласие уходит с формой (скрытое поле replace включается); «Отменить» или Esc — строки этого раздела
+// (data-from — data-to) убираются из текста. После последнего ответа открывается окно правки с тем, что осталось;
+// не осталось ничего — не открывается. При сохранении (data-saving) текст уже правили: из него ничего не убирается,
+// все согласия даны — сохраняется сразу, иначе — снова окно правки.
+document.addEventListener('DOMContentLoaded', () => {
+    const questions = Array.from(document.querySelectorAll('dialog.duplicate'));
+    if (!questions.length) {
+        return;
+    }
+    const editor = document.getElementById('editor-dialog');
+    const form = editor.querySelector('form');
+    const text = form.elements.markdown;
+    const saving = questions[0].dataset.saving === 'true';
+    const cancelled = [];
+
+    const finish = () => {
+        if (cancelled.length && !saving) {
+            text.value = text.value.split('\n')
+                .filter((line, index) => !cancelled.some(({from, to}) => index >= Number(from) && index < Number(to)))
+                .join('\n');
+            text.dispatchEvent(new Event('input', {bubbles: true}));     // предпросмотр — по оставшемуся тексту
+        }
+        const rest = text.value.trim();
+        // В узел загружался он сам, все разделы под ним отменены — остался один его заголовок: загружать нечего.
+        if (!rest || (form.elements.parentId.value && cancelled.length === questions.length && /^#.*$/.test(rest))) {
+            return;
+        }
+        editor.showModal();
+        if (saving && !cancelled.length) {
+            form.requestSubmit();
+        }
+    };
+    const ask = index => {
+        const question = questions[index];
+        if (!question) {
+            finish();
+            return;
+        }
+        const answer = replace => {
+            question.close();
+            if (replace) {
+                form.querySelectorAll(`input[name="replace"][value="${question.dataset.section}"]`)
+                    .forEach(field => field.disabled = false);
+            } else {
+                cancelled.push(question.dataset);
+            }
+            ask(index + 1);
+        };
+        question.querySelectorAll('[data-answer]').forEach(button =>
+            button.addEventListener('click', () => answer(button.dataset.answer === 'replace')));
+        question.addEventListener('cancel', event => {
+            event.preventDefault();
+            answer(false);
+        });
+        question.showModal();
+    };
+    ask(0);
+});

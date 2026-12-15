@@ -173,6 +173,11 @@ public class SectionRepository {
                 .param("content", text.content()).param("id", id).update();
     }
 
+    /** Меняет место раздела среди разделов того же родителя (§207). */
+    public void updateOrd(long id, int ord) {
+        jdbc.sql("update lib_section set ord = :ord where id = :id").param("ord", ord).param("id", id).update();
+    }
+
     /** Меняет адрес раздела (раздел текста при повторной загрузке получает адрес из пометки в тексте). */
     public void updateAddress(long id, String address) {
         jdbc.sql("update lib_section set address = :address where id = :id").param("address", address).param("id", id).update();

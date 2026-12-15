@@ -133,6 +133,32 @@ public final class Markdown {
     }
 
     /**
+     * Строки, с которых начинаются верхние разделы текста ({@link #split(String)}): самый крупный заголовок и первый,
+     * если он мельче (над ним раздела нет). Строки внутри блоков кода — не заголовки.
+     *
+     * @return номера строк по порядку, с 0; пусто — заголовков нет
+     */
+    public static List<Integer> topLines(String text) {
+        List<String> lines = text.replace("\r\n", "\n").lines().toList();
+        int top = topLevel(lines);
+        List<Integer> found = new ArrayList<>();
+        boolean inCode = false;
+        for (int index = 0; index < lines.size(); index++) {
+            if (FENCE.matcher(lines.get(index)).find()) {
+                inCode = !inCode;
+            }
+            Matcher heading = HEADING.matcher(lines.get(index));
+            if (!inCode && heading.matches()) {
+                int depth = heading.group(1).length() - top;
+                if (depth == 0 || found.isEmpty() && depth < SECTION_LEVELS) {
+                    found.add(index);
+                }
+            }
+        }
+        return found;
+    }
+
+    /**
      * @param leading текст до первого заголовка
      * @param parts   части под заголовками
      * @param top     число {@code #} у заголовков верхнего уровня (у части глубины {@code d} их {@code top + d})
@@ -166,6 +192,28 @@ public final class Markdown {
             }
         }
         return result;
+    }
+
+    /**
+     * Текст части книги — под одним верхним заголовком, чтобы при сохранении он стал одним узлом (§206). Начинается
+     * единственным верхним заголовком — как есть; текст перед ним (Cosmina: авторские права над названием главы) —
+     * под него; верхних заголовков несколько (Mughal: «Appendix A» и название отдельно) или ни одного — под заголовок
+     * {@code title}, остальные — уровнем ниже.
+     *
+     * @param text  текст части
+     * @param title название части — для заголовка, если своего единственного нет
+     * @return текст, в котором первая строка — единственный заголовок верхнего уровня
+     */
+    public static String underOneHeading(String text, String title) {
+        Split split = split(text, 1);
+        if (split.parts().size() != 1) {
+            return "# " + title + "\n\n" + demoteHeadings(text, 2).strip();
+        }
+        if (split.leading().isEmpty()) {
+            return text.strip();
+        }
+        Part part = split.parts().getFirst();
+        return "#".repeat(split.top()) + " " + part.title() + "\n\n" + split.leading() + "\n\n" + part.markdown();
     }
 
     /** @return очищенный HTML текста ({@link SafeHtml}) с врезками; ссылки на рисунки приложения ({@code /assets/12}) остаются */

@@ -6,13 +6,20 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.stream.IntStream;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.Test;
 
@@ -47,10 +54,70 @@ class FragmentServiceTest {
         Source source = new Source(SOURCE, new SourceCard("Boyarsky", SourceKind.BOOK, "Java", null, null),
                 LocalDate.of(2026, 12, 13));
 
-        assertThatThrownBy(() -> service(Optional.of(source)).convertEpub(SOURCE, NOT_PDF, "1.x"))
+        assertThatThrownBy(() -> service(Optional.of(source)).convertEpub(SOURCE, NOT_PDF, List.of()))
                 .isInstanceOf(ImportException.class).hasMessage("Выберите пункт оглавления");
-        assertThatThrownBy(() -> service(Optional.of(source)).convertEpub(SOURCE, NOT_PDF, "1"))
+        assertThatThrownBy(() -> service(Optional.of(source)).convertEpub(SOURCE, NOT_PDF, List.of("1.x")))
+                .isInstanceOf(ImportException.class).hasMessage("Выберите пункт оглавления");
+        assertThatThrownBy(() -> service(Optional.of(source)).convertEpub(SOURCE, NOT_PDF, List.of("1")))
                 .isInstanceOf(ImportException.class).hasMessageStartingWith("Файл не EPUB");
+    }
+
+    /** EPUB 3 из трёх глав; в первой и третьей — по картинке, в первой — раздел 1.1, вторая — без текста. */
+    private static byte[] epub() throws IOException {
+        Map<String, String> files = Map.of(
+                "META-INF/container.xml", "<container><rootfiles><rootfile full-path=\"book.opf\"/></rootfiles></container>",
+                "book.opf", """
+                        <package><manifest>
+                        <item id="nav" href="nav.xhtml" properties="nav"/>
+                        <item id="c1" href="c1.xhtml"/><item id="c2" href="c2.xhtml"/><item id="c3" href="c3.xhtml"/>
+                        <item id="i1" href="1.png" media-type="image/png"/><item id="i3" href="3.png" media-type="image/png"/>
+                        </manifest><spine><itemref idref="c1"/><itemref idref="c2"/><itemref idref="c3"/></spine></package>""",
+                "nav.xhtml", """
+                        <html><body><nav epub:type="toc"><ol>
+                        <li><a href="c1.xhtml">One</a><ol><li><a href="c1.xhtml#s">1.1 Inner</a></li></ol></li>
+                        <li><a href="c2.xhtml">Two</a></li><li><a href="c3.xhtml">Three</a></li></ol></nav></body></html>""",
+                "c1.xhtml", "<html><body><h1>One</h1><p><img src=\"1.png\"/></p><h2 id=\"s\">1.1 Inner</h2><p>In.</p></body></html>",
+                "c2.xhtml", "<html><body></body></html>",
+                "c3.xhtml", "<html><body><h1>Three</h1><p><img src=\"3.png\"/></p></body></html>",
+                "1.png", "PNG1", "3.png", "PNG3");
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            for (Map.Entry<String, String> file : files.entrySet()) {
+                zip.putNextEntry(new ZipEntry(file.getKey()));
+                zip.write(file.getValue().getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+        }
+        return out.toByteArray();
+    }
+
+    /** Источник есть; номер рисунка в базе — 100 + номер картинки по всем пунктам (из адреса «epub-figure:N»). */
+    private static FragmentService epubService(AssetRepository assets) {
+        SourceRepository sources = mock(SourceRepository.class);
+        when(sources.findById(SOURCE)).thenReturn(Optional.of(new Source(SOURCE,
+                new SourceCard("Book", SourceKind.BOOK, "Java", null, null), LocalDate.of(2026, 12, 15))));
+        when(assets.insert(eq(SOURCE), isNull(), any(ImportedFile.class))).thenAnswer(call -> 100L
+                + Long.parseLong(call.<ImportedFile>getArgument(2).url().substring("epub-figure:".length())));
+        return new FragmentService(sources, assets, new PdfProperties(MAX, 120, List.of()), mock(PdfProfiles.class));
+    }
+
+    @Test
+    void chosenEpubEntriesGoOneAfterAnotherEachWithItsPictures() throws IOException {
+        // Главы 1 и 3 — не подряд; раздел 1.1 лежит внутри главы 1 и второй раз не берётся.
+        String text = epubService(mock(AssetRepository.class)).convertEpub(SOURCE, epub(), List.of("0", "0.0", "2"));
+
+        assertThat(text).isEqualTo("# One\n\n![](/assets/101)\n\n## 1.1 Inner\n\nIn.\n\n# Three\n\n![](/assets/102)");
+    }
+
+    @Test
+    void epubEntryWithoutTextIsNamedAndNoPicturesAreSaved() throws IOException {
+        AssetRepository assets = mock(AssetRepository.class);
+        FragmentService service = epubService(assets);
+        byte[] book = epub();
+
+        assertThatThrownBy(() -> service.convertEpub(SOURCE, book, List.of("0", "1")))
+                .isInstanceOf(ImportException.class).hasMessage("У пункта «Two» нет своего текста — выберите пункт ниже");
+        verify(assets, never()).insert(eq(SOURCE), isNull(), any(ImportedFile.class));
     }
 
     @Test

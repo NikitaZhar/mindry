@@ -27,6 +27,26 @@ class MarkdownTest {
     }
 
     @Test
+    void partOfBookStandsUnderOneHeading() {
+        assertThat(Markdown.underOneHeading("# 1.1 Types\n\nText\n\n## Note\n\nMore", "1.1 Types"))
+                .isEqualTo("# 1.1 Types\n\nText\n\n## Note\n\nMore");
+        // Cosmina: текст над названием главы — под него.
+        assertThat(Markdown.underOneHeading("© Author\n\n# 1. Intro\n\nText\n\n## Note\n\nMore", "1. Intro"))
+                .isEqualTo("# 1. Intro\n\n© Author\n\nText\n\n## Note\n\nMore");
+        // Mughal: «Appendix A» и название — два заголовка одного уровня.
+        assertThat(Markdown.underOneHeading("# Appendix A\n\n# Topics\n\nText", "Appendix A. Topics"))
+                .isEqualTo("# Appendix A. Topics\n\n## Appendix A\n\n## Topics\n\nText");
+        assertThat(Markdown.underOneHeading("Only text", "Cover")).isEqualTo("# Cover\n\nOnly text");
+    }
+
+    @Test
+    void topLinesAreWhereTopSectionsStart() {
+        assertThat(Markdown.topLines("Intro\n## One\n### Inner\n```\n## code\n```\n## Two")).containsExactly(1, 6);
+        assertThat(Markdown.topLines("## First\n# Second")).containsExactly(0, 1);
+        assertThat(Markdown.topLines("Text")).isEmpty();
+    }
+
+    @Test
     void hashInsideCodeBlockIsNotHeading() {
         Markdown.Split split = Markdown.split("""
                 # Shell

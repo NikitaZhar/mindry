@@ -68,8 +68,10 @@ public final class EpubBook {
 
     /**
      * Фрагмент: HTML обычной разметкой ({@link EpubHtml}) и его картинки; N-я — по ссылке {@code figure:N}.
+     *
+     * @param title название пункта, как в оглавлении; может быть пустым
      */
-    public record Fragment(String html, List<Picture> pictures) {
+    public record Fragment(String title, String html, List<Picture> pictures) {
     }
 
     /** Начало адреса картинки во фрагменте — как у разбора PDF ({@code BookParser.FIGURE_LINK}). */
@@ -170,9 +172,10 @@ public final class EpubBook {
         if (index < 0) {
             throw new IllegalArgumentException("Пункта оглавления нет — выберите его заново");
         }
+        String title = order.get(index).title();
         Target start = firstTarget(order.get(index));
         if (start == null) {
-            throw new IllegalArgumentException("У пункта нет места в книге — выберите пункт ниже");
+            throw new IllegalArgumentException("У пункта «" + title + "» нет места в книге — выберите пункт ниже");
         }
         Target end = null;
         for (int next = index + 1; next < order.size() && end == null; next++) {
@@ -182,7 +185,7 @@ public final class EpubBook {
         }
         int first = spine.indexOf(start.path());
         if (first < 0) {
-            throw new IllegalArgumentException("Пункт ведёт за пределы глав книги");
+            throw new IllegalArgumentException("Пункт «" + title + "» ведёт за пределы глав книги");
         }
         int last = spine.size() - 1;
         String endAnchor = null;
@@ -212,13 +215,13 @@ public final class EpubBook {
             new ArrayList<>(body.childNodes()).forEach(out::appendChild);
         }
         if (out.text().isBlank() && out.select("img").isEmpty()) {
-            throw new IllegalArgumentException("У пункта нет своего текста — выберите пункт ниже");
+            throw new IllegalArgumentException("У пункта «" + title + "» нет своего текста — выберите пункт ниже");
         }
         EpubHtml.shiftHeadings(out);
         Map<String, byte[]> data = entries(epub, numbers::containsKey);
         List<Picture> pictures = numbers.keySet().stream()
                 .map(name -> new Picture(types.getOrDefault(name, UNKNOWN_TYPE), data.get(name))).toList();
-        return new Fragment(out.html(), pictures);
+        return new Fragment(title, out.html(), pictures);
     }
 
     /** @return адрес картинки во фрагменте ({@code figure:N}, по порядку первого появления); файла нет — {@code null} */

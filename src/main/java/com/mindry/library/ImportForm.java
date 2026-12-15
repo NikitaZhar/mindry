@@ -1,5 +1,7 @@
 package com.mindry.library;
 
+import java.util.List;
+
 import org.springframework.web.multipart.MultipartFile;
 
 import jakarta.validation.constraints.Min;
@@ -9,7 +11,7 @@ import jakarta.validation.constraints.Size;
  * Формы добавления раздела. Окно «Добавить раздел»: подтема — название и, если нужно, вводный текст страницы
  * ({@link #SUBTOPIC_MODE}), веб-страница любого сайта ({@link #PAGE_MODE}; адрес курса
  * MS Learn загружает загрузчик MS Learn), или часть книги — файл PDF и страницы ({@link #FRAGMENT_MODE}) или файл EPUB и
- * пункт его оглавления ({@link #EPUB_MODE}, §190). Страница и часть книги открываются в окне правки текста ({@link #TEXT_MODE}), оттуда текст сохраняется — в источник или, если
+ * пункты его оглавления ({@link #EPUB_MODE}, §190, §206). Страница и часть книги открываются в окне правки текста ({@link #TEXT_MODE}), оттуда текст сохраняется — в источник или, если
  * задана {@link #getParentId() глава}, в неё. Обязательность полей зависит от режима — её проверяет контроллер.
  */
 public class ImportForm {
@@ -36,9 +38,14 @@ public class ImportForm {
 
     private String markdown;
 
-    /** Пункт оглавления книги — номера на каждом уровне через точку ({@code 3.1}), §190. */
-    @Size(max = 100, message = "Не длиннее 100 знаков")
-    private String tocItem;
+    /**
+     * Выбранные пункты оглавления книги — номера на каждом уровне через точку ({@code 3.1}), §190: у PDF — один, у
+     * EPUB — сколько отмечено, по порядку книги (§206). Поля формы с одним именем Spring собирает в список.
+     */
+    private List<String> tocItem = List.of();
+
+    /** Номера разделов источника, которые пользователь согласился заменить загружаемым текстом (§208). */
+    private List<Long> replace = List.of();
 
     /** Подтема или глава, в которую добавляется текст или подтема, или {@code null} — верхний уровень источника. */
     private Long parentId;
@@ -79,12 +86,20 @@ public class ImportForm {
         return EPUB_MODE.equals(mode);
     }
 
-    public String getTocItem() {
+    public List<String> getTocItem() {
         return tocItem;
     }
 
-    public void setTocItem(String tocItem) {
+    public void setTocItem(List<String> tocItem) {
         this.tocItem = tocItem;
+    }
+
+    public List<Long> getReplace() {
+        return replace;
+    }
+
+    public void setReplace(List<Long> replace) {
+        this.replace = replace;
     }
 
     public boolean isText() {

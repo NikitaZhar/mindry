@@ -141,7 +141,7 @@ class SectionServiceTest {
         when(sections.nextOrd(SOURCE, null)).thenReturn(4, 5);
         when(sections.insert(any(), any(), any(), any())).thenReturn(60L, 61L, 62L, 63L);
 
-        service.importText(SOURCE, """
+        service.importText(SOURCE, null, """
                 # Chapter 2 Operators
                 Intro.
                 ## Unary operators
@@ -151,7 +151,7 @@ class SectionServiceTest {
                 int a = 1;
                 ```
                 # Chapter 3 Decisions
-                """);
+                """, List.of());
 
         org.mockito.ArgumentCaptor<SectionPosition> position = org.mockito.ArgumentCaptor.forClass(SectionPosition.class);
         org.mockito.ArgumentCaptor<SectionHeading> heading = org.mockito.ArgumentCaptor.forClass(SectionHeading.class);
@@ -340,7 +340,7 @@ class SectionServiceTest {
         when(sections.nextOrd(SOURCE, 1L)).thenReturn(8);
         when(sections.insert(any(), any(), any(), any())).thenReturn(20L, 21L, 22L);
 
-        service.importText(SOURCE, 1L, "# Cloud page\n<!-- source: https://docs.spring.io/a.html -->\nText.\n## Detail\nMore.\n### Deep\nDeepest.");
+        service.importText(SOURCE, 1L, "# Cloud page\n<!-- source: https://docs.spring.io/a.html -->\nText.\n## Detail\nMore.\n### Deep\nDeepest.", List.of());
 
         org.mockito.ArgumentCaptor<SectionPosition> position = org.mockito.ArgumentCaptor.forClass(SectionPosition.class);
         verify(sections, org.mockito.Mockito.times(3)).insert(position.capture(), any(), any(), any());
@@ -364,11 +364,11 @@ class SectionServiceTest {
         when(sections.findBySource(SOURCE)).thenReturn(List.of(chapter));
         when(sections.insert(any(), any(), any(), any())).thenReturn(20L);
 
-        service.importText(SOURCE, 1L, "Extra words.\n# New page\nBody.");
+        service.importText(SOURCE, 1L, "Extra words.\n# New page\nBody.", List.of());
 
         verify(sections).updateText(eq(1L), eq("Describe cloud computing"), eq("Extra words."), anyString());
         verify(sections).updateMarkdown(20L, "Body.");
-        assertThatThrownBy(() -> service.importText(SOURCE, 1L, " ")).isInstanceOf(ImportException.class);
+        assertThatThrownBy(() -> service.importText(SOURCE, 1L, " ", List.of())).isInstanceOf(ImportException.class);
     }
 
     @Test
@@ -378,7 +378,7 @@ class SectionServiceTest {
         when(sections.findBySource(SOURCE)).thenReturn(List.of(skill));
         when(sections.insert(any(), any(), any(), any())).thenReturn(20L, 21L);
 
-        service.importText(SOURCE, 1L, "# Skill 1.1:  Manage users\nIntro.\n## Users\nU.\n### Bulk\nB.");
+        service.importText(SOURCE, 1L, "# Skill 1.1:  Manage users\nIntro.\n## Users\nU.\n### Bulk\nB.", List.of());
 
         verify(sections).updateText(eq(1L), eq("Skill 1.1: Manage users"), eq("Intro."), anyString());
         verify(sections).insert(eq(new SectionPosition(SOURCE, 1L, 0)),
@@ -388,7 +388,7 @@ class SectionServiceTest {
     }
 
     @Test
-    void sameFragmentAgainUpdatesNodesWithSameTitleInPlace() {
+    void sameFragmentAgainReplacesNodeInPlaceOnlyWhenAsked() {
         Section chapter = text(1, null, 0, "Introducing Spring");
         Section whatIs = text(2, 1L, 3, "What Is Spring?");
         Section evolution = inline(text(3, 2L, 0, "Evolution"));
@@ -400,12 +400,19 @@ class SectionServiceTest {
         when(sections.findBySource(SOURCE)).thenReturn(all);
         when(sections.insert(any(), any(), any(), any())).thenReturn(30L);
 
-        service.importText(SOURCE, 1L, "Intro text.\n# What is spring?\nNew.\n## Modules\nM.");
+        String text = "Intro text.\n# What is spring?\nNew.\n## Modules\nM.";
+        // Без согласия заменить совпавший раздел не сохраняется ничего (§208).
+        assertThatThrownBy(() -> service.importText(SOURCE, 1L, text, List.of()))
+                .isInstanceOfSatisfying(DuplicateSectionsException.class, found -> assertThat(found.duplicates())
+                        .containsExactly(new DuplicateSection(whatIs, "Introducing Spring", 1, 5)));
+        verify(sections, never()).updateText(anyLong(), any(), any(), any());
+
+        service.importText(SOURCE, 1L, text, List.of(2L));
 
         verify(sections).updateText(eq(1L), eq("Introducing Spring"), eq("Intro text."), anyString());
         // Тот же узел (номер 2) на своём месте — флажок, вопросы и ссылки из плана остаются; название — из текста.
         verify(sections).updateNode(eq(2L), eq("What is spring?"), eq(3), eq(true),
-                org.mockito.ArgumentMatchers.argThat(text -> "New.".equals(text.markdown())));
+                org.mockito.ArgumentMatchers.argThat(saved -> "New.".equals(saved.markdown())));
         // Адрес без пометки в тексте — прежний.
         verify(sections, never()).updateAddress(anyLong(), anyString());
         verify(assets).detach(List.of(2L));
@@ -418,6 +425,116 @@ class SectionServiceTest {
         verify(assets).deleteDrafts(SOURCE);
     }
 
+    /** Разделы источника, найденные и по одному, и списком; тексты — по номерам. */
+    private void stored(Map<Long, String> markdown, Section... all) {
+        for (Section each : all) {
+            when(sections.findById(each.id())).thenReturn(Optional.of(each));
+        }
+        when(sections.findBySource(SOURCE)).thenReturn(List.of(all));
+        when(sections.findTexts(any())).thenAnswer(call -> {
+            Map<Long, SectionRepository.SectionText> texts = new HashMap<>();
+            call.<Collection<Long>>getArgument(0).stream().filter(markdown::containsKey)
+                    .forEach(id -> texts.put(id, new SectionRepository.SectionText(markdown.get(id), null)));
+            return texts;
+        });
+    }
+
+    @Test
+    void sectionsAlreadyInSourceAreReplacedOnlyWithConsent() {
+        Section part = text(1, null, 0, "Part I");
+        Section chapter = text(2, 1L, 0, "Chapter 2");
+        Section summary = text(3, null, 1, "Summary");
+        stored(Map.of(2L, "Text ![](/assets/4)", 3L, "Of chapter 1."), part, chapter, summary);
+        when(sections.insert(any(), any(), any(), any())).thenReturn(50L);
+        // Глава 2 лежит в другом месте источника; второму «Summary» пары уже нет — он новый.
+        String text = "# Chapter 2\nText ![](/assets/9)\n# Summary\nOf chapter 2.\n# Summary\nOf chapter 3.";
+        DuplicateSection sameTitle = new DuplicateSection(chapter, "Part I", 0, 2);
+        DuplicateSection otherSummary = new DuplicateSection(summary, null, 2, 4);
+
+        assertThat(service.duplicates(SOURCE, null, text)).containsExactly(sameTitle, otherSummary);
+        // Согласие дано не на все — вопрос только об оставшемся.
+        assertThatThrownBy(() -> service.importText(SOURCE, null, text, List.of(2L)))
+                .isInstanceOfSatisfying(DuplicateSectionsException.class,
+                        found -> assertThat(found.duplicates()).containsExactly(otherSummary));
+        verify(sections, never()).insert(any(), any(), any(), any());
+
+        service.importText(SOURCE, null, text, List.of(2L, 3L));
+
+        verify(sections).updateNode(eq(2L), eq("Chapter 2"), eq(0), eq(true), any());
+        verify(sections).updateNode(eq(3L), eq("Summary"), eq(1), eq(true),
+                org.mockito.ArgumentMatchers.argThat(saved -> "Of chapter 2.".equals(saved.markdown())));
+        verify(sections, org.mockito.Mockito.times(1)).insert(any(), any(), any(), any());
+        verify(sections).updateMarkdown(50L, "Of chapter 3.");
+    }
+
+    @Test
+    void sectionRenamedInEditorIsNew() {
+        Section summary = text(3, null, 0, "Summary");
+        stored(Map.of(3L, "Of chapter 1."), summary);
+        when(sections.insert(any(), any(), any(), any())).thenReturn(50L);
+
+        service.importText(SOURCE, null, "# Summary 2\nOf chapter 2.", List.of(3L));
+
+        verify(sections).updateMarkdown(50L, "Of chapter 2.");
+        verify(assets, never()).detach(any());
+    }
+
+    @Test
+    void headingInsideTextOfAnotherSectionIsNotDuplicate() {
+        Section chapter = text(1, null, 0, "Chapter 1");
+        Section inner = inline(text(2, 1L, 0, "Summary"));
+        stored(Map.of(2L, "Of chapter 1."), chapter, inner);
+
+        assertThat(service.duplicates(SOURCE, null, "# Summary\nOf chapter 2.")).isEmpty();
+    }
+
+    @Test
+    void linesOfDuplicateAreCountedInWholeTextWhenNodeIsLoadedIntoItself() {
+        Section chapter = text(1, null, 0, "Chapter 1");
+        Section types = text(2, 1L, 0, "1.1 Types");
+        stored(Map.of(), chapter, types);
+
+        assertThat(service.duplicates(SOURCE, 1L, "# Chapter 1\n\n## 1.1 Types\nA.\n## 1.2 Variables\nB."))
+                .containsExactly(new DuplicateSection(types, "Chapter 1", 2, 4));
+    }
+
+    @Test
+    void nodeWithTextLoadedAgainIntoItselfIsAskedAbout() {
+        Section chapter = text(1, null, 0, "Chapter 1");
+        stored(Map.of(1L, "Old."), chapter);
+        when(sections.insert(any(), any(), any(), any())).thenReturn(20L);
+        String text = "# Chapter 1\nNew.\n## 1.1 Types\nT.";
+
+        assertThat(service.duplicates(SOURCE, 1L, text)).containsExactly(new DuplicateSection(chapter, null, 0, 4));
+        assertThatThrownBy(() -> service.importText(SOURCE, 1L, text, List.of()))
+                .isInstanceOf(DuplicateSectionsException.class);
+        verify(sections, never()).updateText(anyLong(), any(), any(), any());
+
+        service.importText(SOURCE, 1L, text, List.of(1L));
+        verify(sections).updateText(eq(1L), eq("Chapter 1"), eq("New."), anyString());
+        verify(sections).updateMarkdown(20L, "T.");
+    }
+
+    @Test
+    void nodeMovesAmongItsSiblingsAndOnlyChangedPlacesAreWritten() {
+        Section first = text(1, null, 0, "First");
+        Section second = text(2, null, 1, "Second");
+        Section inner = text(5, 2L, 0, "Inner");
+        Section third = text(3, null, 4, "Third");
+        stored(Map.of(), first, second, inner, third);
+
+        service.move(3, 2L);
+
+        verify(sections).updateOrd(3, 1);
+        verify(sections).updateOrd(2, 2);
+        verify(sections, never()).updateOrd(eq(1L), org.mockito.ArgumentMatchers.anyInt());
+        verify(sections, never()).updateOrd(eq(5L), org.mockito.ArgumentMatchers.anyInt());
+        // Последним — без соседа; раздел другого родителя — не сосед.
+        service.move(1, null);
+        verify(sections).updateOrd(1, 2);
+        assertThatThrownBy(() -> service.move(1, 5L)).isInstanceOf(ImportException.class);
+    }
+
     @Test
     void textAddedToSubtopicBecomesItsChapters() {
         Section part = new Section(1, new SectionPosition(SOURCE, null, 0),
@@ -426,7 +543,7 @@ class SectionServiceTest {
         when(sections.findBySource(SOURCE)).thenReturn(List.of(part));
         when(sections.insert(any(), any(), any(), any())).thenReturn(20L, 21L, 22L);
 
-        service.importText(SOURCE, 1L, "# Declarations\nA.\n## Arrays\nB.\n### Array Initializers\nC.");
+        service.importText(SOURCE, 1L, "# Declarations\nA.\n## Arrays\nB.\n### Array Initializers\nC.", List.of());
 
         org.mockito.ArgumentCaptor<SectionPosition> position = org.mockito.ArgumentCaptor.forClass(SectionPosition.class);
         verify(sections, org.mockito.Mockito.times(3)).insert(position.capture(), any(), any(), any());
@@ -466,7 +583,7 @@ class SectionServiceTest {
         when(sections.findById(2)).thenReturn(Optional.of(section));
         when(sections.findBySource(SOURCE)).thenReturn(List.of(chapter, section));
 
-        assertThatThrownBy(() -> service.importText(SOURCE, 2L, "# Page\nText.")).isInstanceOf(ImportException.class);
+        assertThatThrownBy(() -> service.importText(SOURCE, 2L, "# Page\nText.", List.of())).isInstanceOf(ImportException.class);
     }
 
     @Test
@@ -474,7 +591,7 @@ class SectionServiceTest {
         when(sections.nextOrd(SOURCE, null)).thenReturn(0);
         when(sections.insert(any(), any(), any(), any())).thenReturn(70L, 71L);
 
-        service.importText(SOURCE, "# Operators\n![](/assets/5)\n## Table\n![Operator Example](/assets/6) and /assets/7");
+        service.importText(SOURCE, null, "# Operators\n![](/assets/5)\n## Table\n![Operator Example](/assets/6) and /assets/7", List.of());
 
         verify(assets).attach(SOURCE, 70L, List.of(5L));
         verify(assets).attach(SOURCE, 71L, List.of(6L, 7L));
@@ -483,7 +600,7 @@ class SectionServiceTest {
 
     @Test
     void textWithoutHeadingIsRejected() {
-        assertThatThrownBy(() -> service.importText(SOURCE, "Some text\n## Later heading"))
+        assertThatThrownBy(() -> service.importText(SOURCE, null, "Some text\n## Later heading", List.of()))
                 .isInstanceOf(ImportException.class);
         verify(sections, never()).insert(any(), any(), any(), any());
     }

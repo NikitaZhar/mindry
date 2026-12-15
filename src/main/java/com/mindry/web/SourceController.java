@@ -1,6 +1,7 @@
 package com.mindry.web;
 
 import java.io.IOException;
+import java.util.List;
 
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -18,6 +19,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.mindry.library.DuplicateAddressException;
+import com.mindry.library.DuplicateSection;
+import com.mindry.library.DuplicateSectionsException;
 import com.mindry.library.FragmentService;
 import com.mindry.library.ImportException;
 import com.mindry.library.ImportForm;
@@ -96,10 +99,11 @@ public class SourceController {
      *   <li>веб-страница с адресом курса MS Learn ({@link MsLearnPages#isTraining}) в источнике — загрузчик MS Learn
      *   (до десятков секунд, без окна правки: learning path → модули → units), затем страница источника; в подтеме
      *   и главе — ошибка у поля: курс добавляется в источник;</li>
-     *   <li>веб-страница и часть книги — страница сайта, страницы файла PDF или пункт оглавления EPUB (§190)
+     *   <li>веб-страница и часть книги — страница сайта, страницы файла PDF или пункты оглавления EPUB (§190, §206)
      *   становятся текстом, и страница источника возвращается с открытым окном правки;</li>
      *   <li>текст — исправленный текст сохраняется разделами, затем страница источника или — если текст
-     *   добавлялся в главу — страница главы.</li>
+     *   добавлялся в главу — страница главы; раздел, который уже есть, заменяется
+     *   только с согласия пользователя: вопрос — до окна правки (§208).</li>
      * </ul>
      * При ошибке — та же страница с открытым окном и причиной у поля.
      */
@@ -121,9 +125,10 @@ public class SourceController {
                 return "redirect:/sources/" + id;
             }
             if (importForm.isFragment() || importForm.isEpub() || importForm.isPage()) {
-                importForm.setMarkdown(converted(id, importForm));
+                importForm.setMarkdown(converted(id, importForm).strip());
                 importForm.setMode(ImportForm.TEXT_MODE);
-                return render(id, model, EDITOR_DIALOG);
+                List<DuplicateSection> duplicates = sections.duplicates(id, importForm.getParentId(), importForm.getMarkdown());
+                return duplicates.isEmpty() ? render(id, model, EDITOR_DIALOG) : renderDuplicates(id, model, duplicates, false);
             }
             if (importForm.isSubtopic()) {
                 long subtopic = addSubtopic(id, importForm);
@@ -133,10 +138,14 @@ public class SourceController {
                 // Окно, открытое до обновления страницы, могло прислать прежний режим «Курс MS Learn».
                 throw new ImportException("Выберите, что добавить, и повторите");
             }
-            sections.importText(id, importForm.getParentId(), importForm.getMarkdown());
+            sections.importText(id, importForm.getParentId(), importForm.getMarkdown(),
+                    importForm.getReplace());
             return importForm.getParentId() != null
                     ? "redirect:/sections/" + importForm.getParentId()
                     : "redirect:/sources/" + id;
+        } catch (DuplicateSectionsException found) {
+            // Заголовок в окне правки переименован в название другого раздела — тот же вопрос перед сохранением.
+            return renderDuplicates(id, model, found.duplicates(), true);
         } catch (ImportException failed) {
             binding.rejectValue(fieldOf(importForm), "import", failed.getMessage());
             return render(id, model, dialog);
@@ -146,7 +155,7 @@ public class SourceController {
         }
     }
 
-    /** @return текст страницы сайта, пункта оглавления EPUB или PDF; у PDF без выбранного пункта — страниц из полей */
+    /** @return текст страницы сайта, отмеченных пунктов оглавления EPUB или пункта PDF; у PDF без выбранного пункта — страниц из полей */
     private String converted(long id, ImportForm form) throws IOException {
         if (form.isPage()) {
             return pages.convert(id, form.getAddress());
@@ -154,8 +163,8 @@ public class SourceController {
         if (form.isEpub()) {
             return fragments.convertEpub(id, form.getFile().getBytes(), form.getTocItem());
         }
-        if (form.getTocItem() != null && !form.getTocItem().isBlank()) {
-            return fragments.convertPdfEntry(id, form.getFile().getBytes(), form.getTocItem());
+        if (!form.getTocItem().isEmpty()) {
+            return fragments.convertPdfEntry(id, form.getFile().getBytes(), form.getTocItem().getFirst());
         }
         return fragments.convert(id, form.getFile().getBytes(), form.getFromPage() == null ? 1 : form.getFromPage(),
                 form.getToPage() == null ? 0 : form.getToPage());
@@ -174,8 +183,10 @@ public class SourceController {
     public String contents(@PathVariable long id, @RequestParam("file") MultipartFile file,
                            @RequestParam(defaultValue = ImportForm.FRAGMENT_MODE) String mode, Model model) {
         sources.get(id);   // источника нет — 404, как у страницы источника
+        boolean epub = ImportForm.EPUB_MODE.equals(mode);
+        model.addAttribute("several", epub);   // у EPUB — флажки, у PDF — один пункт (§206)
         try {
-            model.addAttribute("entries", ImportForm.EPUB_MODE.equals(mode)
+            model.addAttribute("entries", epub
                     ? fragments.epubContents(file.getBytes()) : fragments.pdfContents(file.getBytes()));
         } catch (ImportException failed) {
             model.addAttribute("error", failed.getMessage());
@@ -209,8 +220,8 @@ public class SourceController {
             }
         } else if ((form.isFragment() || form.isEpub()) && !form.hasFile()) {
             binding.rejectValue("file", "required", form.isEpub() ? "Выберите файл EPUB" : "Выберите файл PDF");
-        } else if (form.isEpub() && (form.getTocItem() == null || form.getTocItem().isBlank())) {
-            binding.rejectValue("file", "required", "Выберите пункт оглавления");
+        } else if (form.isEpub() && form.getTocItem().isEmpty()) {
+            binding.rejectValue("file", "required", "Отметьте пункты оглавления");
         } else if (form.isText() && (form.getMarkdown() == null || form.getMarkdown().isBlank())) {
             binding.rejectValue("markdown", "required", "Текст пуст");
         } else if (!form.isFragment() && !form.isEpub() && !form.isText()
@@ -252,6 +263,18 @@ public class SourceController {
     public String delete(@PathVariable long id) {
         sources.delete(id);
         return "redirect:/library";
+    }
+
+    /**
+     * Вопросы «Заменить / Отменить» — отдельное окно на каждый раздел, который в источнике уже есть (§208, §210); окна
+     * по очереди открывает {@code app.js}, за ними — окно правки.
+     *
+     * @param saving текст уже правили и сохраняют: «Отменить» оставляет раздел в тексте, а не убирает из него
+     */
+    private String renderDuplicates(long id, Model model, List<DuplicateSection> duplicates, boolean saving) {
+        model.addAttribute("duplicates", duplicates);
+        model.addAttribute("saving", saving);
+        return render(id, model, null);
     }
 
     /** @param openDialog окно, открытое сразу (форма вернулась с ошибками), или {@code null} */

@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
@@ -149,6 +150,22 @@ public class SectionController {
         } catch (ImportException refused) {
             redirect.addFlashAttribute("blockProblems", List.of(refused.getMessage()));
             return "redirect:/sections/" + id;
+        }
+    }
+
+    /**
+     * Переставляет раздел среди соседей (§207) — запрос {@code app.js} после перетаскивания; страница не меняется.
+     *
+     * @param before сосед, перед которым встаёт раздел; пусто — последним
+     * @return 204; 409 — список на странице устарел ({@code app.js} открывает её заново); 404 — раздела нет
+     */
+    @PostMapping("/sections/{id}/move")
+    public ResponseEntity<Void> move(@PathVariable long id, @RequestParam(required = false) Long before) {
+        try {
+            sections.move(id, before);
+            return ResponseEntity.noContent().build();
+        } catch (ImportException changed) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).build();
         }
     }
 

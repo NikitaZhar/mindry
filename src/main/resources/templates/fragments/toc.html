@@ -3,7 +3,8 @@
 <body>
 <!--
   Оглавление книги в окне «Добавить» (§190): сервер отдаёт только фрагмент tree, app.js подставляет его в .toc-tree.
-  Пункт — переключатель tocItem (уходит с формой): импортируется он со всем под ним. Фрагмент entries вызывает сам
+  Пункт — поле tocItem (уходит с формой): импортируется он со всем под ним. several: EPUB — флажки, сколько надо и не
+  подряд (§206; вложенные в отмеченный app.js отмечает и отключает), PDF — переключатель, один пункт. Фрагмент entries вызывает сам
   себя для вложенных пунктов; дерево свёрнуто — вложенные по «▸», как в «Вставить из библиотеки» (стили picker-list).
 -->
 <div th:fragment="tree">
@@ -15,7 +16,8 @@
     <li th:each="entry : ${entries}">
         <button type="button" class="picker-toggle" th:if="${!entry.children().isEmpty()}"
                 aria-label="Раскрыть или свернуть">▸</button>
-        <label class="toc-item"><input type="radio" name="tocItem" th:value="${entry.key()}">
+        <label class="toc-item"><input type="radio" name="tocItem" th:type="${several} ? 'checkbox' : 'radio'"
+                                       th:value="${entry.key()}">
             <span th:text="${entry.title()}">Chapter 2</span></label>
         <ul th:replace="~{fragments/toc :: entries(${entry.children()})}"></ul>
     </li>

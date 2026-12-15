@@ -14,6 +14,7 @@ import com.mindry.pdfparse.BookParser;
 import com.mindry.pdfparse.BookProfile;
 import com.mindry.pdfparse.Contents;
 import com.mindry.text.HtmlMarkdown;
+import com.mindry.text.Markdown;
 
 /**
  * Режим «Скопировать фрагмент»: страницы файла PDF становятся текстом Markdown для правки в редакторе.
@@ -22,7 +23,7 @@ import com.mindry.text.HtmlMarkdown;
  * <p>Разбор — {@link BookParser} (прежний удалён, §188): на месте нераспознанного (таблицы без сетки, рисунки,
  * схемы) — пометка «проверить» и картинка под ней (§175, §187); из пометок сомнений — «сноска без текста» (§181);
  * профиль книги — у источника ({@link PdfProfiles}, §183).
- * <p>Часть книги EPUB (§190) — пункт оглавления со всем под ним ({@link EpubBook}): HTML книги — обычной разметкой,
+ * <p>Часть книги EPUB (§190, §206) — отмеченные пункты оглавления со всем под ними ({@link EpubBook}): HTML книги — обычной разметкой,
  * затем Markdown ({@link HtmlMarkdown}), картинки — черновыми рисунками, как у PDF.
  */
 @Service
@@ -34,6 +35,7 @@ public class FragmentService {
     private static final String EPUB_FIGURE_ADDRESS = "epub-figure:";
     private static final String KEY = "\\d{1,4}(\\.\\d{1,4})*";
     private static final String UNTITLED = "(без названия)";
+    private static final String NOT_CHOSEN = "Выберите пункт оглавления";
 
     private final SourceRepository sources;
     private final AssetRepository assets;
@@ -146,27 +148,60 @@ public class FragmentService {
     /**
      * @param sourceId источник
      * @param epub     содержимое файла EPUB
-     * @param tocItem  пункт оглавления ({@link TocEntry#key})
-     * @return текст Markdown пункта со всем под ним, с рисунками {@code /assets/N}
+     * @param tocItems отмеченные пункты оглавления ({@link TocEntry#key}) по порядку книги, подряд или нет; пункт
+     *                 внутри другого отмеченного отдельно не берётся — он уже в его тексте
+     * @return текст Markdown пунктов подряд, каждый — со всем под ним и под своим верхним заголовком
+     *         ({@link Markdown#underOneHeading}), с рисунками {@code /assets/N}
      * @throws SourceNotFoundException если источника нет
-     * @throws ImportException         если файл не EPUB или пункт не выбран, его нет или у него нет текста
+     * @throws ImportException         если файл не EPUB, пункты не выбраны, пункта нет или у него нет текста; рисунки
+     *                                 тогда не сохраняются
      */
-    public String convertEpub(long sourceId, byte[] epub, String tocItem) {
+    public String convertEpub(long sourceId, byte[] epub, List<String> tocItems) {
         sources.findById(sourceId).orElseThrow(() -> new SourceNotFoundException(sourceId));
-        List<Integer> path = path(tocItem);
+        List<List<Integer>> paths = outermost(tocItems.stream().map(FragmentService::path).toList());
+        if (paths.isEmpty()) {
+            throw new ImportException(NOT_CHOSEN);
+        }
         try {
-            EpubBook.Fragment fragment = EpubBook.read(epub).fragment(path);
-            List<EpubBook.Picture> found = fragment.pictures();
-            List<ImportedFile> pictures = IntStream.range(0, found.size())
-                    .mapToObj(index -> new ImportedFile(EPUB_FIGURE_ADDRESS + (index + 1), found.get(index).type(),
-                            found.get(index).data()))
-                    .toList();
-            return withPictures(sourceId, HtmlMarkdown.convert(fragment.html()), pictures, EpubBook.FIGURE_LINK);
+            EpubBook book = EpubBook.read(epub);
+            // Сначала все пункты, потом рисунки в базу: пункт с ошибкой не оставляет рисунков предыдущих.
+            List<EpubBook.Fragment> fragments = new ArrayList<>();
+            for (List<Integer> path : paths) {
+                fragments.add(book.fragment(path));
+            }
+            List<String> texts = new ArrayList<>();
+            int saved = 0;
+            for (EpubBook.Fragment fragment : fragments) {
+                // Номера рисунков — сквозные по всем пунктам: адрес рисунка не повторяется в одном узле (V2, unique).
+                int before = saved;
+                List<EpubBook.Picture> found = fragment.pictures();
+                List<ImportedFile> pictures = IntStream.range(0, found.size())
+                        .mapToObj(index -> new ImportedFile(EPUB_FIGURE_ADDRESS + (before + index + 1),
+                                found.get(index).type(), found.get(index).data()))
+                        .toList();
+                saved += pictures.size();
+                String markdown = Markdown.underOneHeading(HtmlMarkdown.convert(fragment.html()), named(fragment.title()));
+                texts.add(withPictures(sourceId, markdown, pictures, EpubBook.FIGURE_LINK));
+            }
+            return String.join("\n\n", texts);
         } catch (IOException unreadable) {
             throw new ImportException("Файл не читается как EPUB: " + unreadable.getMessage(), unreadable);
         } catch (IllegalArgumentException wrong) {
             throw new ImportException(wrong.getMessage(), wrong);
         }
+    }
+
+    /** @return пункты без тех, что лежат внутри другого отмеченного */
+    private static List<List<Integer>> outermost(List<List<Integer>> paths) {
+        return paths.stream()
+                .filter(path -> paths.stream().noneMatch(other -> other.size() < path.size()
+                        && path.subList(0, other.size()).equals(other)))
+                .toList();
+    }
+
+    /** @return название пункта книги; пустое — «(без названия)» */
+    private static String named(String title) {
+        return title.isBlank() ? UNTITLED : title;
     }
 
     /**
@@ -181,8 +216,7 @@ public class FragmentService {
         for (int index = 0; index < entries.size(); index++) {
             T entry = entries.get(index);
             String key = prefix.isEmpty() ? String.valueOf(index) : prefix + "." + index;
-            String name = title.apply(entry);
-            result.add(new TocEntry(name.isBlank() ? UNTITLED : name, key,
+            result.add(new TocEntry(named(title.apply(entry)), key,
                     entries(children.apply(entry), key, title, children)));
         }
         return result;
@@ -194,7 +228,7 @@ public class FragmentService {
      */
     private static List<Integer> path(String tocItem) {
         if (tocItem == null || !tocItem.matches(KEY)) {
-            throw new ImportException("Выберите пункт оглавления");
+            throw new ImportException(NOT_CHOSEN);
         }
         return List.of(tocItem.split("\\.")).stream().map(Integer::valueOf).toList();
     }

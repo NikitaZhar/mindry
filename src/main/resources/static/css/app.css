@@ -144,6 +144,14 @@ dialog h2 { margin-top: 0; }
 .toc { list-style: none; padding-left: 0; margin: 0; }
 .toc li { margin: 4px 0; }
 .toc-main { margin-top: 20px; }
+/* Перестановка строк списка (§207): ⠿ слева от строки, виден только под мышью и при выборе с клавиатуры. */
+[data-reorder] > [data-section] { position: relative; }
+.move-handle { position: absolute; left: -22px; width: 22px; color: var(--muted); text-align: center; cursor: grab;
+    opacity: 0; user-select: none; }
+.contents .move-handle { left: -15px; width: 15px; }
+[data-section]:hover > .move-handle, .move-handle:focus-visible { opacity: 1; }
+[data-reorder].reordering .move-handle { opacity: 0; }
+[data-section].moving { background: var(--surface); border-radius: 4px; }
 .source-form .checkbox { display: flex; align-items: center; gap: 8px; color: var(--text); }
 .source-form .checkbox input { display: inline; width: auto; margin: 0; }
 dialog.loading::backdrop { background: rgba(0, 0, 0, 0.5); }
@@ -289,8 +297,8 @@ dialog.picker { width: min(720px, 96vw); }
 .picker-list li.open > .picker-list, .picker-list li.found > .picker-list { display: block; }
 .picker-list li:not(:has(> .picker-toggle)) { padding-left: 20px; }
 .picker-toggle { width: 20px; padding: 0; border: none; background: none; color: var(--muted); cursor: pointer; font: inherit; }
-/* Оглавление книги в окне «Добавить» (§190): дерево picker-list с переключателями tocItem. Пункт — строкой: «▸»,
-   кружок и название рядом; правила полей формы (.source-form label и input — блоком во всю ширину) — не для него. */
+/* Оглавление книги в окне «Добавить» (§190): дерево picker-list с полями tocItem. Пункт — строкой: «▸»,
+   флажок (EPUB) или кружок (PDF) и название рядом; правила полей формы (.source-form label и input — блоком во всю ширину) — не для него. */
 .toc-tree { margin-top: 8px; }
 .toc-tree .picker-list li { margin: 2px 0; }
 .source-form .toc-item { display: inline-flex; gap: 6px; align-items: baseline; margin: 0; font-size: 14px;

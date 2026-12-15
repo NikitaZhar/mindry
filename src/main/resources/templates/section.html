@@ -75,8 +75,13 @@
 
     <!-- Страница узла, одинаково для книг и сайта: в начале — ссылки на отдельные узлы под ним, затем его текст и
          заголовки внутри текста подряд (технический проект §0б). -->
-    <nav class="contents" th:unless="${reading.navigation().contents().isEmpty()}">
-        <span th:each="item : ${reading.navigation().contents()}">
+    <nav class="contents" th:unless="${reading.navigation().contents().isEmpty()}" data-reorder>
+        <!-- Переставляются, как в источнике (§207); из учебного плана — нет. -->
+        <span th:each="item : ${reading.navigation().contents()}"
+              th:attr="data-section=${item.id()},data-move-url=@{/sections/{id}/move(id=${item.id()})}">
+            <span class="move-handle" role="button" tabindex="0" draggable="true"
+                  title="Перетащите на нужное место; с клавиатуры — ↑ и ↓"
+                  th:attr="aria-label=${'Переместить «' + item.heading().title() + '»'}" th:if="${planTopic == null and reading.navigation().contents().size() > 1}">⠿</span>
             <!-- planQuery — пометка учебного плана (?plan=…&from=…) или пусто: ссылки внутри раздела её сохраняют. -->
             <a th:href="@{${'/sections/' + item.id() + planQuery}}" th:text="${item.heading().title()}">Раздел</a>
             <span class="due" th:if="${due.containsKey(item.id())}" th:text="'повторить: ' + ${due.get(item.id())}"></span>

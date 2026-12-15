@@ -2,13 +2,16 @@ package com.mindry.library;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -317,6 +320,34 @@ public class SectionService {
         return parent.id();
     }
 
+    /**
+     * Переставляет узел среди соседей — узлов того же родителя (§207): порядок в списке, в листании и в тексте блока
+     * вопросов. Соседи нумеруются заново подряд; пишутся только те, у кого место изменилось.
+     *
+     * @param beforeId сосед, перед которым встаёт узел; {@code null} — последним
+     * @throws SectionNotFoundException если раздела нет
+     * @throws ImportException          если {@code beforeId} — не сосед: список на странице устарел
+     */
+    public void move(long id, Long beforeId) {
+        Section section = section(id);
+        SectionPosition place = section.position();
+        transactions.executeWithoutResult(status -> {
+            List<Section> siblings = new ArrayList<>(sections.findBySource(place.sourceId()).stream()
+                    .filter(other -> other.id() != id && Objects.equals(other.position().parentId(), place.parentId()))
+                    .sorted(Comparator.comparingInt(other -> other.position().ord())).toList());
+            int target = beforeId == null ? siblings.size() : siblings.stream().map(Section::id).toList().indexOf(beforeId);
+            if (target < 0) {
+                throw new ImportException("Список разделов изменился — обновите страницу");
+            }
+            siblings.add(target, section);
+            for (int ord = 0; ord < siblings.size(); ord++) {
+                if (siblings.get(ord).position().ord() != ord) {
+                    sections.updateOrd(siblings.get(ord).id(), ord);
+                }
+            }
+        });
+    }
+
     /** @return среди узлов или под ними есть узел со своей страницей */
     private static boolean hasPage(List<OutlineNode> nodes) {
         return nodes.stream().anyMatch(node -> node.section().page() || hasPage(node.children()));
@@ -467,7 +498,7 @@ public class SectionService {
             Markdown.Part root = parts.getFirst();
             sections.updateText(id, root.title(), root.markdown(), Markdown.toHtml(root.markdown()));
             attachImages(sourceId, id, root.markdown());
-            saveParts(sourceId, id, parts.subList(1, parts.size()), false);
+            saveParts(sourceId, id, parts.subList(1, parts.size()));
             assets.deleteDrafts(sourceId);
         });
         events.publishEvent(new SectionsChanged(sourceId));
@@ -502,63 +533,157 @@ public class SectionService {
     }
 
     /**
-     * Добавляет вставленный текст Markdown разделами источника: заголовки верхнего уровня становятся отдельными узлами
-     * верхнего уровня (последними в оглавлении), следующие два уровня — заголовками внутри их текста
-     * ({@link Markdown#split}; технический проект §0б, п. 7). У каждого — свой текст под заголовком.
-     *
-     * @param sourceId источник
-     * @param markdown вставленный текст
-     * @throws SourceNotFoundException если источника нет
-     * @throws ImportException         если текст не начинается с заголовка
-     */
-    public void importText(long sourceId, String markdown) {
-        importText(sourceId, null, markdown);
-    }
-
-    /**
-     * Как {@link #importText(long, String)}, но внутрь узла (технический проект §0б, п. 5–8): текст до первого
-     * заголовка — текст узла (заменяет прежний); если текст начинается заголовком с названием узла — это сам узел, его
-     * текст — под заголовком. Верхние заголовки — отдельные узлы под ним, два следующих уровня — заголовки внутри их
-     * текста. Отдельный узел под ним с тем же названием (без регистра и лишних пробелов) обновляется на месте — номер,
-     * флажок «Вопросы», вопросы и ссылки из плана остаются, его заголовки внутри текста — по новому тексту; новые
-     * заголовки встают последними; отдельные узлы, которых в тексте нет, остаются. Так повторная загрузка того же
-     * фрагмента обновляет узел, а другой фрагмент — добавляется.
+     * Сохраняет загруженный текст Markdown разделами (технический проект §0б, п. 5–8): верхние заголовки — отдельные
+     * узлы, последними в источнике или в узле {@code parentId}, следующие два уровня — заголовки внутри их текста
+     * ({@link Markdown#split}). В узле текст до первого заголовка — текст узла (заменяет прежний); если текст
+     * начинается заголовком с названием узла, это сам узел: текст под заголовком — его текст, заголовки ниже — узлы под
+     * ним.
+     * <p>Раздел с тем же названием в источнике уже есть — заменяется на месте (номер, флажок «Вопросы», вопросы и ссылки
+     * из плана остаются, его заголовки внутри текста — по новому тексту), если пользователь согласился (§208). Всё —
+     * одной транзакцией.
      *
      * @param parentId отдельный узел этого источника; {@code null} — верхний уровень источника
-     * @throws ImportException если текст пуст, на верхнем уровне не начинается с заголовка или родитель — не отдельный
-     *                         узел источника
+     * @param replace  номера разделов, которые пользователь согласился заменить
+     * @throws SourceNotFoundException    если источника нет
+     * @throws ImportException            если текст пуст, на верхнем уровне не начинается с заголовка или родитель — не
+     *                                    отдельный узел источника
+     * @throws DuplicateSectionsException если есть совпавшие разделы, согласия на замену которых нет; в ней — только они
      */
-    public void importText(long sourceId, Long parentId, String markdown) {
-        sources.findById(sourceId).orElseThrow(() -> new SourceNotFoundException(sourceId));
-        Markdown.Split whole = Markdown.split(markdown == null ? "" : markdown, Markdown.SECTION_LEVELS);
-        if (parentId == null && (!whole.leading().isEmpty() || whole.parts().isEmpty())) {
+    public void importText(long sourceId, Long parentId, String markdown, List<Long> replace) {
+        Loaded loaded = loaded(sourceId, parentId, markdown);
+        Section parent = loaded.parent();
+        Markdown.Split split = loaded.split();
+        if (parent == null && (!split.leading().isEmpty() || split.parts().isEmpty())) {
             throw new ImportException("Начните текст с заголовка — строки «# Название»: из заголовков строится оглавление");
         }
-        if (parentId == null) {
-            transactions.executeWithoutResult(status -> {
-                saveParts(sourceId, null, whole.parts(), true);
-                assets.deleteDrafts(sourceId);
-            });
-            events.publishEvent(new SectionsChanged(sourceId));
-            return;
-        }
-        Section parent = requireNode(sourceId, parentId);
-        Markdown.Split split = withoutOwnHeading(markdown, whole, parent.heading().title());
         if (split.leading().isEmpty() && split.parts().isEmpty()) {
             throw new ImportException("Текст пуст");
         }
+        List<DuplicateSection> unasked = loaded.found().values().stream()
+                .filter(duplicate -> !replace.contains(duplicate.section().id())).toList();
+        if (!unasked.isEmpty()) {
+            throw new DuplicateSectionsException(unasked);
+        }
+        List<Section> all = loaded.all();
+        List<Draft> drafts = drafts(split.parts());
         transactions.executeWithoutResult(status -> {
-            List<OutlineNode> children = Outline.childrenOf(sections.findBySource(sourceId), parentId);
-            if (!split.leading().isEmpty()) {
+            List<OutlineNode> below = parent == null ? List.of() : Outline.childrenOf(all, parentId);
+            boolean newText = !split.leading().isEmpty();
+            if (newText) {
                 assets.detach(List.of(parentId));
                 sections.updateText(parentId, parent.heading().title(), split.leading(), Markdown.toHtml(split.leading()));
                 attachImages(sourceId, parentId, split.leading());
             }
-            // Заголовки внутри прежнего текста узла уходят вместе с ним, только если текст узла заменён.
-            merge(new Children(sourceId, parentId, children), drafts(split.parts()), true, !split.leading().isEmpty());
+            if (loaded.itself()) {
+                merge(new Children(sourceId, parentId, below), drafts, true, newText);
+            } else {
+                List<Draft> added = new ArrayList<>();
+                for (int index = 0; index < drafts.size(); index++) {
+                    DuplicateSection duplicate = loaded.found().get(index);
+                    if (duplicate == null) {
+                        added.add(drafts.get(index));
+                    } else {
+                        Section existing = duplicate.section();
+                        merge(new Children(sourceId, existing.position().parentId(),
+                                        List.of(new OutlineNode(existing, Outline.childrenOf(all, existing.id())))),
+                                List.of(drafts.get(index)), true, false);
+                    }
+                }
+                // Заголовки внутри прежнего текста узла уходят вместе с ним, только если текст узла заменён.
+                merge(new Children(sourceId, parentId, inline(below)), added, true, newText);
+            }
             assets.deleteDrafts(sourceId);
         });
         events.publishEvent(new SectionsChanged(sourceId));
+    }
+
+    /**
+     * Разделы, которые загружаемый текст заменит (§208), — для вопроса до окна правки; ничего не сохраняет.
+     *
+     * @param parentId узел, в который загружается текст; {@code null} — верхний уровень источника
+     * @return совпавшие разделы по порядку текста; пусто — все новые
+     * @throws SourceNotFoundException если источника нет
+     * @throws ImportException         если родитель — не отдельный узел источника
+     */
+    public List<DuplicateSection> duplicates(long sourceId, Long parentId, String markdown) {
+        return List.copyOf(loaded(sourceId, parentId, markdown).found().values());
+    }
+
+    /**
+     * Загружаемый текст, разобранный против того, что в источнике уже есть.
+     *
+     * @param parent узел, в который загружается текст; {@code null} — верхний уровень источника
+     * @param split  деление текста на разделы ({@link #withoutOwnHeading})
+     * @param all    все разделы источника
+     * @param itself загружается сам узел {@code parent}, и текст у него уже есть — совпавший раздел он сам
+     * @param found  номер верхнего заголовка в тексте → совпавший раздел; по порядку текста
+     */
+    private record Loaded(Section parent, Markdown.Split split, List<Section> all, boolean itself,
+                          Map<Integer, DuplicateSection> found) {
+    }
+
+    private Loaded loaded(long sourceId, Long parentId, String markdown) {
+        sources.findById(sourceId).orElseThrow(() -> new SourceNotFoundException(sourceId));
+        String text = markdown == null ? "" : markdown;
+        Markdown.Split whole = Markdown.split(text, Markdown.SECTION_LEVELS);
+        Section parent = parentId == null ? null : requireNode(sourceId, parentId);
+        String body = parent == null ? text : withoutOwnHeading(text, whole, parent.heading().title());
+        Markdown.Split split = body.equals(text) ? whole : Markdown.split(body, Markdown.SECTION_LEVELS);
+        List<Section> all = sections.findBySource(sourceId);
+        boolean itself = split != whole && hasOwnText(parentId);
+        Map<Integer, DuplicateSection> found = itself
+                ? Map.of(0, duplicate(parent, all, 0, (int) text.lines().count()))
+                : duplicates(all, parentId, drafts(split.parts()), starts(text, body));
+        return new Loaded(parent, split, all, itself, found);
+    }
+
+    /** @return строки текста, с которых начинаются верхние разделы его части {@code body} (его конца), и строка после последней */
+    private static List<Integer> starts(String text, String body) {
+        int above = (int) text.substring(0, text.length() - body.length()).chars().filter(sign -> sign == '\n').count();
+        List<Integer> starts = new ArrayList<>(Markdown.topLines(body).stream().map(line -> above + line).toList());
+        starts.add(above + (int) body.lines().count());
+        return starts;
+    }
+
+    /** @return у узла есть свой текст — под его названием, без узлов и заголовков под ним */
+    private boolean hasOwnText(long id) {
+        SectionRepository.SectionText text = sections.findTexts(List.of(id)).get(id);
+        return text != null && (text.markdown() != null && !text.markdown().isBlank()
+                || text.content() != null && !text.content().isBlank());
+    }
+
+    /**
+     * Разделы источника с теми же названиями, что у верхних заголовков текста (§208), — по всему источнику: сначала
+     * раздел в том же месте, потом — в любом. Один раздел не сопоставляется дважды («Summary» двух глав при одном
+     * «Summary» в источнике: второй — новый). Только разделы со своей страницей: заголовки внутри чужого текста не
+     * сверяются.
+     *
+     * @param starts строка каждого верхнего заголовка в загружаемом тексте и строка после последней ({@link #starts})
+     * @return номер заголовка в тексте → совпавший раздел; по порядку текста
+     */
+    private Map<Integer, DuplicateSection> duplicates(List<Section> all, Long parentId, List<Draft> drafts,
+                                                      List<Integer> starts) {
+        Map<Integer, DuplicateSection> found = new TreeMap<>();
+        Set<Long> used = new HashSet<>();
+        for (int index = 0; index < drafts.size(); index++) {
+            String title = normalTitle(drafts.get(index).part().title());
+            Optional<Section> existing = all.stream()
+                    .filter(section -> section.page() && !used.contains(section.id())
+                            && normalTitle(section.heading().title()).equals(title))
+                    .sorted(Comparator.comparingLong(Section::id))
+                    .min(Comparator.comparing(section -> !Objects.equals(section.position().parentId(), parentId)));
+            if (existing.isPresent()) {
+                used.add(existing.get().id());
+                found.put(index, duplicate(existing.get(), all, starts.get(index), starts.get(index + 1)));
+            }
+        }
+        return found;
+    }
+
+    private static DuplicateSection duplicate(Section section, List<Section> all, int fromLine, int toLine) {
+        String above = all.stream().filter(other -> Objects.equals(other.id(), section.position().parentId()))
+                .map(other -> other.heading().title()).findFirst().orElse(null);
+        return new DuplicateSection(section, above, fromLine, toLine);
     }
 
     /** Пометка «проверить» разбора PDF в тексте узла (§90; {@code DOUBT} в app.js). */
@@ -568,16 +693,18 @@ public class SectionService {
 
     /**
      * Текст, который начинается заголовком с названием узла и других заголовков этого уровня не имеет, — сам узел:
-     * текст под заголовком — текст узла, заголовки ниже — его дети. Иначе текст как есть.
+     * текст под заголовком — текст узла, заголовки ниже — его дети.
+     *
+     * @return текст под этим заголовком; иначе текст как есть
      */
-    private static Markdown.Split withoutOwnHeading(String markdown, Markdown.Split whole, String title) {
+    private static String withoutOwnHeading(String markdown, Markdown.Split whole, String title) {
         if (!whole.leading().isEmpty() || whole.parts().isEmpty()
                 || !normalTitle(whole.parts().getFirst().title()).equals(normalTitle(title))
                 || whole.parts().stream().filter(part -> part.depth() == 0).count() != 1) {
-            return whole;
+            return markdown;
         }
         java.util.regex.Matcher heading = FIRST_HEADING.matcher(markdown);
-        return heading.lookingAt() ? Markdown.split(markdown.substring(heading.end()), Markdown.SECTION_LEVELS) : whole;
+        return heading.lookingAt() ? markdown.substring(heading.end()) : markdown;
     }
 
     /**
@@ -616,7 +743,7 @@ public class SectionService {
      */
     private void merge(Children children, List<Draft> drafts, boolean page, boolean textChanged) {
         long sourceId = children.sourceId();
-        long parentId = children.parentId();
+        Long parentId = children.parentId();
         List<OutlineNode> unused = new ArrayList<>(children.nodes());
         int nextOrd = page ? sections.nextOrd(sourceId, parentId) : 0;
         for (Draft draft : drafts) {
@@ -662,10 +789,10 @@ public class SectionService {
      * Дети узла, с которыми сводится текст ({@link #merge}).
      *
      * @param sourceId источник
-     * @param parentId узел
+     * @param parentId узел; {@code null} — верхний уровень источника
      * @param nodes    его дети сейчас
      */
-    private record Children(long sourceId, long parentId, List<OutlineNode> nodes) {
+    private record Children(long sourceId, Long parentId, List<OutlineNode> nodes) {
     }
 
     /** Название для сравнения: без регистра и лишних пробелов. */
@@ -716,15 +843,12 @@ public class SectionService {
     }
 
     /**
-     * Разделы текста по порядку; родитель раздела — последний раздел уровнем выше. Черновые рисунки фрагмента,
-     * на которые ссылается текст раздела, отдаются разделу; остальные черновые рисунки источника удаляются.
-     *
-     * @param topPages верхние заголовки текста — отдельные узлы (загрузка); {@code false} — все разделы — заголовки
-     *                 внутри текста узла {@code rootId} (окно «Изменить»). Глубже верхних — всегда внутри текста.
+     * Заголовки внутри текста узла {@code rootId} (окно «Изменить») по порядку; родитель раздела — последний раздел
+     * уровнем выше. Черновые рисунки фрагмента, на которые ссылается текст раздела, отдаются разделу; остальные
+     * черновые рисунки источника удаляются.
      */
-    private void saveParts(long sourceId, Long rootId, List<Markdown.Part> parts, boolean topPages) {
-        int topDepth = rootId == null ? 0 : 1;
-        // Глубина части — от родителя: текст, добавленный в подтему или главу, начинается с глубины 1.
+    private void saveParts(long sourceId, long rootId, List<Markdown.Part> parts) {
+        // Глубина части — от узла: его заголовки начинаются с глубины 1.
         Long[] lastAtDepth = new Long[Markdown.SECTION_LEVELS + 1];
         lastAtDepth[0] = rootId;
         Map<Long, Integer> nextOrd = new HashMap<>();
@@ -733,20 +857,16 @@ public class SectionService {
             for (int depth = part.depth() - 1; depth >= 0 && parentId == null; depth--) {
                 parentId = lastAtDepth[depth];
             }
-            // Порядок — после разделов, что уже есть у родителя (текст, добавленный в главу, встаёт в её конец).
+            // Порядок — после разделов, что уже есть у родителя.
             Long parent = parentId;
-            int ord = parentId == null
-                    ? sections.nextOrd(sourceId, null)
-                    : nextOrd.compute(parentId, (key, last) -> last == null ? sections.nextOrd(sourceId, parent) : last + 1);
+            int ord = nextOrd.compute(parentId, (key, last) -> last == null ? sections.nextOrd(sourceId, parent) : last + 1);
             // Адрес — страница, из которой текст («Открыть оригинал»), иначе служебный.
             String address = part.origin() != null ? part.origin() : TEXT_ADDRESS + UUID.randomUUID();
             SectionHeading heading = new SectionHeading(SectionKind.TEXT, part.title(), address);
             long id = sections.insert(new SectionPosition(sourceId, parentId, ord), heading,
                     new SectionNotes(null), Markdown.toHtml(part.markdown()));
             sections.updateMarkdown(id, part.markdown());
-            if (!topPages || part.depth() != topDepth) {
-                sections.markInline(id);
-            }
+            sections.markInline(id);
             attachImages(sourceId, id, part.markdown());
             lastAtDepth[part.depth()] = id;
             for (int deeper = part.depth() + 1; deeper < lastAtDepth.length; deeper++) {
