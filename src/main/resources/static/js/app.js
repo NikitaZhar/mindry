@@ -346,148 +346,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
 
-// Вставка из библиотеки в редактор плана: <dialog data-picker="id textarea">. Источник — кнопка data-picker-source
-// (адрес его оглавления: сервер отдаёт кусок HTML); раздел — кнопка data-insert (строка плана). Материал встаёт к
-// пункту плана (insertMaterial): новой строкой внутри пункта с курсором; иначе — отдельной строкой после строки с
-// курсором, а пока пользователь не ставил курсор в поле — в конец плана.
-// Окно помнит открытый источник и прокрутку: следующий раздел того же источника — без повторного выбора. Поле
-// «Найти раздел…» оставляет строки, в названии которых (или у вложенных) есть набранный текст.
-document.addEventListener('DOMContentLoaded', () => {
-    document.querySelectorAll('dialog[data-picker]').forEach(dialog => {
-        const editor = document.getElementById(dialog.dataset.picker);
-        const sources = dialog.querySelector('.picker-sources');
-        const outline = dialog.querySelector('.picker-outline');
-        const filter = dialog.querySelector('.picker-filter');
-        const tree = outline.querySelector('.picker-tree');
-        let scrolled = 0;
-        tree.addEventListener('scroll', () => scrolled = tree.scrollTop);
-        document.querySelectorAll('[data-picker-open="' + dialog.id + '"]').forEach(opener =>
-            opener.addEventListener('click', () => {
-                dialog.showModal();
-                tree.scrollTop = scrolled;
-            }));
-        // Поиск: строки без совпадения (у себя и во вложенных) скрываются, у остальных вложенные раскрываются (found).
-        filter.addEventListener('input', () => {
-            const query = filter.value.trim().toLowerCase();
-            outline.querySelectorAll('.picker-tree li').forEach(item => {
-                item.hidden = query !== '' && !item.textContent.toLowerCase().includes(query);
-                item.classList.toggle('found', query !== '' && !item.hidden);
-            });
-        });
-        // Курсор поставлен пользователем (щелчок или клавиши в поле): до этого selectionStart — 0, начало плана, и
-        // кнопка «Вставить из библиотеки» недоступна — иначе материал ушёл бы в конец плана, вне экрана (§107).
-        const openers = document.querySelectorAll('[data-picker-open="' + dialog.id + '"]');
-        openers.forEach(opener => opener.disabled = !editor.dataset.cursorPlaced);
-        ['mouseup', 'keyup'].forEach(name => editor.addEventListener(name, () => {
-            editor.dataset.cursorPlaced = 'true';
-            openers.forEach(opener => opener.disabled = false);
-        }));
-        const showSources = () => {
-            sources.hidden = false;
-            outline.hidden = true;
-        };
-        dialog.addEventListener('click', event => {
-            const source = event.target.closest('[data-picker-source]');
-            const choice = event.target.closest('[data-insert]');
-            const toggle = event.target.closest('.picker-toggle');
-            if (toggle) {
-                toggle.parentElement.classList.toggle('open');
-            } else if (source) {
-                // Ошибка сервера (источник удалён) или сети — сообщение вместо оглавления, а не страница ошибки.
-                filter.value = '';
-                scrolled = 0;
-                fetch(source.dataset.pickerSource)
-                    .then(response => response.ok ? response.text() : Promise.reject(response.status))
-                    .then(html => tree.innerHTML = html)
-                    .catch(() => tree.textContent = 'Оглавление не загрузилось. Обновите страницу.')
-                    .finally(() => {
-                        sources.hidden = true;
-                        outline.hidden = false;
-                    });
-            } else if (event.target.closest('[data-picker-back]')) {
-                showSources();
-            } else if (choice) {
-                // Сначала закрыть окно: пока модальное окно открыто, поле плана за ним не получает фокус, и вставка
-                // ушла бы в поле «Найти раздел…».
-                dialog.close();
-                insertMaterial(editor, choice.dataset.insert);
-            }
-        });
-    });
-});
-
-/**
- * Материал из библиотеки — в пункт плана с курсором, новой строкой внутри пункта (§103): пункт — тема урока, под ней
- * строки материалов; новая строка внутри пункта — «\» в конце предыдущей (жёсткий перенос CommonMark) и отступ пункта.
- * Выделен текст в пункте (например, «[Lauret, гл. 2](https://…)» или прежняя строка материала под темой) — он уходит
- * вместе с разделителем « — » перед ним, ссылка встаёт на его место новой строкой; текст после выделения, если есть, —
- * строкой ниже; выделение внутри маркера «- » не считается. Без выделения — новой
- * строкой в конце пункта (строки с отступом под ним — его продолжение). Курсор не в пункте списка или не ставился —
- * отдельной строкой, как раньше (insertLine).
- *
- * @param line строка плана с сервера: «- 📖 [Раздел](/sections/N) — Источник»
- */
-function insertMaterial(editor, line) {
-    const text = editor.value;
-    const lines = text.split('\n');
-    const {selectionStart: start, selectionEnd: end} = editor;
-    const continuation = each => /^\s+\S/.test(each) && !LIST_ITEM.test(each);
-    let index = text.slice(0, start).split('\n').length - 1;
-    while (index > 0 && continuation(lines[index])) {
-        index--;
-    }
-    if (!editor.dataset.cursorPlaced || !LIST_ITEM.test(lines[index])) {
-        insertLine(editor, line);
-        return;
-    }
-    const marker = lines[index].match(LIST_ITEM)[1];
-    const indent = marker.replace(/./g, ' ');
-    const material = indent + line.replace(/^- /, '');
-    const lineEnd = position => {
-        const found = text.indexOf('\n', position);
-        return found < 0 ? text.length : found;
-    };
-    const breakAfter = before => before.replace(/\s+$/, '').endsWith('\\') ? '\n' : '\\\n';
-    const lineStart = text.lastIndexOf('\n', start - 1) + 1;
-    const itemStart = index === 0 ? 0 : lines.slice(0, index).join('\n').length + 1;
-    const minimum = lineStart + (lineStart === itemStart ? marker.length : 0);   // маркер «- » не срезается
-    if (end > Math.max(start, minimum)) {
-        const before = text.slice(lineStart, start);
-        let cut = Math.max(minimum, start - before.match(/\s*(?:[—–-]\s*)?$/)[0].length);
-        // Выделение с начала строки-продолжения (прежний материал под темой): перенос — в конец строки над ней.
-        if (lineStart !== itemStart && !text.slice(lineStart, cut).trim()) {
-            cut = lineStart - 1;
-        }
-        const head = text.slice(text.lastIndexOf('\n', cut - 1) + 1, cut);
-        const tail = text.slice(end, lineEnd(end));
-        const rest = tail.trim() ? '\\\n' + indent + tail.trim() : '';
-        insertText(editor, cut, lineEnd(end), breakAfter(head) + material + rest);
-        return;
-    }
-    let last = index;
-    while (last + 1 < lines.length && continuation(lines[last + 1])) {
-        last++;
-    }
-    const itemEnd = lines.slice(0, last + 1).join('\n').length;
-    const trimmed = lines[last].replace(/\s+$/, '');
-    insertText(editor, itemEnd - lines[last].length + trimmed.length, itemEnd, breakAfter(trimmed) + material);
-}
-
-/** Строка пункта списка; группа 1 — отступ и маркер с пробелом (их ширина — отступ продолжения пункта). */
-const LIST_ITEM = /^(\s*[-*+] )\S/;
-
-function insertLine(editor, line) {
-    const text = editor.value;
-    let end = editor.dataset.cursorPlaced ? text.indexOf('\n', editor.selectionStart) : text.length;
-    if (end < 0) {
-        end = text.length;
-    }
-    const lineStart = text.lastIndexOf('\n', end - 1) + 1;
-    const insert = (text.slice(lineStart, end).trim() ? '\n' : '') + line;
-    insertText(editor, end, end, insert);
-    editor.dataset.cursorPlaced = 'true';
-}
-
 /** Ставит текст в поле вместо куска [start, end) — как ввод с клавиатуры. */
 function insertText(editor, start, end, text) {
     editor.focus();
@@ -1680,7 +1538,6 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             editor.focus();
             editor.setSelectionRange(from, to);
-            editor.dataset.cursorPlaced = 'true';
             const line = editor.value.slice(0, from).split('\n').length - 1;
             editor.scrollTop = Math.max(0, (lineOffsets(editor)[line] || 0) - editor.clientHeight / 3);
             editor.dispatchEvent(new Event('scroll'));
@@ -1804,6 +1661,8 @@ async function loadContents(form) {
     const mode = form.querySelector('input[name="mode"]:checked')?.value;
     const pages = form.querySelector('.pages');
     tree.replaceChildren();     // другой файл или режим — прежний выбор пункта не уходит с формой
+    // Ошибка прошлой попытки к новому файлу не относится (§231); она стоит между полем файла и деревом.
+    input.closest('[data-mode]').querySelectorAll(':scope > .error').forEach(message => message.remove());
     tree.hidden = mode !== 'epub' && mode !== 'fragment';
     if (pages) {
         pages.hidden = false;
@@ -1836,13 +1695,37 @@ document.addEventListener('change', event => {
 });
 
 // Отмеченный пункт EPUB берётся со всем под ним (§206): вложенные — отмечены и отключены (отключённое поле с формой не
-// уходит, отдельными узлами они не станут); флажок снят — вложенные снова свободны. :scope — сам пункт li.
-document.addEventListener('change', event => {
-    if (event.target.matches('.toc-tree input[type="checkbox"]')) {
-        event.target.closest('li').querySelectorAll(':scope > .picker-list input').forEach(nested => {
-            nested.checked = event.target.checked;
-            nested.disabled = event.target.checked;
+// уходит, отдельными узлами они не станут); флажок снят — вложенные снова свободны. Часть книги (data-part, §232)
+// отмечает свои главы, и каждую можно снять: в библиотеке она — подтема, главы — её разделы. :scope — сам пункт li.
+function tickTocItem(item, checked) {
+    const box = item.querySelector(':scope > .toc-item input');
+    box.checked = checked;
+    box.indeterminate = false;
+    if (box.matches('[data-part]')) {
+        item.classList.toggle('open', checked || item.classList.contains('open'));
+        item.querySelectorAll(':scope > .picker-list > li').forEach(chapter => tickTocItem(chapter, checked));
+    } else {
+        item.querySelectorAll(':scope > .picker-list input').forEach(nested => {
+            nested.checked = checked;
+            nested.disabled = checked;
         });
+    }
+}
+
+document.addEventListener('change', event => {
+    if (!event.target.matches('.toc-tree input[type="checkbox"][name="tocItem"], .toc-tree input[data-part]')) {
+        return;
+    }
+    const item = event.target.closest('li');
+    tickTocItem(item, event.target.checked);
+    // Отмечены не все главы части — у неё черта вместо галочки.
+    for (let part = item.parentElement.closest('li'); part; part = part.parentElement.closest('li')) {
+        const box = part.querySelector(':scope > .toc-item input[data-part]');
+        if (box) {
+            const chapters = Array.from(part.querySelectorAll(':scope > .picker-list > li > .toc-item input'));
+            box.checked = chapters.every(chapter => chapter.checked);
+            box.indeterminate = !box.checked && part.querySelector('input[name="tocItem"]:checked') !== null;
+        }
     }
 });
 
@@ -2054,3 +1937,208 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     ask(0);
 });
+
+// Окно «Добавить в план» (§225) и «Добавить из библиотеки» страницы плана (§226): кнопка data-plan-add → содержимое окна с
+// сервера (data-url) → дерево разделов с флажками, тема, места в её плане. Подразделов в дереве нет (§228).
+// Отмеченная глава берёт с собой разделы, снятая — снимает всё под собой, а если такие названия есть
+// ещё («Summary»), — можно снять их все; раздел, который в плане уже есть, сам не отмечается — только щелчком по нему.
+// Выбран пункт — «Материалом к пункту», группа или конец плана — «Новым пунктом»; выбор можно сменить.
+// На странице плана: источник выбирается (data-add-source), место по умолчанию — открытый пункт, после добавления открыт
+// пункт, куда встал раздел. Последние тема и источник помнятся в браузере.
+document.addEventListener('click', async event => {
+    const dialog = document.getElementById(event.target.closest('[data-plan-add]')?.dataset.planAdd);
+    if (!dialog) {
+        return;
+    }
+    dialog.textContent = 'Открываю…';
+    dialog.showModal();
+    try {
+        const response = await fetch(dialog.dataset.url);
+        dialog.innerHTML = response.ok ? await response.text() : 'Окно не открылось. Обновите страницу.';
+    } catch {
+        dialog.textContent = 'Нет связи с приложением.';
+    }
+    if (dialog.querySelector('[data-add-tree]')) {
+        setUpPlanAdd(dialog.querySelector('form'));
+    }
+});
+
+/** Выбор списка select помнится в браузере под именем key; при недоступном хранилище — просто не помнится. */
+function rememberChoice(select, key) {
+    try {
+        const last = localStorage.getItem(key);
+        if (Array.from(select.options).some(option => option.value === last)) {
+            select.value = last;
+        }
+        select.addEventListener('change', () => localStorage.setItem(key, select.value));
+    } catch { /* хранилище браузера недоступно */ }
+}
+
+/** Кусок HTML с сервера в box; ответ устарел (stale) — не подставляется. */
+async function loadInto(box, url, stale) {
+    box.textContent = 'Загружаю…';
+    let html = null;
+    try {
+        const response = await fetch(url);
+        html = response.ok ? await response.text() : null;
+    } catch { /* нет связи — то же сообщение */ }
+    if (stale()) {
+        return;
+    }
+    if (html === null) {
+        box.textContent = 'Не загрузилось. Обновите страницу.';
+    } else {
+        box.innerHTML = html;
+    }
+}
+
+function setUpPlanAdd(form) {
+    const tree = form.querySelector('[data-add-tree]');
+    const places = form.querySelector('[data-add-places]');
+    const topic = form.querySelector('[data-add-topic]');
+    const source = form.querySelector('[data-add-source]');     // только на странице плана
+    const submit = form.querySelector('button[type=submit]');
+    const filter = form.querySelector('[data-add-filter]');
+    const same = form.querySelector('[data-uncheck-same]');
+    const fromSection = Boolean(form.elements.section);
+    let items = [];             // разделы дерева (li)
+    let levels = new Map();     // раздел → уровень от верха дерева, с 1
+
+    const boxOf = item => item.querySelector(':scope > label input');
+    const under = item => Array.from(item.querySelectorAll('li'));
+    const above = item => item.parentElement.closest('li');
+    const titleOf = item => boxOf(item).nextElementSibling.textContent.trim();
+    const uncheck = item => [item, ...under(item)].forEach(each => boxOf(each).checked = false);
+    // Раздел в плане уже есть — сам или раздел над ним: тот показывает и всё под собой.
+    const inPlan = item => Boolean(item.querySelector(':scope > label .in-plan')) || levels.get(item) > 1 && inPlan(above(item));
+
+    const changed = () => {
+        same.hidden = true;
+        const checked = items.filter(item => boxOf(item).checked);
+        form.elements.sections.value = checked.map(item => item.dataset.node).join(',');
+        const material = form.elements.material.value === 'true';
+        submit.disabled = !checked.length || !places.querySelector('input') || material && !form.elements.place.value;
+        // Со страницы плана — обратно к добавленному: #from-N открывает пункт со ссылкой на раздел N (переход с сервера
+        // сохраняет эту часть адреса формы).
+        const linked = checked.find(item => !under(item).some(nested => boxOf(nested).checked));
+        form.action = topic.selectedOptions[0].dataset.action + (source && linked ? '#from-' + linked.dataset.node : '');
+    };
+    /** Отмечает вложенные отмеченного раздела; раскрывает раздел, если под ним что-то отмечено. */
+    const spread = item => {
+        under(item).forEach(nested => boxOf(nested).checked = !inPlan(nested));
+        [item, ...under(item)].forEach(each =>
+            each.classList.toggle('open', under(each).some(nested => boxOf(nested).checked)));
+    };
+    const markLinked = () => {
+        const linked = new Set((places.querySelector('[data-linked]')?.dataset.linked ?? '').split(','));
+        items.forEach(item => boxOf(item).nextElementSibling.classList.toggle('in-plan', linked.has(item.dataset.node)));
+    };
+
+    /** Новое дерево в окне: уровни, пометки «уже в плане». */
+    const readTree = () => {
+        items = Array.from(tree.querySelectorAll('li'));
+        levels = new Map();
+        items.forEach(item => levels.set(item, (levels.get(above(item)) ?? 0) + 1));
+        filter.value = '';
+        markLinked();
+        changed();
+    };
+
+    tree.addEventListener('change', event => {
+        const item = event.target.closest('li');
+        if (event.target.checked) {
+            spread(item);
+            changed();
+            return;
+        }
+        uncheck(item);
+        changed();
+        // «Summary» есть в каждой главе: снят один — предлагается снять все.
+        const alike = items.filter(each => boxOf(each).checked && titleOf(each) === titleOf(item));
+        same.hidden = !alike.length;
+        same.textContent = 'снять все «' + titleOf(item) + '»';
+        same.onclick = () => {
+            alike.forEach(uncheck);
+            changed();
+        };
+    });
+    form.querySelector('[data-check-none]').addEventListener('click', () => {
+        items.forEach(uncheck);
+        changed();
+    });
+    // Поиск: разделы без совпадения (у себя и во вложенных) скрыты, у остальных вложенные раскрыты (found).
+    filter.addEventListener('input', () => {
+        const query = filter.value.trim().toLowerCase();
+        items.forEach(item => {
+            item.hidden = query !== '' && !item.textContent.toLowerCase().includes(query);
+            item.classList.toggle('found', query !== '' && !item.hidden);
+        });
+    });
+    filter.addEventListener('keydown', event => {
+        if (event.key === 'Enter') {
+            event.preventDefault();     // не отправлять форму
+        }
+    });
+
+    /** Место — пункт, открытый на странице плана: он там N-й среди заголовков двух верхних уровней (Plan.Item). */
+    const choosePlaceOfPage = () => {
+        const number = Number(document.querySelector('.study-plan [data-panel]:not([hidden])')?.dataset.panel);
+        const open = [];
+        let count = 0;
+        for (const place of places.querySelectorAll('input[data-level]')) {
+            const level = Number(place.dataset.level);
+            while (open.length && open.at(-1) >= level) {
+                open.pop();
+            }
+            open.push(level);
+            if (open.length <= 2 && ++count === number) {
+                place.checked = true;
+                form.elements.material.value = place.dataset.item;
+                place.scrollIntoView({block: 'center'});
+                return;
+            }
+        }
+    };
+    const loadPlaces = async () => {
+        const option = topic.selectedOptions[0];
+        await loadInto(places, option.dataset.places, () => topic.selectedOptions[0] !== option);
+        form.elements.material.value = 'false';
+        if (source) {
+            choosePlaceOfPage();
+        }
+        markLinked();
+        changed();
+    };
+    const loadTree = async () => {
+        const option = source.selectedOptions[0];
+        if (!option) {
+            tree.textContent = 'В библиотеке пока нет источников.';
+            return;
+        }
+        await loadInto(tree, option.dataset.tree, () => source.selectedOptions[0] !== option);
+        if (!tree.textContent.trim()) {
+            tree.textContent = 'Оглавление не загружено.';
+        }
+        readTree();
+    };
+
+    places.addEventListener('change', event => {
+        form.elements.material.value = String(event.target.dataset.item === 'true');
+        changed();
+    });
+    form.querySelectorAll('input[name=material]').forEach(choice => choice.addEventListener('change', changed));
+    topic.addEventListener('change', loadPlaces);
+    if (source) {
+        rememberChoice(source, 'mindry-plan-add-source');
+        source.addEventListener('change', loadTree);
+        loadTree();
+    } else {
+        rememberChoice(topic, 'mindry-plan-add-topic');
+        readTree();
+        if (fromSection) {
+            boxOf(items[0]).checked = true;
+            spread(items[0]);
+        }
+    }
+    loadPlaces();
+}

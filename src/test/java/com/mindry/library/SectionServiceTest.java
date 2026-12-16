@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -22,6 +23,7 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -489,6 +491,42 @@ class SectionServiceTest {
     }
 
     @Test
+    void chaptersOfBookPartGoIntoItsSubtopicCreatedOnce() {
+        // §232: «Foreword» другой части — не дубль; подтема создаётся одна на все главы части.
+        Section other = new Section(1, new SectionPosition(SOURCE, null, 0),
+                new SectionHeading(SectionKind.PART, "Part I", "part:1"), new SectionNotes(null));
+        stored(Map.of(), other, text(2, 1L, 0, "Foreword"));
+        when(sections.insert(any(), any(), any(), any())).thenReturn(50L, 51L, 52L);
+        String text = "# Foreword\n\n<!-- subtopic: Part II -->\n\nF.\n\n# 1. Basics\n\n<!-- subtopic: Part II -->\n\nB.";
+
+        assertThat(service.duplicates(SOURCE, null, text)).isEmpty();
+        service.importText(SOURCE, null, text, List.of());
+
+        verify(sections).insert(eq(new SectionPosition(SOURCE, null, 0)),
+                argThat(heading -> heading.kind() == SectionKind.PART && heading.title().equals("Part II")), any(), isNull());
+        verify(sections).insert(eq(new SectionPosition(SOURCE, 50L, 0)),
+                argThat(heading -> heading.title().equals("Foreword")), any(), eq("<p>F.</p>"));
+        verify(sections).insert(eq(new SectionPosition(SOURCE, 50L, 0)),
+                argThat(heading -> heading.title().equals("1. Basics")), any(), eq("<p>B.</p>"));
+    }
+
+    @Test
+    void chapterOfBookPartIsFoundInItsExistingSubtopic() {
+        Section part = new Section(1, new SectionPosition(SOURCE, null, 0),
+                new SectionHeading(SectionKind.PART, "Part II", "part:1"), new SectionNotes(null));
+        Section basics = text(2, 1L, 0, "1. Basics");
+        stored(Map.of(), part, basics);
+        when(sections.insert(any(), any(), any(), any())).thenReturn(60L);
+        String text = "# 1. Basics\n\n<!-- subtopic: Part II -->\n\nB.\n\n# 2. Flow\n\n<!-- subtopic: Part II -->\n\nF.";
+
+        assertThat(service.duplicates(SOURCE, null, text)).extracting(DuplicateSection::section).containsExactly(basics);
+        service.importText(SOURCE, null, text, List.of(2L));
+
+        verify(sections).updateNode(2, "1. Basics", 0, true, new SectionRepository.SectionText("B.", "<p>B.</p>"));
+        verify(sections).insert(eq(new SectionPosition(SOURCE, 1L, 0)), any(), any(), any());
+    }
+
+    @Test
     void textWithMarksOrWithoutHeadingAtStartNeedsReview() {
         assertThat(service.needsReview("# Chapter 1\nText.\n\n## 1.1 Types\nT.")).isFalse();
         assertThat(service.needsReview("# Chapter 1\n<!-- проверить: стр. 5 — рисунок: «A» -->")).isTrue();
@@ -634,7 +672,7 @@ class SectionServiceTest {
     }
 
     @Test
-    void savingSectionRebuildsSubsectionsAndKeepsReferencedImages() {
+    void savingSectionKeepsSameHeadingsAddsNewOnesAndKeepsReferencedImages() {
         Section module = new Section(90, new SectionPosition(SOURCE, null, 0),
                 new SectionHeading(SectionKind.MODULE, "Cloud Shell", MODULE), new SectionNotes(null));
         Section unit = new Section(91, new SectionPosition(SOURCE, 90L, 0),
@@ -642,19 +680,40 @@ class SectionServiceTest {
                 new Section.Flags(false, false));
         when(sections.findById(90)).thenReturn(Optional.of(module));
         when(sections.findBySource(SOURCE)).thenReturn(List.of(module, unit));
-        when(sections.insert(any(), any(), any(), any())).thenReturn(95L, 96L);
+        when(sections.insert(any(), any(), any(), any())).thenReturn(95L);
 
         service.saveSection(90, "# Azure Cloud Shell\nAbout.\n## Introduction\n![](/assets/4)\n## Summary\nDone.");
 
         verify(assets).detach(List.of(90L, 91L));
-        verify(sections).delete(91);
+        verify(sections, never()).delete(anyLong());
         verify(sections).updateText(90, "Azure Cloud Shell", "About.", "<p>About.</p>");
-        verify(sections).insert(eq(new SectionPosition(SOURCE, 90L, 0)), any(), any(), any());
+        verify(sections).updateNode(eq(91L), eq("Introduction"), eq(0), eq(false), any());
+        verify(sections, never()).updateParent(anyLong(), anyLong());
         verify(sections).insert(eq(new SectionPosition(SOURCE, 90L, 1)), any(), any(), any());
-        verify(assets).attach(SOURCE, 95L, List.of(4L));
+        verify(assets).attach(SOURCE, 91L, List.of(4L));
         verify(sections).markInline(95L);
-        verify(sections).markInline(96L);
         verify(assets).deleteDrafts(SOURCE);
+    }
+
+    @Test
+    void movedHeadingKeepsItsNumberAndRemovedOneIsDeletedAfterIt() {
+        // §224: «Types» переехал из-под «Basics» на уровень выше, «Basics» удалён, «Loops» переименован — новый.
+        Section chapter = text(1, null, 0, "Chapter");
+        Section basics = inline(text(2, 1L, 0, "Basics"));
+        Section types = inline(text(3, 2L, 0, "Types"));
+        Section loops = inline(text(4, 1L, 1, "Loops"));
+        stored(Map.of(), chapter, basics, types, loops);
+        when(sections.insert(any(), any(), any(), any())).thenReturn(20L);
+
+        service.saveSection(1, "# Chapter\n## Types\nT.\n## While Loops\nW.");
+
+        InOrder order = inOrder(sections);
+        order.verify(sections).updateParent(3, 1);
+        order.verify(sections).updateNode(3, "Types", 0, false, new SectionRepository.SectionText("T.", "<p>T.</p>"));
+        order.verify(sections).delete(2);
+        verify(sections).delete(4);
+        verify(sections, never()).delete(3);
+        verify(sections).insert(eq(new SectionPosition(SOURCE, 1L, 1)), any(), any(), any());
     }
 
     @Test

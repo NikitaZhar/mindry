@@ -30,9 +30,6 @@ import com.mindry.library.SectionKind;
 import com.mindry.library.SectionNotes;
 import com.mindry.library.SectionPosition;
 import com.mindry.library.SectionService;
-import com.mindry.library.Source;
-import com.mindry.library.SourceCard;
-import com.mindry.library.SourceKind;
 import com.mindry.quiz.BlockState;
 import com.mindry.quiz.QuizService;
 
@@ -71,6 +68,23 @@ class PlanServiceTest {
     }
 
     @Test
+    void sectionsAreAddedUnderChosenHeadingOrRefusedWithoutSaving() {
+        when(repository.findPlan(5)).thenReturn(Optional.of("# 1. Java\n\n# 2. Maven"));
+        when(sections.outline(3)).thenReturn(List.of(new OutlineNode(section(10, null, "Глава 1"), List.of())));
+
+        service.add(5, new PlanAddForm(3, List.of(10L), "1:1. Java", false, null));
+
+        verify(repository).updatePlan(5, "# 1. Java\n\n## Глава 1\n- [Глава 1](/sections/10)\n\n# 2. Maven");
+
+        // Ничего не отмечено; материал без пункта; заголовок с открытия окна переименован.
+        for (PlanAddForm refused : List.of(new PlanAddForm(3, null, null, false, null),
+                new PlanAddForm(3, List.of(10L), "", true, null), new PlanAddForm(3, List.of(10L), "1:Java", false, null))) {
+            assertThatThrownBy(() -> service.add(5, refused)).isInstanceOf(PlanException.class);
+        }
+        verify(repository).updatePlan(eq(5L), anyString());
+    }
+
+    @Test
     void saveKeepsRenamedItemsMovesOthersAddsNew() {
         when(repository.findPlan(5)).thenReturn(Optional.of("старый"));
         when(items.list(5)).thenReturn(List.of(new ItemRepository.StoredItem(30, "Сети"),
@@ -104,7 +118,7 @@ class PlanServiceTest {
 
     @Test
     void twoTopLevelsAreListDeeperOnesAreSectionsWithBlocks() {
-        when(sections.existing(Set.of(45L, 46L, 47L))).thenReturn(Set.of(45L, 46L));
+        when(sections.books(Set.of(45L, 46L, 47L))).thenReturn(Map.of(45L, "Boyarsky", 46L, "Mughal"));
         when(quiz.states(Set.of(45L, 46L))).thenReturn(Map.of(
                 45L, new BlockState(12, 12, 3, LocalDate.of(2026, 12, 15))));
 
@@ -117,7 +131,7 @@ class PlanServiceTest {
                 ## 1.1 Java для серверного приложения
                 ### Коллекции
                 - 📖 [List](/sections/45) — Boyarsky
-                - 📖 [Map](/sections/46) — Boyarsky
+                - [Map](/sections/46)
                 #### Порядок
                 - 📖 [Sorting](/sections/47) — Boyarsky
                 ### Неизменяемость
@@ -134,9 +148,9 @@ class PlanServiceTest {
         assertThat(item.repeat()).isTrue();
         assertThat(item.sections()).extracting(Plan.Section::title).containsExactly("Коллекции", "Порядок", "Неизменяемость");
         assertThat(item.sections().getFirst().parts()).extracting(Plan.Part::block).containsExactly(
-                new Plan.Block(new PlanText.Link(45, "List", "Boyarsky"), true,
+                new Plan.Block(new PlanText.Link(45, "List", "Boyarsky"), "Boyarsky", "Boyarsky",
                         new BlockState(12, 12, 3, LocalDate.of(2026, 12, 15))),
-                new Plan.Block(new PlanText.Link(46, "Map", "Boyarsky"), true, BlockState.EMPTY));
+                new Plan.Block(new PlanText.Link(46, "Map", ""), "Mughal", "Mughal", BlockState.EMPTY));
         assertThat(item.sections().get(1).parts().getFirst().block().exists()).isFalse();      // раздел удалён
         assertThat(item.sections().get(2).parts()).isEmpty();      // «нет теории»
         // Пустой пункт — тоже «нет теории», повторять нечего.
@@ -148,7 +162,7 @@ class PlanServiceTest {
 
     @Test
     void libraryLinkInsideTextLineStaysTextWithPlanContextAndMark() {
-        when(sections.existing(Set.of(45L))).thenReturn(Set.of(45L));
+        when(sections.books(Set.of(45L))).thenReturn(Map.of(45L, "Boyarsky"));
 
         Plan plan = service.plan(7, "# Этап\n- Теория: 📖 [Глава](/sections/45)\n- **📖**\n- Обозначения: 📘 · 📖\n");
 
@@ -165,20 +179,15 @@ class PlanServiceTest {
     }
 
     @Test
-    void libraryChoicesFollowOutlineWithLinesToInsert() {
-        Section chapter = section(10, null, "Глава 1");
-        Section part = section(11, 10L, "1.1 Операторы");
-        when(sections.outline(3)).thenReturn(List.of(new OutlineNode(chapter, List.of(new OutlineNode(part, List.of())))));
-        Source source = new Source(3, new SourceCard("Kelly", SourceKind.BOOK, "Azure", null, null), LocalDate.of(2026, 11, 30));
+    void previewShowsLinksAsPlanPageAndSavingShortensThem() {
+        when(repository.findPlan(5)).thenReturn(Optional.of(""));
+        when(sections.books(Set.of(45L))).thenReturn(Map.of(45L, "Boyarsky"));
+        String plan = "# Списки\n- 📖 [List](/sections/45) — Boyarsky";
 
-        List<LibraryChoice> choices = service.libraryChoices(source);
+        assertThat(service.preview(plan)).contains(">List</a>").doesNotContain("Boyarsky", "📖", "library-mark");
+        service.save(5, plan);
 
-        assertThat(choices).singleElement().satisfies(choice -> {
-            assertThat(choice.title()).isEqualTo("Глава 1");
-            assertThat(choice.line()).isEqualTo("- 📖 [Глава 1](/sections/10) — Kelly");
-            assertThat(choice.children()).extracting(LibraryChoice::line)
-                    .containsExactly("- 📖 [1.1 Операторы](/sections/11) — Kelly");
-        });
+        verify(repository).updatePlan(5, "# Списки\n- [List](/sections/45)");
     }
 
     private static Section section(long id, Long parentId, String title) {
@@ -188,7 +197,7 @@ class PlanServiceTest {
 
     @Test
     void linkToDeletedSectionInsideTextIsMarked() {
-        when(sections.existing(Set.of(46L))).thenReturn(Set.of());
+        when(sections.books(Set.of(46L))).thenReturn(Map.of());
 
         Plan plan = service.plan(7, "# Этап\n- Теория: [Раздел](/sections/46)\n");
 

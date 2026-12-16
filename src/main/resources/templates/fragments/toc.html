@@ -16,8 +16,10 @@
     <li th:each="entry : ${entries}">
         <button type="button" class="picker-toggle" th:if="${!entry.children().isEmpty()}"
                 aria-label="Раскрыть или свернуть">▸</button>
-        <label class="toc-item"><input type="radio" name="tocItem" th:type="${several} ? 'checkbox' : 'radio'"
-                                       th:value="${entry.key()}">
+        <!-- Часть книги (§232) сама с формой не уходит: её флажок отмечает главы под ней (app.js). -->
+        <label class="toc-item"><input type="checkbox" data-part th:if="${entry.part()}">
+            <input type="radio" name="tocItem" th:unless="${entry.part()}" th:type="${several} ? 'checkbox' : 'radio'"
+                   th:value="${entry.key()}">
             <span th:text="${entry.title()}">Chapter 2</span></label>
         <ul th:replace="~{fragments/toc :: entries(${entry.children()})}"></ul>
     </li>

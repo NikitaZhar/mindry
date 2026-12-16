@@ -173,6 +173,11 @@ public class SectionRepository {
                 .param("content", text.content()).param("id", id).update();
     }
 
+    /** Переносит раздел со всем, что под ним, к другому родителю (заголовок внутри текста — под другой заголовок, §224). */
+    public void updateParent(long id, long parentId) {
+        jdbc.sql("update lib_section set parent_id = :parentId where id = :id").param("parentId", parentId).param("id", id).update();
+    }
+
     /** Меняет место раздела среди разделов того же родителя (§207). */
     public void updateOrd(long id, int ord) {
         jdbc.sql("update lib_section set ord = :ord where id = :id").param("ord", ord).param("id", id).update();
@@ -183,10 +188,18 @@ public class SectionRepository {
         jdbc.sql("update lib_section set address = :address where id = :id").param("address", address).param("id", id).update();
     }
 
-    /** @return те из номеров, что есть в библиотеке */
-    public java.util.Set<Long> existing(java.util.Collection<Long> ids) {
-        return new java.util.HashSet<>(jdbc.sql("select id from lib_section where id in (:ids)").param("ids", ids)
-                .query(Long.class).list());
+    /** @return номер раздела → название его источника; раздела, которого в библиотеке нет, нет и в ответе */
+    public Map<Long, String> books(Collection<Long> ids) {
+        Map<Long, String> books = new HashMap<>();
+        jdbc.sql("""
+                        select section.id, source.title from lib_section section
+                        join lib_source source on source.id = section.source_id
+                        where section.id in (:ids)""")
+                .param("ids", ids)
+                .query((ResultSet row) -> {
+                    books.put(row.getLong(1), row.getString(2));
+                });
+        return books;
     }
 
     /** Узел — отдельный: своя страница ({@link Section#page}). */

@@ -28,8 +28,12 @@ public final class Markdown {
 
     /** Заголовок ATX; закрывающие {@code #} — только после пробела, иначе «Learn C#» потерял бы «#» (как в CommonMark). */
     public static final Pattern HEADING = Pattern.compile("^(#{1,6})\\s+(.+?)(?:\\s+#+)?\\s*$");
-    /** Начало и конец блока кода: строки внутри него — не заголовки. */
-    public static final Pattern FENCE = Pattern.compile("^\\s{0,3}(```|~~~)");
+    /**
+     * Начало и конец блока кода: строки внутри него — не заголовки. Блок бывает внутри пункта списка — с любым отступом
+     * и сразу после маркера («1. ```», §230): не увидеть такое начало — принять его конец за начало следующего. После
+     * {@code ```} на той же строке нет {@code `} — иначе это код в строке.
+     */
+    public static final Pattern FENCE = Pattern.compile("^\\s*(?:(?:[-*+]|\\d{1,9}[.)])\\s+)*(?:```[^`]*$|~~~)");
     private static final List<Extension> EXTENSIONS = List.of(TablesExtension.create(), FootnotesExtension.create());
     private static final Parser PARSER = Parser.builder().extensions(EXTENSIONS).build();
     private static final HtmlRenderer RENDERER = HtmlRenderer.builder().extensions(EXTENSIONS).build();
@@ -68,6 +72,17 @@ public final class Markdown {
      */
     public static final String ORIGIN_MARK = "<!-- source: %s -->";
     private static final Pattern ORIGIN = Pattern.compile("^<!--\\s*source:\\s*(https?://\\S+?)\\s*-->\\s*$");
+
+    /**
+     * Строка-пометка подтемы сразу под верхним заголовком: {@code <!-- subtopic: Part II -->} — раздел загружается в
+     * подтему источника с этим названием (§232). Ставит импорт части EPUB; в текст раздела не входит.
+     */
+    public static final Pattern SUBTOPIC = Pattern.compile("\\A<!-- subtopic: ([^\\n]*?) -->[ \\t]*(?:\\n|\\z)");
+
+    /** @return строка-пометка подтемы для текста под заголовком */
+    public static String subtopicMark(String title) {
+        return "<!-- subtopic: " + title + " -->";
+    }
 
     /** @return строка-пометка адреса страницы для текста под заголовком */
     public static String originMark(String url) {

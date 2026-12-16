@@ -3,7 +3,11 @@ package com.mindry.study;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.BiFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -14,10 +18,12 @@ import com.mindry.text.Markdown;
  * <ul>
  *   <li>{@link #outline} — текст → дерево для страницы темы: каждый заголовок — узел, текст под ним показывается
  *   как есть;</li>
- *   <li>{@link #libraryLine} — строка плана со ссылкой на раздел библиотеки (окно «Вставить из библиотеки»);</li>
+ *   <li>{@link #libraryLine} — строка плана со ссылкой на раздел библиотеки («Добавить в план»);</li>
  *   <li>{@link #pieces} — текст под заголовком → текст и блоки теории (§213);</li>
+ *   <li>{@link #withShortLinks}, {@link #withShownLinks} — строки-материалы при сохранении и в предпросмотре (§229);</li>
  *   <li>{@link #withPlanContext} — пометка плана у таких ссылок при показе;</li>
- *   <li>{@link #withTopLevel}, {@link #itemTitles} — уровни и пункты плана при сохранении.</li>
+ *   <li>{@link #withTopLevel}, {@link #itemTitles} — уровни и пункты плана при сохранении;</li>
+ *   <li>{@link #places}, {@link #withAdded} — места плана и вставка разделов источника («Добавить в план», §225).</li>
  * </ul>
  * <b>Пункт</b> — заголовок без вложенных заголовков, заголовки над ним — <b>группы</b> (технический проект §3б,
  * п. 2.1). Верхний уровень — {@code #} (решение владельца 14.12, §203). Постоянные номера пунктов хранятся отдельно от
@@ -39,17 +45,82 @@ public final class PlanText {
     /** Знаки, которые в названии раздела ломают ссылку Markdown {@code [название](адрес)}: экранируются. */
     private static final Pattern LINK_TEXT_SPECIAL = Pattern.compile("([\\\\\\[\\]])");
     /**
-     * Строка — только материал из библиотеки ({@link #libraryLine}): пункт списка или продолжение пункта выше, значок
-     * может не стоять, после ссылки — источник; в конце — перенос {@code \}.
+     * Строка — только материал из библиотеки ({@link #libraryLine}): пункт списка или продолжение пункта выше; значок и
+     * книга после ссылки — у строк до §229. Группы: 1 — отступ и маркер, 2 — название, 3 — номер раздела, 4 — текст после
+     * ссылки, 5 — перенос {@code \} в конце.
      */
-    private static final Pattern LIBRARY_LINE = Pattern.compile("^\\s*(?:[-*+]\\s+)?(?:📖\\s*)?" + SECTION_LINK_WHOLE.pattern()
-            + "(?:\\s*[—–-]\\s*(.*?))?\\s*\\\\?\\s*$");
+    private static final Pattern LIBRARY_LINE = Pattern.compile("^(\\s*(?:[-*+]\\s+)?)(?:📖\\s*)?" + SECTION_LINK_WHOLE.pattern()
+            + "(?:\\s*[—–-]\\s*(.*?))?\\s*(\\\\?)\\s*$");
     /** Перенос строки {@code \} в конце текста: строка-материал под ним ушла в блок. */
     private static final Pattern TRAILING_BREAK = Pattern.compile("\\\\\\s*$");
-    /** Значок материала из библиотеки в строке плана ({@link #libraryLine}). */
+    /** Значок материала из библиотеки в тексте плана: ставился до §229, пользователь мог вписать его сам. */
     public static final String LIBRARY_MARK = "📖";
 
+    /** Место «в конец плана» — вместо номера заголовка ({@link Place#number}). */
+    public static final int END = 0;
+
     private PlanText() {
+    }
+
+    /**
+     * Заголовок плана как место для новых разделов.
+     *
+     * @param number номер заголовка по порядку текста, с 1
+     * @param level  число {@code #}
+     * @param title  название без разметки
+     * @param item   пункт: вложенных заголовков нет; иначе — группа
+     */
+    public record Place(int number, int level, String title, boolean item) {
+    }
+
+    /** @return заголовки плана по порядку; пусто, если их нет */
+    public static List<Place> places(String plan) {
+        List<String> lines = lines(plan);
+        int[] levels = headingLevels(lines);
+        List<Place> places = new ArrayList<>();
+        for (int index = 0; index < levels.length; index++) {
+            if (levels[index] > 0) {
+                places.add(new Place(places.size() + 1, levels[index], Markdown.plainTitle(heading(lines.get(index))),
+                        isItem(levels, index)));
+            }
+        }
+        return places;
+    }
+
+    /**
+     * Вставляет кусок текста под заголовок плана.
+     *
+     * @param number   номер заголовка ({@link Place#number}); {@link #END} — в конец плана
+     * @param block    вставляемый текст
+     * @param material {@code true} — в конец текста самого заголовка, перед вложенными заголовками; {@code false} —
+     *                 после всего, что под ним
+     * @return новый текст плана
+     */
+    public static String withAdded(String plan, int number, String block, boolean material) {
+        List<String> lines = lines(plan);
+        int[] levels = headingLevels(lines);
+        int end = lines.size();
+        if (number != END) {
+            int heading = headingLine(levels, number);
+            end = heading + 1;
+            while (end < levels.length && (levels[end] == 0 || !material && levels[end] > levels[heading])) {
+                end++;
+            }
+        }
+        String before = String.join("\n", lines.subList(0, end)).stripTrailing();
+        String after = String.join("\n", lines.subList(end, lines.size())).strip();
+        return (before.isEmpty() ? "" : before + (material ? "\n" : "\n\n")) + block + (after.isEmpty() ? "" : "\n\n" + after);
+    }
+
+    /** @return номер строки заголовка {@code number} */
+    private static int headingLine(int[] levels, int number) {
+        int found = 0;
+        for (int index = 0; index < levels.length; index++) {
+            if (levels[index] > 0 && ++found == number) {
+                return index;
+            }
+        }
+        throw new IllegalArgumentException("Заголовка " + number + " в плане нет");
     }
 
     /**
@@ -57,9 +128,9 @@ public final class PlanText {
      *
      * @param sectionId номер раздела
      * @param title     название, как в тексте плана
-     * @param source    источник, как в тексте плана; может быть пустым
+     * @param note      текст после ссылки («— читать до стр. 10»; у строк до §229 — книга); может быть пустым
      */
-    public record Link(long sectionId, String title, String source) {
+    public record Link(long sectionId, String title, String note) {
     }
 
     /**
@@ -87,8 +158,7 @@ public final class PlanText {
             if (link != null && link.matches()) {
                 addText(pieces, TRAILING_BREAK.matcher(text).replaceFirst(""));
                 text.setLength(0);
-                pieces.add(new Piece(null, new Link(Long.parseLong(link.group(2)), Markdown.plainTitle(link.group(1)),
-                        link.group(3) == null ? "" : link.group(3).strip())));
+                pieces.add(new Piece(null, link(link)));
             } else {
                 text.append(line).append('\n');
             }
@@ -98,6 +168,81 @@ public final class PlanText {
         }
         addText(pieces, text.toString());
         return pieces;
+    }
+
+    /** @param line совпавшая строка ({@link #LIBRARY_LINE}) */
+    private static Link link(Matcher line) {
+        return new Link(Long.parseLong(line.group(3)), Markdown.plainTitle(line.group(2)),
+                line.group(4) == null ? "" : line.group(4).strip());
+    }
+
+    /**
+     * Что показать после названия раздела (§229): своё примечание пользователя; без него — книга, если под тем же
+     * заголовком есть разделы других книг: иначе их не различить.
+     *
+     * @param links все материалы под этим заголовком
+     * @param books номер раздела → его книга; раздела нет — он удалён
+     * @return текст; пусто — показывать нечего
+     */
+    public static String label(Link link, List<Link> links, Map<Long, String> books) {
+        String note = ownNote(link, books);
+        if (!note.isEmpty()) {
+            return note;
+        }
+        boolean several = links.stream().map(each -> books.get(each.sectionId())).filter(Objects::nonNull).distinct().count() > 1;
+        return several ? books.getOrDefault(link.sectionId(), "") : "";
+    }
+
+    /** @return текст после ссылки; название её книги (строки до §229) — не примечание */
+    private static String ownNote(Link link, Map<Long, String> books) {
+        return link.note().equals(books.get(link.sectionId())) ? "" : link.note();
+    }
+
+    /**
+     * Строки-материалы коротко — {@code - [Раздел](/sections/45)}: без значка и книги, которые ставились до §229; своё
+     * примечание остаётся. Число строк не меняется.
+     *
+     * @param books номер раздела → его книга
+     */
+    public static String withShortLinks(String plan, Map<Long, String> books) {
+        return withLabels(plan, (link, links) -> ownNote(link, books));
+    }
+
+    /** Строки-материалы так, как их показывает страница плана ({@link #label}), — для предпросмотра. */
+    public static String withShownLinks(String plan, Map<Long, String> books) {
+        return withLabels(plan, (link, links) -> label(link, links, books));
+    }
+
+    /** @param label текст после ссылки по ней и всем материалам под тем же заголовком */
+    private static String withLabels(String plan, BiFunction<Link, List<Link>, String> label) {
+        List<String> lines = new ArrayList<>(lines(plan));
+        int[] levels = headingLevels(lines);
+        Map<Integer, Matcher> found = new LinkedHashMap<>();      // строки-материалы под текущим заголовком
+        boolean inCode = false;
+        for (int index = 0; index < lines.size(); index++) {
+            if (levels[index] > 0) {
+                relabel(lines, found, label);
+                found.clear();
+            }
+            Matcher line = LIBRARY_LINE.matcher(lines.get(index));
+            if (!inCode && line.matches()) {
+                found.put(index, line);
+            }
+            if (FENCE.matcher(lines.get(index)).find()) {
+                inCode = !inCode;
+            }
+        }
+        relabel(lines, found, label);
+        return String.join("\n", lines);
+    }
+
+    private static void relabel(List<String> lines, Map<Integer, Matcher> found, BiFunction<Link, List<Link>, String> label) {
+        List<Link> links = found.values().stream().map(PlanText::link).toList();
+        found.forEach((index, line) -> {
+            String text = label.apply(link(line), links);
+            lines.set(index, line.group(1) + "[" + line.group(2) + "](/sections/" + line.group(3) + ")"
+                    + (text.isEmpty() ? "" : " — " + text) + line.group(5));
+        });
     }
 
     private static void addText(List<Piece> pieces, String text) {
@@ -131,17 +276,15 @@ public final class PlanText {
     }
 
     /**
-     * Строка плана — материал из библиотеки: {@code - 📖 [Название раздела](/sections/45) — Название источника}.
-     * Ссылка ведёт на страницу раздела приложения; название источника — потому что разделы разных книг называются
-     * одинаково («Introduction»).
+     * Строка плана — материал из библиотеки: {@code - [Название раздела](/sections/45)}. Ссылка ведёт на страницу
+     * раздела приложения; книгу страница плана берёт из библиотеки ({@link #label}, §229).
      *
      * @param title     название раздела
      * @param sectionId номер раздела
-     * @param source    название источника
      * @return строка списка Markdown без перевода строки
      */
-    public static String libraryLine(String title, long sectionId, String source) {
-        return "- " + LIBRARY_MARK + " [" + LINK_TEXT_SPECIAL.matcher(title).replaceAll("\\\\$1") + "](/sections/" + sectionId + ") — " + source;
+    public static String libraryLine(String title, long sectionId) {
+        return "- [" + LINK_TEXT_SPECIAL.matcher(title).replaceAll("\\\\$1") + "](/sections/" + sectionId + ")";
     }
 
     /**

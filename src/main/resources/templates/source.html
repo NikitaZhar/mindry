@@ -38,7 +38,8 @@
         </div>
         <p th:if="${outline.isEmpty()}" class="empty">Оглавление не загружено.</p>
         <p th:replace="~{fragments/unchecked :: line(${unchecked})}"></p>
-        <!-- data-reorder — строки переставляются мышью за ⠿ или с клавиатуры (app.js, §207). -->
+        <!-- data-reorder — строки переставляются мышью за ⠿ или с клавиатуры (app.js, §207).
+             Разделы подтемы — на её странице (§236). -->
         <ul th:unless="${outline.isEmpty()}" class="toc toc-main" data-reorder>
             <li th:each="node : ${outline}"
                 th:attr="data-section=${node.section().id()},data-move-url=@{/sections/{id}/move(id=${node.section().id()})}">

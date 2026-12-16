@@ -2,10 +2,14 @@ package com.mindry.study;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Map;
+
 import org.junit.jupiter.api.Test;
 
 /** Сохранённый текст плана {@link PlanText}: дерево, пункты и уровни, строки и пометки ссылок на библиотеку. */
 class PlanTextTest {
+
+    private static final Map<Long, String> BOOKS = Map.of(45L, "Boyarsky", 46L, "Mughal");
 
     @Test
     void outlineNestsSectionsByHeadingLevelAndKeepsTextUnderHeadingAsIs() {
@@ -31,9 +35,9 @@ class PlanTextTest {
     }
 
     @Test
-    void libraryLineLinksSectionPageWithSourceAndEscapesBrackets() {
-        assertThat(PlanText.libraryLine("Arrays [] and \\ paths", 45, "OCP Java SE 21"))
-                .isEqualTo("- 📖 [Arrays \\[\\] and \\\\ paths](/sections/45) — OCP Java SE 21");
+    void libraryLineLinksSectionPageAndEscapesBrackets() {
+        assertThat(PlanText.libraryLine("Arrays [] and \\ paths", 45))
+                .isEqualTo("- [Arrays \\[\\] and \\\\ paths](/sections/45)");
     }
 
     @Test
@@ -79,6 +83,49 @@ class PlanTextTest {
     }
 
     @Test
+    void savedLinksLoseMarkAndTheirBookButKeepOwnNote() {
+        // Книга переносом «\\» продолжает пункт; ссылка в коде и внутри строки не трогается.
+        String plan = """
+                # Списки
+                - Тема\\
+                  📖 [List](/sections/45) — Boyarsky\\
+                  📖 [Map](/sections/46) — Mughal
+                - 📖 [Set](/sections/45) — читать до стр. 10
+                - Теория: 📖 [List](/sections/45)
+                ```
+                - 📖 [List](/sections/45) — Boyarsky
+                ```""";
+
+        assertThat(PlanText.withShortLinks(plan, BOOKS)).isEqualTo("""
+                # Списки
+                - Тема\\
+                  [List](/sections/45)\\
+                  [Map](/sections/46)
+                - [Set](/sections/45) — читать до стр. 10
+                - Теория: 📖 [List](/sections/45)
+                ```
+                - 📖 [List](/sections/45) — Boyarsky
+                ```""");
+    }
+
+    @Test
+    void bookIsShownOnlyWhereOneItemHasSeveralBooks() {
+        assertThat(PlanText.withShownLinks("""
+                # Списки
+                - [List](/sections/45)
+                - [Map](/sections/46)
+                # Множества
+                - [Set](/sections/45)
+                - [Удалён](/sections/47)""", BOOKS)).isEqualTo("""
+                # Списки
+                - [List](/sections/45) — Boyarsky
+                - [Map](/sections/46) — Mughal
+                # Множества
+                - [Set](/sections/45)
+                - [Удалён](/sections/47)""");
+    }
+
+    @Test
     void libraryLinesAreSeparatedFromTextInOrder() {
         // Материал строкой списка и продолжением пункта (перенос «\\» над ним уходит); ссылка внутри строки и в коде — текст.
         assertThat(PlanText.pieces("""
@@ -95,5 +142,25 @@ class PlanTextTest {
                 new PlanText.Piece(null, new PlanText.Link(46, "Map", "")),
                 new PlanText.Piece("- **Теория** — [Set](/sections/47)\n```\n- 📖 [Код](/sections/48)\n```", null));
         assertThat(PlanText.pieces("\n")).isEmpty();
+    }
+
+    @Test
+    void placesAreHeadingsInOrderGroupsAndItems() {
+        assertThat(PlanText.places("Intro\n# 1. Java\n## 1.1 `Types`\ntext\n# 2. Maven")).containsExactly(
+                new PlanText.Place(1, 1, "1. Java", false), new PlanText.Place(2, 2, "1.1 Types", true),
+                new PlanText.Place(3, 1, "2. Maven", true));
+    }
+
+    @Test
+    void newItemsStandAfterEverythingUnderHeadingMaterialAfterItsOwnText() {
+        String plan = "# 1. Java\n- link\n\n## 1.1 Types\n- types\n\n# 2. Maven";
+
+        assertThat(PlanText.withAdded(plan, 1, "## New", false))
+                .isEqualTo("# 1. Java\n- link\n\n## 1.1 Types\n- types\n\n## New\n\n# 2. Maven");
+        assertThat(PlanText.withAdded(plan, 1, "- more", true))
+                .isEqualTo("# 1. Java\n- link\n- more\n\n## 1.1 Types\n- types\n\n# 2. Maven");
+        assertThat(PlanText.withAdded(plan, 3, "- pom", true)).isEqualTo(plan + "\n- pom");
+        assertThat(PlanText.withAdded(plan, PlanText.END, "# 3. Git", false)).isEqualTo(plan + "\n\n# 3. Git");
+        assertThat(PlanText.withAdded("", PlanText.END, "# 3. Git", false)).isEqualTo("# 3. Git");
     }
 }

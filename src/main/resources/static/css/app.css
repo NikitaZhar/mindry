@@ -36,9 +36,10 @@ a:hover { text-decoration: underline; }
 
 main { max-width: 880px; margin: 0 auto; padding: 24px 32px 48px; }
 
-.page-title { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-/* Кнопки страницы — одним рядом справа, не переносятся; длинный заголовок переносится сам (§160). */
-.page-title h1 { min-width: 0; }
+.page-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
+/* Кнопки страницы — одним рядом справа, не переносятся; длинный заголовок переносится сам (§160). Заголовку осталось
+   меньше 300 px — ряд кнопок целиком встаёт под ним (§228: пять кнопок закрывали заголовок). */
+.page-title h1 { flex: 1 1 300px; min-width: 0; }
 .page-title .actions { flex: none; flex-wrap: nowrap; }
 h1 { font-size: 28px; margin: 8px 0 16px; }
 h2 { font-size: 18px; margin: 28px 0 8px; }
@@ -315,6 +316,7 @@ details[open] > summary .repeat-icon { display: none; }
 .study-section > div { flex: 999 1 380px; min-width: 0; }
 .study-block { display: flex; align-items: center; gap: 12px; min-height: 42px; }
 .study-theory { flex: 1; min-width: 0; }
+.study-book { color: var(--muted); }
 .study-action { flex: 0 0 136px; color: var(--muted); font-size: 14px; }
 .study-action .study-date { color: var(--muted); text-decoration: underline dotted; }
 .study-action button { width: 110px; padding: 4px 8px; font-size: 14px; }
@@ -326,12 +328,9 @@ details[open] > summary .repeat-icon { display: none; }
 .library-mark { display: inline-block; margin-right: 4px; padding: 0 6px; border-radius: 4px; font-size: 0.8em;
     line-height: 1.6; background: #ddf4ff; color: var(--accent); }
 
-/* Окно «Вставить из библиотеки»: источники и оглавление — кнопки, похожие на ссылки; список прокручивается. */
-dialog.picker { width: min(720px, 96vw); }
-.picker-sources, .picker-tree { max-height: 60vh; overflow: auto; }
-.picker-tree h3 { margin: 12px 0 4px; }
-.picker-bar { display: flex; gap: 12px; align-items: center; }
-.picker-filter { flex: 1; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+/* Дерево разделов в окнах «Добавить» и «Добавить в план»: вложенные — по «▸». */
+.picker-tree { max-height: 60vh; overflow: auto; }
+.source-form .picker-filter { flex: 1; width: auto; margin: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
 .picker-list { list-style: none; margin: 0; padding-left: 0; }
 .picker-list .picker-list { display: none; padding-left: 20px; }
 /* Свёрнутое дерево (§111): вложенные видны у раскрытого раздела (open) или у раздела с совпадением поиска (found). */
@@ -346,6 +345,15 @@ dialog.picker { width: min(720px, 96vw); }
     color: var(--text); cursor: pointer; }
 .source-form .toc-item input { display: inline; width: auto; margin: 0; padding: 0; }
 .picker-list li.open > .picker-toggle, .picker-list li.found > .picker-toggle { transform: rotate(90deg); }
+/* Окно «Добавить в план» (§225, §226): слева разделы источника, справа тема и место в её плане. */
+dialog.plan-add { width: min(1000px, 96vw); }
+.plan-add-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+.plan-add-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-height: 36px; font-size: 14px; }
+.source-form .plan-add-bar select { display: inline-block; flex: 1; width: auto; margin: 0; }
+.source-form .plan-add-bar select[hidden] { display: none; }
+.plan-add-list { height: 50vh; margin: 8px 0; padding: 8px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+.source-form [data-add-places] .toc-item { display: flex; margin: 2px 0; }
+.in-plan::after { content: ' · уже в плане'; color: var(--muted); }
 button.link { background: none; border: none; padding: 2px 0; color: var(--accent); text-align: left; cursor: pointer; font: inherit; }
 button.link:hover { text-decoration: underline; }
 

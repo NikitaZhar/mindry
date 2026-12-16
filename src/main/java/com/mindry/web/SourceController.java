@@ -174,7 +174,8 @@ public class SourceController {
             return pages.convert(id, form.getAddress());
         }
         if (form.isEpub()) {
-            return fragments.convertEpub(id, form.getFile().getBytes(), form.getTocItem());
+            return fragments.convertEpub(id, form.getFile().getBytes(), form.getTocItem(),
+                    form.getParentId() == null);
         }
         if (!form.getTocItem().isEmpty()) {
             return fragments.convertPdfEntry(id, form.getFile().getBytes(), form.getTocItem().getFirst());

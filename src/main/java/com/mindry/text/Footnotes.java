@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
 public final class Footnotes {
 
     private static final Pattern HEADING = Pattern.compile("^(#{1,6})\\s+\\S.*$");
-    private static final Pattern FENCE = Pattern.compile("^\\s{0,3}(```|~~~)");
+    private static final Pattern FENCE = Markdown.FENCE;
     private static final Pattern DEFINITION = Pattern.compile("^\\[\\^([^\\]\\s]+)\\]:\\s?(.*)$");
     private static final Pattern REFERENCE = Pattern.compile("\\[\\^([^\\]\\s]+)\\](?!:)");
 

@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
@@ -36,6 +37,11 @@ public class FragmentService {
     private static final String KEY = "\\d{1,4}(\\.\\d{1,4})*";
     private static final String UNTITLED = "(без названия)";
     private static final String NOT_CHOSEN = "Выберите пункт оглавления";
+    /**
+     * Знаков в одном пункте EPUB: он становится одной страницей с её текстом в окне «Изменить». Самая большая глава книг
+     * владельца — 335 тысяч; часть Mughal целиком — 4 миллиона, и браузер на такой странице не отвечает (§230).
+     */
+    static final int MAX_EPUB_CHARS = 600_000;
 
     private final SourceRepository sources;
     private final AssetRepository assets;
@@ -124,7 +130,7 @@ public class FragmentService {
      */
     public List<TocEntry> pdfContents(byte[] pdf) {
         try {
-            return entries(Contents.read(pdf).entries(), "", Contents.Entry::title, Contents.Entry::children);
+            return entries(Contents.read(pdf).entries(), "", Contents.Entry::title, Contents.Entry::children, entry -> false);
         } catch (IOException unreadable) {
             throw new ImportException("Файл не читается как PDF: " + unreadable.getMessage(), unreadable);
         }
@@ -137,7 +143,8 @@ public class FragmentService {
      */
     public List<TocEntry> epubContents(byte[] epub) {
         try {
-            return entries(EpubBook.read(epub).contents(), "", EpubBook.Entry::title, EpubBook.Entry::children);
+            EpubBook book = EpubBook.read(epub);
+            return entries(book.contents(), "", EpubBook.Entry::title, EpubBook.Entry::children, book::isPart);
         } catch (IOException unreadable) {
             throw new ImportException("Файл не читается как EPUB: " + unreadable.getMessage(), unreadable);
         } catch (IllegalArgumentException wrong) {
@@ -150,13 +157,15 @@ public class FragmentService {
      * @param epub     содержимое файла EPUB
      * @param tocItems отмеченные пункты оглавления ({@link TocEntry#key}) по порядку книги, подряд или нет; пункт
      *                 внутри другого отмеченного отдельно не берётся — он уже в его тексте
+     * @param subtopics глава из части книги — с пометкой её подтемы ({@link Markdown#subtopicMark}, §232); {@code false} —
+     *                  без неё: место выбрал пользователь
      * @return текст Markdown пунктов подряд, каждый — со всем под ним и под своим верхним заголовком
      *         ({@link Markdown#underOneHeading}), с рисунками {@code /assets/N}
      * @throws SourceNotFoundException если источника нет
-     * @throws ImportException         если файл не EPUB, пункты не выбраны, пункта нет или у него нет текста; рисунки
-     *                                 тогда не сохраняются
+     * @throws ImportException         если файл не EPUB, пункты не выбраны, пункта нет, у него нет текста или его
+     *                                 слишком много ({@link #MAX_EPUB_CHARS}); рисунки тогда не сохраняются
      */
-    public String convertEpub(long sourceId, byte[] epub, List<String> tocItems) {
+    public String convertEpub(long sourceId, byte[] epub, List<String> tocItems, boolean subtopics) {
         sources.findById(sourceId).orElseThrow(() -> new SourceNotFoundException(sourceId));
         List<List<Integer>> paths = outermost(tocItems.stream().map(FragmentService::path).toList());
         if (paths.isEmpty()) {
@@ -166,12 +175,18 @@ public class FragmentService {
             EpubBook book = EpubBook.read(epub);
             // Сначала все пункты, потом рисунки в базу: пункт с ошибкой не оставляет рисунков предыдущих.
             List<EpubBook.Fragment> fragments = new ArrayList<>();
+            List<String> converted = new ArrayList<>();
             for (List<Integer> path : paths) {
-                fragments.add(book.fragment(path));
+                EpubBook.Fragment fragment = book.fragment(path);
+                fragments.add(fragment);
+                String markdown = converted(fragment);
+                converted.add(book.partOf(path).map(part -> chapterOfPart(markdown, fragment.title(), subtopics ? part : null))
+                        .orElse(markdown));
             }
             List<String> texts = new ArrayList<>();
             int saved = 0;
-            for (EpubBook.Fragment fragment : fragments) {
+            for (int item = 0; item < fragments.size(); item++) {
+                EpubBook.Fragment fragment = fragments.get(item);
                 // Номера рисунков — сквозные по всем пунктам: адрес рисунка не повторяется в одном узле (V2, unique).
                 int before = saved;
                 List<EpubBook.Picture> found = fragment.pictures();
@@ -180,8 +195,7 @@ public class FragmentService {
                                 found.get(index).type(), found.get(index).data()))
                         .toList();
                 saved += pictures.size();
-                String markdown = Markdown.underOneHeading(HtmlMarkdown.convert(fragment.html()), named(fragment.title()));
-                texts.add(withPictures(sourceId, markdown, pictures, EpubBook.FIGURE_LINK));
+                texts.add(withPictures(sourceId, converted.get(item), pictures, EpubBook.FIGURE_LINK));
             }
             return String.join("\n\n", texts);
         } catch (IOException unreadable) {
@@ -189,6 +203,33 @@ public class FragmentService {
         } catch (IllegalArgumentException wrong) {
             throw new ImportException(wrong.getMessage(), wrong);
         }
+    }
+
+    /**
+     * @return текст пункта под одним верхним заголовком
+     * @throws ImportException если знаков больше {@link #MAX_EPUB_CHARS}
+     */
+    private static String converted(EpubBook.Fragment fragment) {
+        String title = named(fragment.title());
+        String markdown = Markdown.underOneHeading(HtmlMarkdown.convert(fragment.html()), title);
+        if (markdown.length() > MAX_EPUB_CHARS) {
+            throw new ImportException("«" + title + "» — слишком много текста для одной страницы ("
+                    + markdown.length() / 1000 + " тысяч знаков, можно " + MAX_EPUB_CHARS / 1000
+                    + "). Отметьте вместо него главы внутри");
+        }
+        return markdown;
+    }
+
+    /**
+     * Глава из части книги (§232): название — из оглавления, где у него номер впереди («5. Object-Oriented Programming»; в
+     * тексте Mughal номер — после названия).
+     *
+     * @param part подтема; {@code null} — без пометки
+     */
+    private static String chapterOfPart(String markdown, String title, String part) {
+        int end = markdown.indexOf('\n');
+        return "# " + named(title) + (part == null ? "" : "\n\n" + Markdown.subtopicMark(named(part)))
+                + (end < 0 ? "" : markdown.substring(end));
     }
 
     /** @return пункты без тех, что лежат внутри другого отмеченного */
@@ -207,17 +248,18 @@ public class FragmentService {
     /**
      * @param title    название пункта книги
      * @param children вложенные пункты книги
+     * @param part     пункт — часть, группа глав
      * @return пункты оглавления книги (EPUB или PDF) с ключами: номер на каждом уровне через точку; пустое название —
      *         «(без названия)»
      */
     private static <T> List<TocEntry> entries(List<T> entries, String prefix, Function<T, String> title,
-            Function<T, List<T>> children) {
+            Function<T, List<T>> children, Predicate<T> part) {
         List<TocEntry> result = new ArrayList<>();
         for (int index = 0; index < entries.size(); index++) {
             T entry = entries.get(index);
             String key = prefix.isEmpty() ? String.valueOf(index) : prefix + "." + index;
             result.add(new TocEntry(named(title.apply(entry)), key,
-                    entries(children.apply(entry), key, title, children)));
+                    entries(children.apply(entry), key, title, children, part), part.test(entry)));
         }
         return result;
     }

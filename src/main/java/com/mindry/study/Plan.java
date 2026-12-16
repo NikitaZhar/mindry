@@ -51,10 +51,16 @@ public record Plan(String leadingHtml, List<Item> items) {
     /**
      * Блок теории — раздел библиотеки, на который ссылается план; вопросы — этого раздела (решение владельца 15.12, §213).
      *
-     * @param link   ссылка в тексте плана: раздел, название, источник
-     * @param exists раздел в библиотеке есть; нет — удалён
-     * @param quiz   его вопросы на сегодня
+     * @param link  ссылка в тексте плана: раздел, название, примечание
+     * @param book  книга раздела; {@code null} — раздел удалён
+     * @param label текст после названия ({@link PlanText#label}); может быть пустым
+     * @param quiz  его вопросы на сегодня
      */
-    public record Block(PlanText.Link link, boolean exists, BlockState quiz) {
+    public record Block(PlanText.Link link, String book, String label, BlockState quiz) {
+
+        /** @return раздел в библиотеке есть; нет — удалён */
+        public boolean exists() {
+            return book != null;
+        }
     }
 }

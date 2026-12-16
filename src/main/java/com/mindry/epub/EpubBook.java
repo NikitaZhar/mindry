@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -81,6 +82,8 @@ public final class EpubBook {
     private static final String TEXT_TAGS = "p, h1, h2, h3, h4, h5, h6, li, pre";
     private static final String FIXED_LAYOUT = "pre-paginated";
     private static final String UNKNOWN_TYPE = "application/octet-stream";
+    /** Больше знаков в файле пункта — это уже его текст, а не титул части ({@link #isPart}); у Mughal — около 50. */
+    private static final int MAX_TITLE_PAGE_CHARS = 1000;
     /**
      * Пустой элемент XHTML, записанный как XML ({@code <a id="x"/>}, {@code <span/>}): разбор HTML считает его
      * открытым, и следующий текст попал бы внутрь — пишется парой {@code <a id="x"></a>}. Пустые элементы HTML
@@ -153,6 +156,47 @@ public final class EpubBook {
         return new IllegalArgumentException("EPUB постраничный (картинки страниц, собран из PDF) — загрузите PDF");
     }
 
+    /**
+     * Часть книги — группа глав (§232): вложенные пункты лежат в других файлах, чем она, а у самой — только титул. У главы
+     * вложенные — её разделы: места в том же файле.
+     *
+     * @param entry пункт оглавления этой книги
+     */
+    public boolean isPart(Entry entry) {
+        Target own = entry.target();
+        List<Target> below = entry.children().stream().map(Entry::target).toList();
+        if (below.isEmpty() || below.stream().anyMatch(target -> target == null || own != null && target.path().equals(own.path()))) {
+            return false;
+        }
+        if (own == null) {
+            return below.stream().map(Target::path).distinct().count() > 1;
+        }
+        String html = texts.get(own.path());
+        return html == null || parse(html).text().length() <= MAX_TITLE_PAGE_CHARS;
+    }
+
+    /** @return название ближайшей части ({@link #isPart}), в которой лежит пункт; пусто — он не в части */
+    public Optional<String> partOf(List<Integer> path) {
+        String part = null;
+        List<Entry> level = contents;
+        for (int index : path.subList(0, path.size() - 1)) {
+            if (index >= level.size()) {
+                return Optional.empty();
+            }
+            Entry entry = level.get(index);
+            if (isPart(entry)) {
+                part = entry.title();
+            }
+            level = entry.children();
+        }
+        return Optional.ofNullable(part);
+    }
+
+    /** @return тело файла книги */
+    private static Element parse(String html) {
+        return Jsoup.parse(SELF_CLOSING.matcher(html).replaceAll("<$1$2></$1>")).body();
+    }
+
     /** @return пункты оглавления верхнего уровня */
     public List<Entry> contents() {
         return contents;
@@ -203,7 +247,7 @@ public final class EpubBook {
             if (html == null) {
                 continue;
             }
-            Element body = Jsoup.parse(SELF_CLOSING.matcher(html).replaceAll("<$1$2></$1>")).body();
+            Element body = parse(html);
             if (file == first && start.anchor() != null) {
                 cutBefore(body, start.anchor());
             }

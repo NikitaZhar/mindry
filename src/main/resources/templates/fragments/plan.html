@@ -57,9 +57,13 @@
             <th:block th:each="part : ${section.parts()}">
                 <div class="plan-text" th:if="${part.html() != null}" th:utext="${part.html()}"></div>
                 <div class="study-block" th:if="${part.block() != null}" th:with="block=${part.block()}, quiz=${part.block().quiz()}">
-                    <a class="study-theory" th:if="${block.exists()}" th:text="${block.link().title()}" th:title="${block.link().source()}"
-                       th:href="@{/sections/{id}(id=${block.link().sectionId()},plan=${topicId},from=${block.link().sectionId()})}">Using the List Interface</a>
-                    <span class="study-theory" th:unless="${block.exists()}"><span th:text="${block.link().title()}">Раздел</span> <em>(раздел удалён)</em></span>
+                    <!-- Книга — подсказкой; рядом с названием — когда в пункте разделы разных книг (§229). -->
+                    <span class="study-theory">
+                        <a th:if="${block.exists()}" th:text="${block.link().title()}" th:title="${block.book()}"
+                           th:href="@{/sections/{id}(id=${block.link().sectionId()},plan=${topicId},from=${block.link().sectionId()})}">Using the List Interface</a>
+                        <th:block th:unless="${block.exists()}"><span th:text="${block.link().title()}">Раздел</span> <em>(раздел удалён)</em></th:block>
+                        <span class="study-book" th:unless="${block.label().isEmpty()}" th:text="${'— ' + block.label()}">— Boyarsky</span>
+                    </span>
                     <span class="study-action" th:if="${block.exists()}">
                         <button type="button" th:if="${quiz.toRepeat() or quiz.toLearn()}" th:classappend="${quiz.toLearn()} ? 'secondary'"
                                 th:text="${quiz.toRepeat()} ? 'Повторить' : 'Учить'"

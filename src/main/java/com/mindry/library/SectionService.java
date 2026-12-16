@@ -1,6 +1,7 @@
 package com.mindry.library;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -265,9 +266,9 @@ public class SectionService {
                 .filter(child -> hasTextIn(all, child.id())).toList();
     }
 
-    /** @return те из номеров разделов, что есть в библиотеке; пусто, если номеров нет */
-    public Set<Long> existing(java.util.Collection<Long> ids) {
-        return ids.isEmpty() ? Set.of() : sections.existing(ids);
+    /** @return номер раздела → название его источника — для тех из номеров, что есть в библиотеке */
+    public Map<Long, String> books(Collection<Long> ids) {
+        return ids.isEmpty() ? Map.of() : sections.books(ids);
     }
 
     /**
@@ -471,7 +472,9 @@ public class SectionService {
 
     /**
      * Сохраняет узел из окна «Изменить». Первый заголовок — название узла, текст под ним — его текст; более мелкие
-     * заголовки — заголовки внутри текста: прежние удаляются, новые создаются по тексту (вид — раздел текста).
+     * заголовки — заголовки внутри текста: заголовок с прежним названием сохраняет номер — ссылки на него из плана
+     * остаются рабочими, даже если его переставили или сменили ему уровень (§224); остальные прежние удаляются, новые
+     * создаются (вид — раздел текста). Переименованный заголовок — новый.
      * Отдельные узлы под ним не меняются. Вид и адрес самого узла не меняются. Рисунки переходят в те разделы, где на
      * них ссылка; рисунки без ссылки удаляются. Всё — одной транзакцией.
      *
@@ -494,14 +497,20 @@ public class SectionService {
             List<Long> subtree = new ArrayList<>(List.of(id));
             children.forEach(child -> collectIds(child, subtree));
             assets.detach(subtree);
-            children.forEach(child -> sections.delete(child.section().id()));
             Markdown.Part root = parts.getFirst();
             sections.updateText(id, root.title(), root.markdown(), Markdown.toHtml(root.markdown()));
             attachImages(sourceId, id, root.markdown());
-            saveParts(sourceId, id, parts.subList(1, parts.size()));
+            List<Section> before = new ArrayList<>();
+            children.forEach(child -> collectSections(child, before));
+            saveParts(sourceId, id, parts.subList(1, parts.size()), before);
             assets.deleteDrafts(sourceId);
         });
         events.publishEvent(new SectionsChanged(sourceId));
+    }
+
+    private static void collectSections(OutlineNode node, List<Section> found) {
+        found.add(node.section());
+        node.children().forEach(child -> collectSections(child, found));
     }
 
     private static void collectIds(OutlineNode node, List<Long> ids) {
@@ -578,10 +587,18 @@ public class SectionService {
                 merge(new Children(sourceId, parentId, below), drafts, true, newText);
             } else {
                 List<Draft> added = new ArrayList<>();
+                Map<String, Long> subtopics = new HashMap<>();
                 for (int index = 0; index < drafts.size(); index++) {
                     DuplicateSection duplicate = loaded.found().get(index);
                     if (duplicate == null) {
-                        added.add(drafts.get(index));
+                        Draft draft = drafts.get(index);
+                        if (parent == null && draft.subtopic() != null) {
+                            long subtopic = subtopics.computeIfAbsent(normalTitle(draft.subtopic()),
+                                    key -> subtopic(sourceId, all, draft.subtopic()));
+                            merge(new Children(sourceId, subtopic, List.of()), List.of(draft), true, false);
+                        } else {
+                            added.add(draft);
+                        }
                     } else {
                         Section existing = duplicate.section();
                         merge(new Children(sourceId, existing.position().parentId(),
@@ -595,6 +612,19 @@ public class SectionService {
             assets.deleteDrafts(sourceId);
         });
         events.publishEvent(new SectionsChanged(sourceId));
+    }
+
+    /** @return номер подтемы верхнего уровня с этим названием; её нет — создаётся последней (часть книги, §232) */
+    private long subtopic(long sourceId, List<Section> all, String title) {
+        return findSubtopic(all, title).map(Section::id).orElseGet(() -> sections.insert(
+                new SectionPosition(sourceId, null, sections.nextOrd(sourceId, null)),
+                new SectionHeading(SectionKind.PART, title, PART_ADDRESS + UUID.randomUUID()), new SectionNotes(null), null));
+    }
+
+    private static Optional<Section> findSubtopic(List<Section> all, String title) {
+        return all.stream().filter(section -> section.heading().kind() == SectionKind.PART
+                && section.position().parentId() == null
+                && normalTitle(section.heading().title()).equals(normalTitle(title))).findFirst();
     }
 
     /**
@@ -666,7 +696,7 @@ public class SectionService {
      * Разделы источника с теми же названиями, что у верхних заголовков текста (§208), — по всему источнику: сначала
      * раздел в том же месте, потом — в любом. Один раздел не сопоставляется дважды («Summary» двух глав при одном
      * «Summary» в источнике: второй — новый). Только разделы со своей страницей: заголовки внутри чужого текста не
-     * сверяются.
+     * сверяются. Глава части книги (§232) не сверяется с разделами других подтем: «Foreword» есть в каждой части.
      *
      * @param starts строка каждого верхнего заголовка в загружаемом тексте и строка после последней ({@link #starts})
      * @return номер заголовка в тексте → совпавший раздел; по порядку текста
@@ -677,11 +707,15 @@ public class SectionService {
         Set<Long> used = new HashSet<>();
         for (int index = 0; index < drafts.size(); index++) {
             String title = normalTitle(drafts.get(index).part().title());
+            String subtopic = parentId == null ? drafts.get(index).subtopic() : null;
+            Long place = subtopic == null ? parentId : findSubtopic(all, subtopic).map(Section::id).orElse(null);
             Optional<Section> existing = all.stream()
                     .filter(section -> section.page() && !used.contains(section.id())
-                            && normalTitle(section.heading().title()).equals(title))
+                            && normalTitle(section.heading().title()).equals(title)
+                            && (subtopic == null || section.position().parentId() == null
+                                    || section.position().parentId().equals(place)))
                     .sorted(Comparator.comparingLong(Section::id))
-                    .min(Comparator.comparing(section -> !Objects.equals(section.position().parentId(), parentId)));
+                    .min(Comparator.comparing(section -> !Objects.equals(section.position().parentId(), place)));
             if (existing.isPresent()) {
                 used.add(existing.get().id());
                 found.put(index, duplicate(existing.get(), all, starts.get(index), starts.get(index + 1)));
@@ -722,8 +756,9 @@ public class SectionService {
      *
      * @param part     заголовок и текст под ним
      * @param children вложенные части
+     * @param subtopic подтема, в которую загружается верхняя часть ({@link Markdown#SUBTOPIC}); {@code null} — нет
      */
-    private record Draft(Markdown.Part part, List<Draft> children) {
+    private record Draft(Markdown.Part part, List<Draft> children, String subtopic) {
     }
 
     /** @return части деревом: родитель части — последняя часть уровнем выше */
@@ -731,10 +766,14 @@ public class SectionService {
         List<Draft> roots = new ArrayList<>();
         List<Draft> open = new ArrayList<>();
         for (Markdown.Part part : parts) {
-            Draft draft = new Draft(part, new ArrayList<>());
             while (open.size() > part.depth()) {
                 open.removeLast();
             }
+            java.util.regex.Matcher mark = Markdown.SUBTOPIC.matcher(part.markdown());
+            Draft draft = open.isEmpty() && mark.find()
+                    ? new Draft(new Markdown.Part(part.title(), part.depth(), part.markdown().substring(mark.end()).strip(),
+                            part.origin()), new ArrayList<>(), mark.group(1))
+                    : new Draft(part, new ArrayList<>(), null);
             // Пропущенный уровень (за «#» сразу «###») — часть встаёт под последнюю открытую.
             (open.isEmpty() ? roots : open.getLast().children()).add(draft);
             open.add(draft);
@@ -856,8 +895,12 @@ public class SectionService {
      * Заголовки внутри текста узла {@code rootId} (окно «Изменить») по порядку; родитель раздела — последний раздел
      * уровнем выше. Черновые рисунки фрагмента, на которые ссылается текст раздела, отдаются разделу; остальные
      * черновые рисунки источника удаляются.
+     *
+     * @param before прежние заголовки внутри текста узла по порядку: совпавший по названию обновляется, остальные
+     *               удаляются — последними, когда совпавшие под ними уже перенесены (удаление уносит всё, что ниже)
      */
-    private void saveParts(long sourceId, long rootId, List<Markdown.Part> parts) {
+    private void saveParts(long sourceId, long rootId, List<Markdown.Part> parts, List<Section> before) {
+        List<Section> unused = new ArrayList<>(before);
         // Глубина части — от узла: его заголовки начинаются с глубины 1.
         Long[] lastAtDepth = new Long[Markdown.SECTION_LEVELS + 1];
         lastAtDepth[0] = rootId;
@@ -870,18 +913,41 @@ public class SectionService {
             // Порядок — после разделов, что уже есть у родителя.
             Long parent = parentId;
             int ord = nextOrd.compute(parentId, (key, last) -> last == null ? sections.nextOrd(sourceId, parent) : last + 1);
-            // Адрес — страница, из которой текст («Открыть оригинал»), иначе служебный.
-            String address = part.origin() != null ? part.origin() : TEXT_ADDRESS + UUID.randomUUID();
-            SectionHeading heading = new SectionHeading(SectionKind.TEXT, part.title(), address);
-            long id = sections.insert(new SectionPosition(sourceId, parentId, ord), heading,
-                    new SectionNotes(null), Markdown.toHtml(part.markdown()));
-            sections.updateMarkdown(id, part.markdown());
-            sections.markInline(id);
+            Section same = unused.stream()
+                    .filter(section -> normalTitle(section.heading().title()).equals(normalTitle(part.title())))
+                    .findFirst().orElse(null);
+            long id;
+            if (same != null) {
+                unused.remove(same);
+                id = same.id();
+                updateInline(same, parent, ord, part);
+            } else {
+                // Адрес — страница, из которой текст («Открыть оригинал»), иначе служебный.
+                String address = part.origin() != null ? part.origin() : TEXT_ADDRESS + UUID.randomUUID();
+                SectionHeading heading = new SectionHeading(SectionKind.TEXT, part.title(), address);
+                id = sections.insert(new SectionPosition(sourceId, parentId, ord), heading,
+                        new SectionNotes(null), Markdown.toHtml(part.markdown()));
+                sections.updateMarkdown(id, part.markdown());
+                sections.markInline(id);
+            }
             attachImages(sourceId, id, part.markdown());
             lastAtDepth[part.depth()] = id;
             for (int deeper = part.depth() + 1; deeper < lastAtDepth.length; deeper++) {
                 lastAtDepth[deeper] = null;
             }
+        }
+        unused.forEach(section -> sections.delete(section.id()));
+    }
+
+    /** Заголовок внутри текста {@code section} остаётся собой (§224): новое место, название и текст — из {@code part}. */
+    private void updateInline(Section section, long parentId, int ord, Markdown.Part part) {
+        if (!Objects.equals(section.position().parentId(), parentId)) {
+            sections.updateParent(section.id(), parentId);
+        }
+        sections.updateNode(section.id(), part.title(), ord, false,
+                new SectionRepository.SectionText(part.markdown(), Markdown.toHtml(part.markdown())));
+        if (part.origin() != null && section.heading().kind() == SectionKind.TEXT) {
+            sections.updateAddress(section.id(), part.origin());
         }
     }
 

@@ -9,6 +9,7 @@ import java.util.List;
  * @param title    название, как в книге
  * @param key      номера пункта на каждом уровне, с 0, через точку ({@code 3.1}); уходит с формой ({@code tocItem})
  * @param children вложенные пункты
+ * @param part     часть EPUB — группа глав (§232): сама не импортируется, отметка — на всех её главах
  */
-public record TocEntry(String title, String key, List<TocEntry> children) {
+public record TocEntry(String title, String key, List<TocEntry> children, boolean part) {
 }

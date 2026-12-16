@@ -1,5 +1,6 @@
 package com.mindry.web;
 
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -7,10 +8,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
 
-import com.mindry.library.Source;
-import com.mindry.library.SourceService;
 import com.mindry.study.PlanService;
 import com.mindry.study.Topic;
 import com.mindry.study.TopicForm;
@@ -21,8 +22,7 @@ import jakarta.validation.Valid;
 /**
  * Раздел «Обучение»: страница {@code /study} — темы по алфавиту и окно «Добавить»;
  * страница темы {@code /study/topics/{id}} — план, его правка в редакторе Markdown, изменение и
- * удаление темы с подтверждением; {@code /study/library/{sourceId}} — оглавление источника для окна «Вставить из
- * библиотеки» редактора плана (кусок HTML, его подставляет {@code app.js}).
+ * удаление темы с подтверждением. Разделы библиотеки в план добавляет {@link PlanAddController}.
  * Неизвестный номер — ответ 404.
  * После сохранения — переход (Post/Redirect/Get); при ошибке в форме страница возвращается с открытым окном.
  */
@@ -33,12 +33,10 @@ public class StudyController {
 
     private final TopicService topics;
     private final PlanService plans;
-    private final SourceService sources;
 
-    public StudyController(TopicService topics, PlanService plans, SourceService sources) {
+    public StudyController(TopicService topics, PlanService plans) {
         this.topics = topics;
         this.plans = plans;
-        this.sources = sources;
     }
 
     @GetMapping("/study")
@@ -84,16 +82,11 @@ public class StudyController {
         return "redirect:/study/topics/" + id;
     }
 
-    /**
-     * Оглавление источника для окна «Вставить из библиотеки»: фрагмент {@code tree} шаблона {@code fragments/picker}
-     * (имя вида «шаблон :: фрагмент» — Thymeleaf отдаёт только этот кусок страницы). Неизвестный источник — 404.
-     */
-    @GetMapping("/study/library/{sourceId}")
-    public String libraryChoices(@PathVariable long sourceId, Model model) {
-        Source source = sources.get(sourceId);
-        model.addAttribute("sourceTitle", source.card().title());
-        model.addAttribute("choices", plans.libraryChoices(source));
-        return "fragments/picker :: tree";
+    /** Предпросмотр текста плана в редакторе: тело запроса — текст, ответ — очищенный HTML. */
+    @PostMapping(value = "/study/plan/preview", consumes = MediaType.TEXT_PLAIN_VALUE, produces = "text/html;charset=UTF-8")
+    @ResponseBody
+    public String preview(@RequestBody String markdown) {
+        return plans.preview(markdown);
     }
 
     /** Удаляет тему после подтверждения в окне и возвращает в «Обучение». */
@@ -119,7 +112,6 @@ public class StudyController {
     private String renderTopic(Topic topic, String savedPlan, Model model, String openDialog) {
         model.addAttribute("topic", topic);
         model.addAttribute("plan", plans.plan(topic.id(), savedPlan));
-        model.addAttribute("libraryGroups", sources.groupedByTechnology());
         if (openDialog != null || !model.containsAttribute("openDialog")) {
             model.addAttribute("openDialog", openDialog);
         }

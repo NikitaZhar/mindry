@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--
+  «Добавить в план» (§225–§228) — страница раздела; «Добавить из библиотеки» — страница плана.
+  add-button, add-window — кнопка и пустое окно; при открытии app.js подставляет в окно content с сервера (PlanAddController), при
+  выборе темы — places (места в её плане). notice — почему разделы не добавлены (flash-атрибут);
+  добавлены — сообщения нет (§227). Имена фрагментов — не
+  имена тегов: «:: form» в Thymeleaf нашло бы и сам тег form.
+-->
+<button th:fragment="add-button" type="button" class="secondary" data-plan-add="plan-add-dialog">Добавить в план</button>
+
+<dialog th:fragment="add-window(url)" id="plan-add-dialog" class="plan-add"
+        th:attr="data-url=${url}">
+</dialog>
+
+<th:block th:fragment="notice">
+    <p class="error" th:if="${planProblem != null}" th:text="${planProblem}">План изменился</p>
+</th:block>
+
+<div th:fragment="content">
+    <h2 th:text="${groups == null} ? 'Добавить в план' : 'Добавить из библиотеки'">Добавить в план</h2>
+    <p class="empty" th:if="${topics.isEmpty()}">Тем обучения пока нет. <a th:href="@{/study}">Создать тему</a></p>
+    <form method="post" class="source-form" th:unless="${topics.isEmpty()}">
+        <input type="hidden" name="source" th:value="${source.id()}" th:if="${groups == null}">
+        <input type="hidden" name="section" th:value="${section}" th:if="${section != null}">
+        <!-- Отмеченные разделы одним полем: собирает app.js. -->
+        <input type="hidden" name="sections">
+        <div class="plan-add-columns">
+            <div>
+                <div class="plan-add-bar">
+                    <strong>Что</strong>
+                    <!-- Из плана — выбор источника; его разделы приходят с сервера (data-tree). -->
+                    <select name="source" aria-label="Источник" th:unless="${groups == null}" data-add-source>
+                        <optgroup th:each="group : ${groups}" th:label="${group.technology()}">
+                            <option th:each="source : ${group.sources()}" th:text="${source.card().title()}" th:value="${source.id()}"
+                                    th:attr="data-tree=@{/study/add/tree(source=${source.id()})}">Mughal</option>
+                        </optgroup>
+                    </select>
+                </div>
+                <div class="plan-add-bar">
+                    <input type="search" class="picker-filter" placeholder="Найти раздел…" aria-label="Найти раздел" data-add-filter>
+                    <button type="button" class="link" data-check-none>снять</button>
+                </div>
+                <div class="toc-tree plan-add-list" data-add-tree>
+                    <ul th:replace="~{fragments/plan-add :: nodes(${nodes})}"></ul>
+                </div>
+                <div class="plan-add-bar">
+                    <button type="button" class="link" data-uncheck-same hidden>снять все «Summary»</button>
+                </div>
+            </div>
+            <div>
+                <div class="plan-add-bar">
+                    <strong>Куда</strong>
+                    <span th:unless="${groups == null}" th:text="${topics[0].title()}">Java 21</span>
+                    <select data-add-topic aria-label="Тема" th:attr="hidden=${groups == null ? null : 'hidden'}">
+                        <option th:each="topic : ${topics}" th:text="${topic.title()}"
+                                th:attr="data-places=@{/study/topics/{id}/places(id=${topic.id()})},data-action=@{/study/topics/{id}/add(id=${topic.id()})}"
+                                th:value="${topic.id()}">Java 21</option>
+                    </select>
+                </div>
+                <div class="plan-add-list" data-add-places></div>
+                <div class="plan-add-bar" role="radiogroup" aria-label="Как">
+                    <label class="toc-item"><input type="radio" name="material" value="false" checked> Новым пунктом</label>
+                    <label class="toc-item"><input type="radio" name="material" value="true"> Материалом к пункту</label>
+                </div>
+            </div>
+        </div>
+        <div class="actions">
+            <button type="submit" disabled>Добавить</button>
+            <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>
+        </div>
+    </form>
+</div>
+
+<!-- Разделы источника без подразделов (PlanOutline): флажок с номером раздела; tree свёрнуто, как в других окнах (picker-list). -->
+<ul th:fragment="nodes(nodes)" th:unless="${nodes.isEmpty()}" class="picker-list">
+    <li th:each="node : ${nodes}" th:attr="data-node=${node.section().id()}">
+        <button type="button" class="picker-toggle" th:if="${!node.children().isEmpty()}"
+                aria-label="Раскрыть или свернуть">▸</button>
+        <label class="toc-item"><input type="checkbox" th:value="${node.section().id()}">
+            <span th:text="${node.section().heading().title()}">Chapter 1</span></label>
+        <ul th:replace="~{fragments/plan-add :: nodes(${node.children()})}"></ul>
+    </li>
+</ul>
+
+<!-- Места в плане темы. data-linked — разделы, ссылки на которые в плане уже есть: в дереве — «уже в плане». -->
+<div th:fragment="places" th:attr="data-linked=${linked}">
+    <label class="toc-item"><input type="radio" name="place" value="" checked> <em>В конец плана</em></label>
+    <label class="toc-item" th:each="place : ${places}" th:style="${'padding-left: ' + (place.level() * 18) + 'px'}">
+        <input type="radio" name="place" th:value="${place.number() + ':' + place.title()}"
+               th:attr="data-item=${place.item()},data-level=${place.level()}">
+        <span th:text="${place.title()}">1.1 Сети</span></label>
+</div>
+</body>
+</html>

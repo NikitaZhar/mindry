@@ -15,16 +15,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.mindry.library.OutlineNode;
+import com.mindry.library.SectionNotFoundException;
 import com.mindry.library.SectionService;
-import com.mindry.library.Source;
 import com.mindry.quiz.BlockState;
 import com.mindry.quiz.QuizService;
 import com.mindry.text.Markdown;
 
 /**
  * План темы обучения — текст Markdown, составляется вручную в редакторе (технический проект §3б, п. 2–3; разбор текста —
- * {@link PlanText}): сохранение со сверкой пунктов по названиям, план для страницы, выбор материала из
- * библиотеки.
+ * {@link PlanText}): сохранение со сверкой пунктов по названиям, план для страницы, добавление
+ * разделов библиотеки.
  */
 @Service
 public class PlanService {
@@ -52,25 +52,6 @@ public class PlanService {
     }
 
     /**
-     * Оглавление источника библиотеки для окна «Вставить из библиотеки»: у каждого раздела — строка плана со
-     * ссылкой на него.
-     *
-     * @param source источник библиотеки
-     * @return разделы верхнего уровня с вложенными; пусто, если оглавление не загружено
-     */
-    public List<LibraryChoice> libraryChoices(Source source) {
-        return choices(sections.outline(source.id()), source.card().title());
-    }
-
-    private static List<LibraryChoice> choices(List<OutlineNode> nodes, String source) {
-        return nodes.stream()
-                .map(node -> new LibraryChoice(node.section().heading().title(),
-                        PlanText.libraryLine(node.section().heading().title(), node.section().id(), source),
-                        choices(node.children(), source)))
-                .toList();
-    }
-
-    /**
      * @param topicId номер темы
      * @return текст плана для редактора; пустой, если плана нет
      * @throws TopicNotFoundException если темы нет
@@ -81,7 +62,8 @@ public class PlanService {
 
     /**
      * Заменяет текст плана; пробелы и пустые строки по краям убираются, верхний уровень становится {@code #}
-     * ({@link PlanText#withTopLevel}). Пункты плана сверяются с сохранёнными по названиям ({@link ItemMatch}): тот же
+     * ({@link PlanText#withTopLevel}), ссылки на разделы — короткими ({@link PlanText#withShortLinks}).
+     * Пункты плана сверяются с сохранёнными по названиям ({@link ItemMatch}): тот же
      * пункт сохраняет номер, получая новое место и название, новый — новый номер, ушедший из текста удаляется. Всё —
      * одной транзакцией: пункты и текст плана не расходятся.
      *
@@ -90,7 +72,8 @@ public class PlanService {
      * @throws TopicNotFoundException если темы нет
      */
     public void save(long topicId, String plan) {
-        String text = PlanText.withTopLevel(plan == null ? "" : plan.strip());
+        String written = plan == null ? "" : plan.strip();
+        String text = PlanText.withTopLevel(PlanText.withShortLinks(written, books(written)));
         List<String> titles = PlanText.itemTitles(text);
         transactions.executeWithoutResult(status -> {
             if (repository.findPlan(topicId).isEmpty()) {
@@ -119,6 +102,69 @@ public class PlanService {
         });
     }
 
+    /** @return разделы источника, которые можно добавить в план, — без подразделов ({@link PlanOutline}) */
+    public List<OutlineNode> outline(long sourceId) {
+        return PlanOutline.of(sections.outline(sourceId));
+    }
+
+    /**
+     * @return то же для одного раздела: он и разделы под ним
+     * @throws SectionNotFoundException если раздела нет или это подраздел
+     */
+    public OutlineNode outline(long sourceId, long sectionId) {
+        return PlanOutline.find(outline(sourceId), sectionId).orElseThrow(() -> new SectionNotFoundException(sectionId));
+    }
+
+    /**
+     * Добавляет разделы источника в план (§225): новыми пунктами — заголовок и ссылка, вложенность как в источнике,
+     * уровнем ниже выбранного заголовка — или материалом к пункту — только ссылки. Библиотека не меняется.
+     *
+     * @throws TopicNotFoundException если темы нет
+     * @throws PlanException          если ничего не отмечено, у материала не выбран пункт или план с открытия окна
+     *                                изменился: заголовка с этим номером и названием нет
+     */
+    public void add(long topicId, PlanAddForm form) {
+        PlanAddition addition = new PlanAddition(outline(form.source()), Set.copyOf(form.sections()));
+        if (addition.count() == 0) {
+            throw new PlanException("Отметьте разделы, которые добавить в план");
+        }
+        transactions.executeWithoutResult(status -> {
+            String plan = text(topicId);
+            PlanText.Place place = place(plan, form.place());
+            if (form.material() && place == null) {
+                throw new PlanException("Выберите пункт плана, к которому добавить материал");
+            }
+            String block = form.material() ? addition.materials() : addition.items(place == null ? 1 : place.level() + 1);
+            save(topicId, PlanText.withAdded(plan, place == null ? PlanText.END : place.number(), block, form.material()));
+        });
+    }
+
+    /** @return заголовок плана по значению {@link PlanAddForm#place}; {@code null} — в конец плана */
+    private static PlanText.Place place(String plan, String value) {
+        if (value.isEmpty()) {
+            return null;
+        }
+        return PlanText.places(plan).stream().filter(each -> value.equals(each.number() + ":" + each.title())).findFirst()
+                .orElseThrow(() -> new PlanException("План с тех пор изменился — выберите место ещё раз"));
+    }
+
+    /** @return номер раздела → его книга — для разделов, на которые ссылается текст плана; удалённых нет */
+    private Map<Long, String> books(String plan) {
+        return sections.books(PlanText.sectionIds(plan));
+    }
+
+    /**
+     * Предпросмотр текста плана: ссылки на разделы — как на странице плана (§229).
+     *
+     * @param plan текст из редактора
+     * @return очищенный HTML с номерами строк блоков ({@link Markdown#previewHtml})
+     */
+    public String preview(String plan) {
+        Map<Long, String> books = books(plan);
+        return withLibraryMarks(Markdown.previewHtml(
+                PlanText.withDeletedMarked(PlanText.withShownLinks(plan, books), books.keySet())));
+    }
+
     /**
      * План для страницы (§213): два верхних уровня заголовков — список слева, всё глубже — подразделы справа.
      *
@@ -128,9 +174,8 @@ public class PlanService {
      */
     public Plan plan(long topicId, String text) {
         PlanText.Outline outline = PlanText.outline(text);
-        Set<Long> linked = PlanText.sectionIds(text);
-        Set<Long> existing = linked.isEmpty() ? Set.of() : sections.existing(linked);
-        View view = new View(topicId, existing, quiz.states(existing));
+        Map<Long, String> books = books(text);
+        View view = new View(topicId, books, quiz.states(books.keySet()));
         List<Plan.Item> list = new ArrayList<>();
         int number = 1;
         for (PlanText.Section top : outline.sections()) {
@@ -143,11 +188,11 @@ public class PlanService {
             }
             list.add(item(topNumber, top.title(), List.of(new Plan.Section(null, parts(top.markdown(), view))), children));
         }
-        return new Plan(html(outline.leading(), topicId, existing), list);
+        return new Plan(html(outline.leading(), view), list);
     }
 
-    /** Что нужно для показа текста плана: тема, разделы библиотеки, которые есть, и вопросы по ним. */
-    private record View(long topicId, Set<Long> existing, Map<Long, BlockState> quiz) {
+    /** Что нужно для показа текста плана: тема, книги разделов, которые в библиотеке есть, и вопросы по ним. */
+    private record View(long topicId, Map<Long, String> books, Map<Long, BlockState> quiz) {
     }
 
     /** Подраздел и всё, что под ним, — подряд, каждый под своим названием. */
@@ -173,25 +218,25 @@ public class PlanService {
     }
 
     private static List<Plan.Part> parts(String markdown, View view) {
-        return PlanText.pieces(markdown).stream()
+        List<PlanText.Piece> pieces = PlanText.pieces(markdown);
+        List<PlanText.Link> links = pieces.stream().map(PlanText.Piece::link).filter(Objects::nonNull).toList();
+        return pieces.stream()
                 .map(piece -> piece.link() == null
-                        ? new Plan.Part(html(piece.markdown(), view.topicId(), view.existing()), null)
-                        : new Plan.Part(null, block(piece.link(), view)))
+                        ? new Plan.Part(html(piece.markdown(), view), null)
+                        : new Plan.Part(null, new Plan.Block(piece.link(), view.books().get(piece.link().sectionId()),
+                                PlanText.label(piece.link(), links, view.books()),
+                                view.quiz().getOrDefault(piece.link().sectionId(), BlockState.EMPTY))))
                 .toList();
-    }
-
-    private static Plan.Block block(PlanText.Link link, View view) {
-        return new Plan.Block(link, view.existing().contains(link.sectionId()),
-                view.quiz().getOrDefault(link.sectionId(), BlockState.EMPTY));
     }
 
     /**
      * @return HTML текста; ссылки на разделы библиотеки — с пометкой плана ({@link PlanText#withPlanContext}); значок
      *         материала из библиотеки — метка «Библиотека» ({@code span.library-mark}, §103, §110)
      */
-    private static String html(String markdown, long topicId, Set<Long> existing) {
+    private static String html(String markdown, View view) {
         return markdown.isEmpty() ? ""
-                : withLibraryMarks(Markdown.toHtml(PlanText.withPlanContext(PlanText.withDeletedMarked(markdown, existing), topicId)));
+                : withLibraryMarks(Markdown.toHtml(PlanText.withPlanContext(
+                        PlanText.withDeletedMarked(markdown, view.books().keySet()), view.topicId())));
     }
 
     /**

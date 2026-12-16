@@ -38,6 +38,7 @@
             <button type="button" th:if="${reading.ownBlock() and quiz.total() > 0}" data-quiz-open
                     th:text="${quiz.due() > 0} ? 'Вопросы (' + ${quiz.due()} + ')' : 'Вопросы'">Вопросы</button>
             <th:block th:if="${planTopic == null}">
+                <button th:replace="~{fragments/plan-add :: add-button}"></button>
                 <a class="button secondary" th:if="${reading.ownBlock()}"
                    th:href="@{/sections/{id}/questions(id=${section.id()})}">Все вопросы</a>
                 <button type="button" class="secondary" th:if="${reading.ownBlock() and !reading.block().splitTargets().isEmpty()}"
@@ -61,6 +62,7 @@
                     onclick="document.getElementById('delete-dialog').showModal()">Удалить</button>
         </div>
     </div>
+    <th:block th:replace="~{fragments/plan-add :: notice}"></th:block>
     <p th:replace="~{fragments/unchecked :: line(${unchecked})}"></p>
     <!-- Страница внутри блока вопросов узла выше: вопросы готовятся и проходятся там. -->
     <p class="hint" th:if="${reading.block().owner() != null and !reading.ownBlock() and planTopic == null}">
@@ -185,6 +187,8 @@
 <th:block th:if="${importForm != null}">
     <dialog th:replace="~{fragments/add-dialog :: dialog(${source.id()}, ${reading.section().heading().title()}, 'NODE')}"></dialog>
 </th:block>
+
+<dialog th:replace="~{fragments/plan-add :: add-window(@{/study/add(source=${source.id()},section=${reading.section().id()})})}"></dialog>
 
 <dialog id="loading-dialog" class="loading">
     <h2>Идёт загрузка</h2>

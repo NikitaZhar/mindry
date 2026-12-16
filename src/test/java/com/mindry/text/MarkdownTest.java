@@ -47,6 +47,29 @@ class MarkdownTest {
     }
 
     @Test
+    void codeBlockRightAfterListMarkerIsCodeAndDoesNotTurnTheRestInsideOut() {
+        // §230, ответы Mughal: код — сразу после «1. », конец блока — с отступом пункта, у вложенного — больше трёх.
+        Markdown.Split split = Markdown.split("""
+                # Localization
+                1. ```
+                   # File: a.properties
+                   ```
+                2. Answer
+                  1. ```java
+                     int value;
+                     ```
+                ```not a fence``` text
+                ```
+                # File: b.properties
+                ```
+                ## Summary
+                Done.
+                """);
+
+        assertThat(split.parts()).extracting(Markdown.Part::title).containsExactly("Localization", "Summary");
+    }
+
+    @Test
     void hashInsideCodeBlockIsNotHeading() {
         Markdown.Split split = Markdown.split("""
                 # Shell
