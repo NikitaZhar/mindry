@@ -489,6 +489,14 @@ class SectionServiceTest {
     }
 
     @Test
+    void textWithMarksOrWithoutHeadingAtStartNeedsReview() {
+        assertThat(service.needsReview("# Chapter 1\nText.\n\n## 1.1 Types\nT.")).isFalse();
+        assertThat(service.needsReview("# Chapter 1\n<!-- проверить: стр. 5 — рисунок: «A» -->")).isTrue();
+        assertThat(service.needsReview("End of the previous section.\n\n# Chapter 1\nText.")).isTrue();
+        assertThat(service.needsReview("Text only.")).isTrue();
+    }
+
+    @Test
     void linesOfDuplicateAreCountedInWholeTextWhenNodeIsLoadedIntoItself() {
         Section chapter = text(1, null, 0, "Chapter 1");
         Section types = text(2, 1L, 0, "1.1 Types");

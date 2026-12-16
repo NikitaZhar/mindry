@@ -93,14 +93,14 @@
 
 <!-- Раздел с таким названием уже есть (§208, §210): окно на каждый, по очереди, до окна правки (app.js). «Заменить» —
      раздел остаётся в тексте и встанет на место прежнего, «Отменить» — его строки убираются из текста; новые разделы
-     загружаются при любом ответе. data-saving — вопрос при сохранении: текст уже правили, из него ничего не убирается. -->
+     загружаются при любом ответе. data-saving — вопрос при сохранении: текст уже правили, из него ничего не убирается.
+     data-without-editor — EPUB и PDF без пометок: после ответов — сразу сохранение, без окна правки (§220, §221). -->
 <th:block th:if="${duplicates != null}">
     <dialog class="duplicate" th:each="duplicate : ${duplicates}"
-            th:attr="data-section=${duplicate.section().id()},data-from=${duplicate.fromLine()},data-to=${duplicate.toLine()},data-saving=${saving}">
+            th:attr="data-section=${duplicate.section().id()},data-from=${duplicate.fromLine()},data-to=${duplicate.toLine()},data-saving=${saving},data-without-editor=${withoutEditor}">
         <h2>Уже есть в источнике</h2>
         <p>
-            <a th:href="@{/sections/{id}(id=${duplicate.section().id()})}" target="_blank" rel="noopener"
-               th:text="${duplicate.section().heading().title()}">Summary</a>
+            <span th:text="${duplicate.section().heading().title()}">Summary</span>
             <span class="hint" th:if="${duplicate.parentTitle() != null}"
                   th:text="${'в «' + duplicate.parentTitle() + '»'}">в «Part I»</span>
         </p>

@@ -99,11 +99,13 @@ public class SourceController {
      *   <li>веб-страница с адресом курса MS Learn ({@link MsLearnPages#isTraining}) в источнике — загрузчик MS Learn
      *   (до десятков секунд, без окна правки: learning path → модули → units), затем страница источника; в подтеме
      *   и главе — ошибка у поля: курс добавляется в источник;</li>
-     *   <li>веб-страница и часть книги — страница сайта, страницы файла PDF или пункты оглавления EPUB (§190, §206)
-     *   становятся текстом, и страница источника возвращается с открытым окном правки;</li>
+     *   <li>веб-страница и часть книги PDF, которую надо проверить ({@link SectionService#needsReview}), становятся
+     *   текстом, и страница источника возвращается с открытым окном правки;</li>
+     *   <li>пункты оглавления EPUB (§206) и остальные части PDF сохраняются сразу, без окна правки (§220, §221); если
+     *   такие разделы уже есть — после ответов на вопросы о них;</li>
      *   <li>текст — исправленный текст сохраняется разделами, затем страница источника или — если текст
      *   добавлялся в главу — страница главы; раздел, который уже есть, заменяется
-     *   только с согласия пользователя: вопрос — до окна правки (§208).</li>
+     *   только с согласия пользователя: вопрос — до окна правки, без него — до сохранения (§208, §220).</li>
      * </ul>
      * При ошибке — та же страница с открытым окном и причиной у поля.
      */
@@ -125,9 +127,17 @@ public class SourceController {
                 return "redirect:/sources/" + id;
             }
             if (importForm.isFragment() || importForm.isEpub() || importForm.isPage()) {
-                importForm.setMarkdown(converted(id, importForm).strip());
+                String markdown = converted(id, importForm).strip();
+                List<DuplicateSection> duplicates = sections.duplicates(id, importForm.getParentId(), markdown);
+                boolean withoutEditor = importForm.isEpub()
+                        || importForm.isFragment() && !sections.needsReview(markdown);
+                if (withoutEditor && duplicates.isEmpty()) {
+                    sections.importText(id, importForm.getParentId(), markdown, List.of());
+                    return afterImport(id, importForm);
+                }
+                importForm.setMarkdown(markdown);
                 importForm.setMode(ImportForm.TEXT_MODE);
-                List<DuplicateSection> duplicates = sections.duplicates(id, importForm.getParentId(), importForm.getMarkdown());
+                model.addAttribute("withoutEditor", withoutEditor);
                 return duplicates.isEmpty() ? render(id, model, EDITOR_DIALOG) : renderDuplicates(id, model, duplicates, false);
             }
             if (importForm.isSubtopic()) {
@@ -140,9 +150,7 @@ public class SourceController {
             }
             sections.importText(id, importForm.getParentId(), importForm.getMarkdown(),
                     importForm.getReplace());
-            return importForm.getParentId() != null
-                    ? "redirect:/sections/" + importForm.getParentId()
-                    : "redirect:/sources/" + id;
+            return afterImport(id, importForm);
         } catch (DuplicateSectionsException found) {
             // Заголовок в окне правки переименован в название другого раздела — тот же вопрос перед сохранением.
             return renderDuplicates(id, model, found.duplicates(), true);
@@ -153,6 +161,11 @@ public class SourceController {
             binding.rejectValue("file", "import", "Файл не прочитан: " + unreadable.getMessage());
             return render(id, model, dialog);
         }
+    }
+
+    /** @return страница узла, в который добавлен текст, или источника */
+    private static String afterImport(long id, ImportForm form) {
+        return form.getParentId() != null ? "redirect:/sections/" + form.getParentId() : "redirect:/sources/" + id;
     }
 
     /** @return текст страницы сайта, отмеченных пунктов оглавления EPUB или пункта PDF; у PDF без выбранного пункта — страниц из полей */
@@ -267,7 +280,8 @@ public class SourceController {
 
     /**
      * Вопросы «Заменить / Отменить» — отдельное окно на каждый раздел, который в источнике уже есть (§208, §210); окна
-     * по очереди открывает {@code app.js}, за ними — окно правки.
+     * по очереди открывает {@code app.js}, за ними — окно правки или, если оно не нужно (атрибут
+     * {@code withoutEditor}), — сразу сохранение (§220, §221).
      *
      * @param saving текст уже правили и сохраняют: «Отменить» оставляет раздел в тексте, а не убирает из него
      */

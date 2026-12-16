@@ -598,6 +598,16 @@ public class SectionService {
     }
 
     /**
+     * Загружаемый текст надо показать в окне правки до сохранения (§221): в нём есть пометки «проверить» или он
+     * начинается не с заголовка — в источник такой не сохранится, а в разделе без вопроса заменит его текст
+     * ({@link #importText}).
+     */
+    public boolean needsReview(String markdown) {
+        Markdown.Split split = Markdown.split(markdown);
+        return markdown.contains(CHECK_MARK) || !split.leading().isEmpty() || split.parts().isEmpty();
+    }
+
+    /**
      * Разделы, которые загружаемый текст заменит (§208), — для вопроса до окна правки; ничего не сохраняет.
      *
      * @param parentId узел, в который загружается текст; {@code null} — верхний уровень источника

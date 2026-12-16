@@ -1993,7 +1993,8 @@ document.querySelectorAll('[data-reorder]').forEach(list => {
 // «Заменить» — согласие уходит с формой (скрытое поле replace включается); «Отменить» или Esc — строки этого раздела
 // (data-from — data-to) убираются из текста. После последнего ответа открывается окно правки с тем, что осталось;
 // не осталось ничего — не открывается. При сохранении (data-saving) текст уже правили: из него ничего не убирается,
-// все согласия даны — сохраняется сразу, иначе — снова окно правки.
+// все согласия даны — сохраняется сразу, иначе — снова окно правки. EPUB и PDF без пометок
+// (data-without-editor, §220, §221): вместо окна правки — сразу сохранение того, что осталось.
 document.addEventListener('DOMContentLoaded', () => {
     const questions = Array.from(document.querySelectorAll('dialog.duplicate'));
     if (!questions.length) {
@@ -2003,6 +2004,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const form = editor.querySelector('form');
     const text = form.elements.markdown;
     const saving = questions[0].dataset.saving === 'true';
+    const withoutEditor = questions[0].dataset.withoutEditor === 'true';
     const cancelled = [];
 
     const finish = () => {
@@ -2015,6 +2017,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const rest = text.value.trim();
         // В узел загружался он сам, все разделы под ним отменены — остался один его заголовок: загружать нечего.
         if (!rest || (form.elements.parentId.value && cancelled.length === questions.length && /^#.*$/.test(rest))) {
+            return;
+        }
+        if (withoutEditor) {
+            form.requestSubmit();
             return;
         }
         editor.showModal();
