@@ -72,6 +72,7 @@
                             data-text-url=@{/sections/{id}/chapter.md(id=${block.link().sectionId()})},
                             data-concepts-url=@{/sections/{id}/concepts(id=${block.link().sectionId()})},
                             data-questions-url=@{/sections/{id}/questions(id=${block.link().sectionId()},plan=${topicId})},
+                            data-count-url=@{/sections/{id}/questions/count(id=${block.link().sectionId()})},
                             data-questions=${quiz.total()}"><svg th:replace="~{fragments/plan :: prepare-icon(${!block.prepared()})}"></svg></button>
                 <!-- Повторение (решения владельца 22.12): сколько пора повторить — рядом с кнопкой; новые вопросы — «Учить». -->
                 <span class="study-action" th:if="${block.exists() and quiz.total() > 0}">
@@ -80,7 +81,7 @@
                             th:text="${quiz.toRepeat()} ? 'Повторить' : 'Учить'"
                             th:attr="data-quiz-open=@{/sections/{id}/quiz(id=${block.link().sectionId()})},data-quiz-title=${block.link().title()}">Повторить</button>
                     <span class="study-date" th:unless="${quiz.toRepeat() or quiz.toLearn() or quiz.next() == null}"
-                          th:text="${'повтор ' + #temporals.format(quiz.next(), 'dd.MM.yyyy')}">повтор 28.12.2026</span>
+                          th:text="${'повтор ' + #temporals.format(quiz.next(), 'dd.MM HH:mm')}">повтор 28.12 09:00</span>
                 </span>
             </div>
         </th:block>

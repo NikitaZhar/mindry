@@ -1,6 +1,6 @@
 target/
 # Папка подготовленных разделов (§242): файлы ассистента для загрузки в приложение
-prepared/
+/prepared/
 .DS_Store
 # Eclipse / IntelliJ
 .classpath

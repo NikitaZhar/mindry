@@ -12,7 +12,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -120,7 +120,7 @@ class PlanServiceTest {
     void twoTopLevelsAreListDeeperOnesAreSectionsWithBlocks() {
         when(sections.books(Set.of(45L, 46L, 47L))).thenReturn(Map.of(45L, "Boyarsky", 46L, "Mughal"));
         when(quiz.states(Set.of(45L, 46L))).thenReturn(Map.of(
-                45L, new BlockState(12, 12, 3, LocalDate.of(2026, 12, 15))));
+                45L, new BlockState(12, 12, 3, LocalDateTime.of(2026, 12, 15, 9, 0))));
 
         when(sections.withConcepts(anyCollection())).thenReturn(Set.of(46L));
 
@@ -151,7 +151,7 @@ class PlanServiceTest {
         assertThat(item.sections()).extracting(Plan.Section::title).containsExactly("Коллекции", "Порядок", "Неизменяемость");
         assertThat(item.sections().getFirst().parts()).extracting(Plan.Part::block).containsExactly(
                 new Plan.Block(new PlanText.Link(45, "List", "Boyarsky"), "Boyarsky", "Boyarsky",
-                        new BlockState(12, 12, 3, LocalDate.of(2026, 12, 15)), false),
+                        new BlockState(12, 12, 3, LocalDateTime.of(2026, 12, 15, 9, 0)), false),
                 new Plan.Block(new PlanText.Link(46, "Map", ""), "Mughal", "Mughal", BlockState.EMPTY, true));      // понятия есть (§238)
         assertThat(item.sections().get(1).parts().getFirst().block().exists()).isFalse();      // раздел удалён
         assertThat(item.namedByBlock()).isFalse();      // несколько разделов — название пункта над ними (§240)

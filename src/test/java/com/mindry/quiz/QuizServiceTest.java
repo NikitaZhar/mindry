@@ -206,12 +206,12 @@ class QuizServiceTest {
     }
 
     @Test
-    void blockStateTellsWhatToDoToday() {
-        java.time.LocalDate today = java.time.LocalDate.of(2026, 11, 27);
+    void blockStateTellsWhatToDoNow() {
+        java.time.LocalDateTime now = java.time.LocalDateTime.of(2026, 11, 27, 10, 0);
 
         BlockState fresh = new BlockState(5, 0, 5, null);
-        BlockState due = new BlockState(5, 5, 2, today);
-        BlockState later = new BlockState(5, 5, 0, today.plusDays(3));
+        BlockState due = new BlockState(5, 5, 2, now);
+        BlockState later = new BlockState(5, 5, 0, now.plusHours(12));
 
         assertThat(fresh.toLearn()).isTrue();
         assertThat(fresh.toRepeat()).isFalse();
@@ -253,5 +253,16 @@ class QuizServiceTest {
         assertThatThrownBy(() -> service.edit(20, new QuizFile.Item(null, "question 21?", List.of("A", "C"), List.of(), "")))
                 .isInstanceOfSatisfying(QuizException.class, refused -> assertThat(refused.problems())
                         .containsExactly("нет пояснения", "номера верных вариантов неверны", "такой вопрос уже есть"));
+    }
+
+    @Test
+    void editKeepsLinesOfCodeInQuestion() {
+        when(questions.findById(20)).thenReturn(java.util.Optional.of(question(20, "Users")));
+        when(questions.findByBlock(CHAPTER)).thenReturn(List.of(question(20, "Users")));
+
+        service.edit(20, new QuizFile.Item(null, "Look:\r\n```\r\nint a;\r\n  int b;\r\n```\r\nWhat is a?", List.of("A", "C"), List.of(1), "Because."));
+
+        verify(questions).update(20, new QuizFile.Item("Users", "Look:\n```\nint a;\n  int b;\n```\nWhat is a?",
+                List.of("A", "C"), List.of(1), "Because."));
     }
 }

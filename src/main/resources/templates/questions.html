@@ -25,7 +25,7 @@
             <form method="post" enctype="multipart/form-data" class="inline-action" th:action="@{${base + query}}">
                 <input type="file" name="file" accept=".json,application/json" hidden onchange="this.form.submit()">
                 <button type="button" onclick="this.form.file.click()"
-                        title="Файл .json заменяет вопросы; у вопросов с тем же текстом повторение и комментарий остаются">Загрузить вопросы</button>
+                        title="Файл .json заменяет вопросы, повторение начинается заново; у вопросов с тем же текстом остаётся комментарий">Загрузить вопросы</button>
             </form>
         </div>
     </div>
@@ -44,13 +44,13 @@
             <summary>
                 <span class="question-text" th:text="${item.question()}">What does Optional.orElseThrow() do?</span>
                 <span class="hint" th:text="${question.repetition().box() == 0 ? 'новый' : (row.due() ? 'пора повторить'
-                        : 'повтор ' + #temporals.format(question.repetition().nextReview(), 'dd.MM.yyyy'))}">новый</span>
+                        : 'повтор ' + #temporals.format(question.repetition().nextReview(), 'dd.MM HH:mm'))}">новый</span>
             </summary>
             <form method="post" class="source-form" th:action="@{${'/questions/' + question.id() + query}}">
                 <ul class="error" th:if="${opened == question.id() and problems != null}">
                     <li th:each="problem : ${problems}" th:text="${problem}"></li>
                 </ul>
-                <label>Вопрос <textarea name="question" rows="2" th:text="${item.question()}"></textarea></label>
+                <label>Вопрос <textarea name="question" rows="2" th:rows="${#strings.contains(item.question(), '```')} ? 10 : 2" th:text="${item.question()}"></textarea></label>
                 <fieldset>
                     <legend>Варианты — отметьте верные</legend>
                     <div class="question-option" th:each="option, at : ${item.options()}">

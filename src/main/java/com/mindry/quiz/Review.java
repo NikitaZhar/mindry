@@ -1,41 +1,49 @@
 package com.mindry.quiz;
 
-import java.time.LocalDate;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.List;
 
 /**
- * Повторение по коробкам (система Лейтнера): чем выше коробка, тем длиннее интервал до следующего показа.
- * Верный ответ поднимает вопрос на коробку выше, неверный — опускает на одну (интервал короче, но не с нуля).
+ * Повторение по коробкам (система Лейтнера): чем выше коробка, тем длиннее время до следующего показа.
+ * Верный ответ поднимает вопрос на коробку выше, неверный — возвращает в первую (решение владельца 22.12.2026, §246).
  * Без базы — проверяется тестом.
  */
 public final class Review {
 
     /** Новый вопрос — ещё не отвечен; показывается сразу. */
     public static final int NEW = 0;
-    /** Интервал коробки 1, 2, … 6, дней. */
-    static final int[] INTERVAL_DAYS = {1, 3, 7, 14, 30, 60};
-    static final int TOP = INTERVAL_DAYS.length;
+    /**
+     * Время до показа из коробки 1, 2, … 6. Решение владельца — первые два: после ошибки 12 часов, после верного ответа
+     * 24 часа; остальные предварительные, владелец проверит их позже.
+     */
+    static final List<Duration> INTERVALS = List.of(Duration.ofHours(12), Duration.ofHours(24), Duration.ofDays(3),
+            Duration.ofDays(7), Duration.ofDays(14), Duration.ofDays(30));
+    static final int TOP = INTERVALS.size();
+    private static final int AFTER_MISTAKE = 1;
+    private static final int FIRST_CORRECT = 2;
 
     private Review() {
     }
 
     /**
      * @return коробка после ответа: верный — на одну выше (новый, отвеченный сразу верно, — во вторую), неверный —
-     *         на одну ниже, не ниже первой
+     *         первая, из какой бы коробки вопрос ни был
      */
     public static int nextBox(int box, boolean correct) {
-        if (correct) {
-            return box == NEW ? 2 : Math.min(box + 1, TOP);
+        if (!correct) {
+            return AFTER_MISTAKE;
         }
-        return Math.max(box - 1, 1);
+        return box == NEW ? FIRST_CORRECT : Math.min(box + 1, TOP);
     }
 
-    /** @return дата следующего показа вопроса в этой коробке */
-    public static LocalDate nextReview(int box, LocalDate today) {
-        return today.plusDays(INTERVAL_DAYS[box - 1]);
+    /** @return время следующего показа вопроса, который после ответа в момент {@code now} попал в эту коробку */
+    public static LocalDateTime nextReview(int box, LocalDateTime now) {
+        return now.plus(INTERVALS.get(box - 1));
     }
 
-    /** @return вопрос пора показать: новый или дата показа наступила */
-    public static boolean isDue(int box, LocalDate nextReview, LocalDate today) {
-        return box == NEW || nextReview == null || !nextReview.isAfter(today);
+    /** @return вопрос пора показать: новый или время показа наступило */
+    public static boolean isDue(int box, LocalDateTime nextReview, LocalDateTime now) {
+        return box == NEW || nextReview == null || !nextReview.isAfter(now);
     }
 }

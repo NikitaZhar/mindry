@@ -294,6 +294,9 @@ dialog.quiz header h2 { margin: 0; font-size: 20px; }
 .question-list summary:hover { background: var(--surface); }
 .question-list details[open] > summary { font-weight: 600; }
 .question-text { flex: 1; min-width: 0; }
+/* Код в вопросе (§252): в окне прохождения и в списке «Вопросы»; длинная строка прокручивается. */
+.question-code { margin: 10px 0; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+    font-size: 15px; font-weight: 400; line-height: 1.45; overflow-x: auto; }
 .question-list summary .hint { flex: none; margin: 0; font-weight: 400; }
 .question-list form { padding: 0 4px 20px; }
 .question-list textarea { display: block; width: 100%; margin-top: 4px; padding: 6px 8px; font: inherit; font-size: 16px;

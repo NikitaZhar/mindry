@@ -185,6 +185,20 @@ function element(tag, className, text) {
     return node;
 }
 
+/**
+ * Текст вопроса узлами страницы (§252): обычный текст и блоки кода — строки между ``` и ```, как в Markdown. split с
+ * группой в выражении возвращает по очереди текст и содержимое блока: нечётные части — код.
+ */
+function questionNodes(text) {
+    return text.split(/```\w*\r?\n([\s\S]*?)\r?\n```/).map((part, number) => number % 2 === 1
+        ? element('pre', 'question-code', part)
+        : document.createTextNode(part.trim())).filter(node => node.textContent);
+}
+
+// Страница «Вопросы»: код в строках списка — тоже блоком.
+document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('.question-text')
+    .forEach(line => line.replaceChildren(...questionNodes(line.textContent))));
+
 function post(url, body, type) {
     return fetch(url, {method: 'POST', headers: type ? {'Content-Type': type} : {}, body: body});
 }
@@ -201,6 +215,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let score = 0;
     let mistakes = [];
     let review = false;
+    let firstPass = '';         // счёт основного прохода: повтор ошибок его не меняет
     let recorded = false;
     let questionsUrl = '';
 
@@ -237,7 +252,8 @@ document.addEventListener('DOMContentLoaded', () => {
             ? Object.assign(element('a', 'quiz-chip', card.sectionTitle),
                 {href: dialog.dataset.sectionUrl + card.sectionId, target: '_blank', rel: 'noopener'})
             : element('span', 'quiz-chip', card.sectionTitle);
-        const question = element('p', 'quiz-question', card.question);
+        const question = element('div', 'quiz-question');
+        question.append(...questionNodes(card.question));
         const options = element('div', 'quiz-options');
         card.order.forEach((number, position) => {
             const label = element('label', 'quiz-option');
@@ -249,7 +265,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const result = element('div', 'quiz-result');
         const buttons = element('div', 'actions');
         const check = element('button', '', 'Check answer');
-        const next = element('button', 'secondary', index + 1 < cards.length ? 'Next' : 'Finish');
+        const next = element('button', 'secondary', 'Next');
         const restart = element('button', 'secondary', 'Restart');
         const close = element('button', 'secondary', 'Close');
         [check, next, restart, close].forEach(button => button.type = 'button');
@@ -308,6 +324,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 {href: questionsUrl + '?question=' + card.id + '#q-' + card.id, target: '_blank', rel: 'noopener'}));
             result.append(tools, comment);
             check.disabled = true;
+            if (index + 1 === cards.length) {
+                next.textContent = mistakes.length > 0 ? 'Review mistakes (' + mistakes.length + ')' : 'Finish';
+            }
             next.disabled = false;
             next.focus();
         });
@@ -319,18 +338,21 @@ document.addEventListener('DOMContentLoaded', () => {
         close.addEventListener('click', () => dialog.close());
     }
 
+    /**
+     * Конец прохода. Есть ошибки — сразу повтор ошибочных вопросов, пока на все не отвечено верно (решение владельца
+     * 22.12, §246); повтор в базу не записывается: вопрос всё равно вернётся через 12 часов.
+     */
     function finish() {
-        const summary = element('div', 'quiz-summary');
-        summary.append(element('p', 'quiz-question', 'Score: ' + score + ' / ' + cards.length
-            + ' (' + Math.round(score * 100 / cards.length) + '%)'));
-        const buttons = element('div', 'actions');
-        if (mistakes.length > 0) {
-            const again = element('button', '', 'Review mistakes (' + mistakes.length + ')');
-            again.type = 'button';
-            const wrong = mistakes.slice();
-            again.addEventListener('click', () => start(wrong, true));
-            buttons.append(again);
+        if (!review) {
+            firstPass = score + ' / ' + cards.length + ' (' + Math.round(score * 100 / cards.length) + '%)';
         }
+        if (mistakes.length > 0) {
+            start(mistakes, true);
+            return;
+        }
+        const summary = element('div', 'quiz-summary');
+        summary.append(element('p', 'quiz-question', 'Score: ' + firstPass));
+        const buttons = element('div', 'actions');
         const close = element('button', 'secondary', 'Close');
         close.type = 'button';
         close.addEventListener('click', () => dialog.close());
@@ -2284,7 +2306,9 @@ document.addEventListener('DOMContentLoaded', () => {
         dialog.querySelector('[data-prepare-text]').href = button.dataset.textUrl;
         const questions = dialog.querySelector('[data-prepare-questions]');
         questions.href = button.dataset.questionsUrl;
-        questions.textContent = 'Вопросы раздела (' + button.dataset.questions + ')';
+        // Число — с сервера: папка prepared/ загружает вопросы, пока страница плана открыта (§250); сбой — число страницы.
+        const count = await fetch(button.dataset.countUrl);
+        questions.textContent = 'Вопросы раздела (' + (count.ok ? await count.json() : button.dataset.questions) + ')';
         form.elements.text.value = button.dataset.prepared === 'true'
             ? (await (await fetch(conceptsUrl)).json()).join('\n') : '';
         error.hidden = true;

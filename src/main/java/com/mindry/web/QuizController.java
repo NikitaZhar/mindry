@@ -75,6 +75,13 @@ public class QuizController {
         return render(id, plan, question, quiz.list(id), model);
     }
 
+    /** @return сколько вопросов у раздела сейчас — для окна «Подготовить / Редактировать», открытого давно (§250) */
+    @GetMapping(value = "/sections/{id}/questions/count", produces = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseBody
+    public int count(@PathVariable long id) {
+        return quiz.counts(id).total();
+    }
+
     private String render(long id, Long plan, Long opened, List<QuizService.Listed> list, Model model) {
         model.addAttribute("section", sections.section(id));
         model.addAttribute("plan", plan == null ? null : topics.get(plan));

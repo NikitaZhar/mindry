@@ -1,9 +1,9 @@
 package com.mindry.quiz;
 
-import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.time.LocalDate;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
@@ -27,6 +27,8 @@ public class QuizRepository {
                    array_to_string(answer, ',') as answer, explanation, comment, box, next_review
             from quiz_question""";
     private static final String OPTION_SEPARATOR = "\n";
+    /** Между текстами вопросов в одной строке — служебный знак с кодом 31: в самом тексте бывает перевод строки (код, §252). */
+    private static final String QUESTION_SEPARATOR = "\u001F";
 
     private final JdbcClient jdbc;
 
@@ -45,8 +47,8 @@ public class QuizRepository {
     }
 
     /**
-     * Добавляет вопрос или, если в блоке уже есть вопрос с этим текстом, обновляет его содержание —
-     * коробка, дата показа и комментарий остаются.
+     * Добавляет вопрос или, если в блоке уже есть вопрос с этим текстом, обновляет его содержание и
+     * начинает повторение заново: вопрос снова новый (§250). Комментарий остаётся.
      */
     public void save(long blockId, int ord, QuizFile.Item item) {
         jdbc.sql("""
@@ -55,7 +57,8 @@ public class QuizRepository {
                                 string_to_array(:answer, ',')::integer[], :explanation)
                         on conflict (block_id, question) do update
                         set ord = excluded.ord, section_title = excluded.section_title, options = excluded.options,
-                            answer = excluded.answer, explanation = excluded.explanation""")
+                            answer = excluded.answer, explanation = excluded.explanation,
+                            box = 0, next_review = null, answered_at = null""")
                 .param("blockId", blockId)
                 .param("ord", ord)
                 .param("section", item.section().strip())
@@ -81,16 +84,16 @@ public class QuizRepository {
 
     /** Удаляет вопросы блока, которых нет среди этих текстов. */
     public void deleteOthers(long blockId, List<String> questions) {
-        jdbc.sql("delete from quiz_question where block_id = :blockId and not (question = any(string_to_array(:questions, E'\\n')))")
+        jdbc.sql("delete from quiz_question where block_id = :blockId and not (question = any(string_to_array(:questions, chr(31))))")
                 .param("blockId", blockId)
-                .param("questions", String.join(OPTION_SEPARATOR, questions))
+                .param("questions", String.join(QUESTION_SEPARATOR, questions))
                 .update();
     }
 
-    /** Записывает ответ: новая коробка и дата следующего показа. */
-    public void updateReview(long id, int box, LocalDate nextReview) {
+    /** Записывает ответ: новая коробка и время следующего показа. */
+    public void updateReview(long id, int box, LocalDateTime nextReview) {
         jdbc.sql("update quiz_question set box = :box, next_review = :nextReview, answered_at = now() where id = :id")
-                .param("box", box).param("nextReview", Date.valueOf(nextReview)).param("id", id).update();
+                .param("box", box).param("nextReview", Timestamp.valueOf(nextReview)).param("id", id).update();
     }
 
     /** @param comment комментарий; пустой — удаляется */
@@ -150,13 +153,13 @@ public class QuizRepository {
     }
 
     /** @return сколько вопросов пора повторить, по блокам источника; блоки без таких вопросов не попадают */
-    public Map<Long, Integer> dueByBlock(long sourceId, LocalDate today) {
+    public Map<Long, Integer> dueByBlock(long sourceId, LocalDateTime now) {
         Map<Long, Integer> due = new HashMap<>();
         jdbc.sql("""
                         select q.block_id, count(*) from quiz_question q join lib_section s on s.id = q.block_id
-                        where s.source_id = :sourceId and (q.box = 0 or q.next_review is null or q.next_review <= :today)
+                        where s.source_id = :sourceId and (q.box = 0 or q.next_review is null or q.next_review <= :now)
                         group by q.block_id""")
-                .param("sourceId", sourceId).param("today", Date.valueOf(today))
+                .param("sourceId", sourceId).param("now", Timestamp.valueOf(now))
                 .query((ResultSet row) -> {
                     due.put(row.getLong(1), row.getInt(2));
                 });
@@ -167,30 +170,30 @@ public class QuizRepository {
      * @param blockIds узлы, не пусто ({@code in ()} без значений — ошибка SQL)
      * @return состояние вопросов по блокам; узел без флажка «Вопросы» или без вопросов не попадает
      */
-    public Map<Long, BlockState> states(Collection<Long> blockIds, LocalDate today) {
+    public Map<Long, BlockState> states(Collection<Long> blockIds, LocalDateTime now) {
         Map<Long, BlockState> states = new HashMap<>();
         jdbc.sql("""
                         select q.block_id, count(*), count(*) filter (where q.box > 0),
-                               count(*) filter (where q.box = 0 or q.next_review is null or q.next_review <= :today),
+                               count(*) filter (where q.box = 0 or q.next_review is null or q.next_review <= :now),
                                min(q.next_review) filter (where q.box > 0)
                         from quiz_question q join lib_section s on s.id = q.block_id
                         where s.quiz and q.block_id in (:ids)
                         group by q.block_id""")
-                .param("ids", blockIds).param("today", Date.valueOf(today))
+                .param("ids", blockIds).param("now", Timestamp.valueOf(now))
                 .query((ResultSet row) -> {
-                    Date next = row.getDate(5);
+                    Timestamp next = row.getTimestamp(5);
                     states.put(row.getLong(1), new BlockState(row.getInt(2), row.getInt(3), row.getInt(4),
-                            next == null ? null : next.toLocalDate()));
+                            next == null ? null : next.toLocalDateTime()));
                 });
         return states;
     }
 
     private static QuizQuestion mapRow(ResultSet row, int number) throws SQLException {
-        Date nextReview = row.getDate("next_review");
+        Timestamp nextReview = row.getTimestamp("next_review");
         QuizFile.Item item = new QuizFile.Item(row.getString("section_title"), row.getString("question"),
                 List.of(row.getString("options").split(OPTION_SEPARATOR, -1)),
                 Arrays.stream(row.getString("answer").split(",")).map(Integer::valueOf).toList(), row.getString("explanation"));
         return new QuizQuestion(row.getLong("id"), row.getLong("block_id"), item, row.getString("comment"),
-                new QuizQuestion.Repetition(row.getInt("box"), nextReview == null ? null : nextReview.toLocalDate()));
+                new QuizQuestion.Repetition(row.getInt("box"), nextReview == null ? null : nextReview.toLocalDateTime()));
     }
 }

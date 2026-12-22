@@ -2,7 +2,7 @@ package com.mindry.quiz;
 
 import java.io.IOException;
 import java.time.Clock;
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -30,6 +30,9 @@ import com.mindry.library.SectionsChanged;
  */
 @Service
 public class QuizService {
+
+    /** Строка, которой в тексте вопроса начинается и заканчивается блок кода, как в Markdown (§252). */
+    private static final String CODE_FENCE = "```";
 
     private final QuizRepository questions;
     private final SectionService sections;
@@ -181,9 +184,10 @@ public class QuizService {
 
     /**
      * Загружает файл вопросов блока. Файл проверяется целиком ({@link QuizAudit}, название узла с флажком, разделы и их
-     * покрытие); при нарушениях не сохраняется ничего. Вопрос с тем же текстом сохраняет повторение и комментарий,
-     * вопросы, которых в файле нет, удаляются. Вопросов у узла ещё не было — он становится блоком вопросов (§215), если
-     * может ({@link #requireFree}) и у узлов под ним своих вопросов нет: иначе они попали бы под замену.
+     * покрытие); при нарушениях не сохраняется ничего. Повторение всех вопросов начинается заново (решение владельца
+     * 22.12.2026, §250); у вопроса с тем же текстом остаётся комментарий; вопросы, которых в файле нет, удаляются.
+     * Вопросов у узла ещё не было — он становится блоком вопросов (§215), если может ({@link #requireFree}) и у узлов под
+     * ним своих вопросов нет: иначе они попали бы под замену.
      *
      * @return число вопросов
      * @throws QuizException со списком нарушений
@@ -267,9 +271,9 @@ public class QuizService {
      */
     public List<QuizCard> session(long blockId) {
         Section block = requireBlock(blockId);
-        LocalDate today = LocalDate.now(clock);
+        LocalDateTime now = LocalDateTime.now(clock);
         List<QuizQuestion> all = questions.findByBlock(blockId);
-        List<QuizQuestion> due = all.stream().filter(question -> isDue(question, today)).toList();
+        List<QuizQuestion> due = all.stream().filter(question -> isDue(question, now)).toList();
         Map<String, Long> byTitle = titles(block, sections.subtree(blockId));
         return (due.isEmpty() ? all : due).stream()
                 .map(question -> new QuizCard(question.id(), byTitle.get(normal(question.item().section())), question.item(),
@@ -279,9 +283,9 @@ public class QuizService {
 
     /** @return сколько вопросов у блока всего и сколько пора повторить */
     public Counts counts(long blockId) {
-        LocalDate today = LocalDate.now(clock);
+        LocalDateTime now = LocalDateTime.now(clock);
         List<QuizQuestion> all = questions.findByBlock(blockId);
-        int due = (int) all.stream().filter(question -> isDue(question, today)).count();
+        int due = (int) all.stream().filter(question -> isDue(question, now)).count();
         return new Counts(all.size(), due);
     }
 
@@ -295,9 +299,9 @@ public class QuizService {
 
     /** @return вопросы узла по порядку файла; пусто, если их нет */
     public List<Listed> list(long blockId) {
-        LocalDate today = LocalDate.now(clock);
+        LocalDateTime now = LocalDateTime.now(clock);
         return questions.findByBlock(blockId).stream()
-                .map(question -> new Listed(question, isDue(question, today))).toList();
+                .map(question -> new Listed(question, isDue(question, now))).toList();
     }
 
     /**
@@ -310,14 +314,15 @@ public class QuizService {
 
     /**
      * Правит вопрос (§215): по тем же правилам, что при загрузке файла ({@link QuizAudit}); повторение и комментарий
-     * остаются. Переносы строк в тексте вопроса и вариантах становятся пробелами: в базе варианты разделены переносом.
+     * остаются. Переносы строк в вариантах становятся пробелами: в базе варианты разделены переносом; в тексте
+     * вопроса — тоже, если в нём нет блока кода (§252).
      *
      * @param item новое содержимое; раздел — прежний
      * @throws QuizException со списком нарушений или если вопроса нет
      */
     public void edit(long id, QuizFile.Item item) {
         QuizQuestion old = question(id);
-        QuizFile.Item edited = new QuizFile.Item(old.item().section(), oneLine(item.question()),
+        QuizFile.Item edited = new QuizFile.Item(old.item().section(), questionText(item.question()),
                 item.options().stream().map(QuizService::oneLine).toList(), item.answer(),
                 item.explanation() == null ? "" : item.explanation().strip());
         List<String> problems = new ArrayList<>(QuizAudit.check(edited));
@@ -336,13 +341,18 @@ public class QuizService {
         questions.delete(id);
     }
 
+    /** @return текст вопроса после правки: с блоком кода — со своими строками (браузер шлёт переносы как CR LF), без него — одной строкой */
+    private static String questionText(String text) {
+        return text != null && text.contains(CODE_FENCE) ? text.strip().replace("\r\n", "\n") : oneLine(text);
+    }
+
     private static String oneLine(String text) {
         return text == null ? "" : text.strip().replaceAll("\\s*\\R\\s*", " ");
     }
 
-    /** @return состояние вопросов узлов на сегодня — для плана обучения (§213); узел без вопросов не попадает */
+    /** @return состояние вопросов узлов сейчас — для плана обучения (§213); узел без вопросов не попадает */
     public Map<Long, BlockState> states(Set<Long> nodeIds) {
-        return nodeIds.isEmpty() ? Map.of() : questions.states(nodeIds, LocalDate.now(clock));
+        return nodeIds.isEmpty() ? Map.of() : questions.states(nodeIds, LocalDateTime.now(clock));
     }
 
     /**
@@ -353,14 +363,14 @@ public class QuizService {
     }
 
     /**
-     * Записывает ответ: коробка выше или ниже ({@link Review}).
+     * Записывает ответ: новая коробка и время следующего показа ({@link Review}).
      *
      * @throws QuizException если вопроса нет
      */
     public void answer(long questionId, boolean correct) {
         QuizQuestion question = question(questionId);
         int box = Review.nextBox(question.repetition().box(), correct);
-        questions.updateReview(questionId, box, Review.nextReview(box, LocalDate.now(clock)));
+        questions.updateReview(questionId, box, Review.nextReview(box, LocalDateTime.now(clock)));
     }
 
     /** Сохраняет комментарий к вопросу; пустой — удаляет. */
@@ -373,7 +383,7 @@ public class QuizService {
      *         разделы без таких вопросов не попадают
      */
     public Map<Long, Integer> due(long sourceId) {
-        Map<Long, Integer> byChapter = questions.dueByBlock(sourceId, LocalDate.now(clock));
+        Map<Long, Integer> byChapter = questions.dueByBlock(sourceId, LocalDateTime.now(clock));
         Map<Long, Integer> due = new HashMap<>();
         sections.outline(sourceId).forEach(node -> sum(node, byChapter, due));
         return due;
@@ -390,8 +400,8 @@ public class QuizService {
         return total;
     }
 
-    private static boolean isDue(QuizQuestion question, LocalDate today) {
-        return Review.isDue(question.repetition().box(), question.repetition().nextReview(), today);
+    private static boolean isDue(QuizQuestion question, LocalDateTime now) {
+        return Review.isDue(question.repetition().box(), question.repetition().nextReview(), now);
     }
 
     private Section requireBlock(long nodeId) {

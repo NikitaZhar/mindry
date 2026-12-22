@@ -1,6 +1,6 @@
 package com.mindry.quiz;
 
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 /**
  * Вопрос блока с состоянием повторения.
@@ -18,8 +18,8 @@ public record QuizQuestion(long id, long blockId, QuizFile.Item item, String com
      * Состояние повторения вопроса.
      *
      * @param box        коробка повторения ({@link Review})
-     * @param nextReview дата следующего показа или {@code null} у нового
+     * @param nextReview время следующего показа или {@code null} у нового
      */
-    public record Repetition(int box, LocalDate nextReview) {
+    public record Repetition(int box, LocalDateTime nextReview) {
     }
 }
