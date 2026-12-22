@@ -2,45 +2,38 @@
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
 <body>
 <!--
-  План темы (§213): слева два верхних уровня — свёрнуты (details), справа — содержимое выбранного. Выбор — адресом
-  страницы #item-N (app.js): после «Изменить», прохождения вопросов и «Назад» открыт тот же пункт. Значок у строки — есть
-  вопросы, которые пора повторить. Строка блока теории: название (теория — внутри плана), действие.
+  План темы (§240, решение владельца 22.12): слева — только главы (верхний уровень плана) со значком «пора повторить»,
+  справа — разделы выбранной главы строками: название (теория — внутри плана) и значки работы с разделом. Выбор — адресом
+  страницы #item-N (app.js): после «Изменить», прохождения вопросов и «Назад» открыта та же глава; возврат из раздела —
+  #from-N, строка раздела подсвечена. Подзаголовки ### плана не показываются: их разделы — в общем списке главы.
+  У раздела две кнопки: подготовить / редактировать и учить / повторить.
 -->
 <div th:fragment="view(plan, topicId)" class="study-plan">
     <nav aria-label="План">
-        <th:block th:each="top : ${plan.items()}">
-            <details th:unless="${top.children().isEmpty()}">
-                <summary th:attr="data-item=${top.sections().isEmpty() ? null : top.number()}">
-                    <span th:text="${top.title()}">1. Java, Maven, Git</span>
-                    <th:block th:if="${top.repeat()}"><svg th:replace="~{fragments/plan :: repeat}"></svg></th:block>
-                </summary>
-                <th:block th:each="item : ${top.children()}">
-                    <a th:replace="~{fragments/plan :: item(${item})}"></a>
-                </th:block>
-            </details>
-            <!-- Условие — на обёртке: th:replace на том же теге выполнился бы раньше th:if. -->
-            <th:block th:if="${top.children().isEmpty()}">
-                <a th:replace="~{fragments/plan :: item(${top})}"></a>
-            </th:block>
-        </th:block>
+        <a th:each="top : ${plan.items()}" class="study-item" th:href="${'#item-' + top.number()}" th:attr="data-item=${top.number()}">
+            <span class="study-item-title" th:text="${top.title()}">Chapter 1 Building Blocks</span>
+            <th:block th:if="${top.repeat()}"><svg th:replace="~{fragments/plan :: repeat}"></svg></th:block>
+        </a>
     </nav>
     <div class="study-panels">
-        <p class="empty" data-plan-hint>Выберите пункт плана.</p>
-        <th:block th:each="top : ${plan.items()}">
-            <div th:replace="~{fragments/plan :: panel(${top}, ${topicId})}"></div>
-            <th:block th:each="item : ${top.children()}">
-                <div th:replace="~{fragments/plan :: panel(${item}, ${topicId})}"></div>
+        <p class="empty" data-plan-hint>Выберите главу плана.</p>
+        <div th:each="top : ${plan.items()}" class="study-panel" th:attr="data-panel=${top.number()}" hidden>
+            <!-- Текст самой главы (до её пунктов), затем пункты по порядку; у главы с пунктами без своего текста —
+                 сразу пункты, без «нет теории». Условие — на обёртке: th:replace на том же теге выполнился бы раньше. -->
+            <th:block th:if="${top.children().isEmpty() or !top.sections().isEmpty()}">
+                <th:block th:replace="~{fragments/plan :: parts(${top}, ${topicId})}"></th:block>
             </th:block>
-        </th:block>
+            <section th:each="item : ${top.children()}" class="study-entry">
+                <!-- Пункт из одного раздела с его же названием — строкой этого раздела; иначе — название пункта над его
+                     разделами (разделы других книг, текст, пустой пункт). -->
+                <h3 th:unless="${item.namedByBlock()}" th:text="${item.title()}">1.1 Java для серверного приложения</h3>
+                <th:block th:replace="~{fragments/plan :: parts(${item}, ${topicId})}"></th:block>
+            </section>
+        </div>
     </div>
 </div>
 
-<a th:fragment="item(item)" class="study-item" th:href="${'#item-' + item.number()}" th:attr="data-item=${item.number()}">
-    <span class="study-item-title" th:text="${item.title()}">1.1 Java для серверного приложения</span>
-    <th:block th:if="${item.repeat()}"><svg th:replace="~{fragments/plan :: repeat}"></svg></th:block>
-</a>
-
-<!-- Есть что повторить: стрелка по кругу — у пункта и, пока она свёрнута, у его группы. -->
+<!-- Есть что повторить: стрелка по кругу — у главы. -->
 <svg th:fragment="repeat" class="repeat-icon" role="img" aria-label="есть что повторить" width="16" height="16"
      viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
     <title>Есть что повторить</title>
@@ -48,36 +41,48 @@
     <path d="M13.4 2.4v3.4H10"></path>
 </svg>
 
-<div th:fragment="panel(item, topicId)" th:unless="${item.sections().isEmpty()}" class="study-panel"
-     th:attr="data-panel=${item.number()}" hidden>
-    <section th:each="section : ${item.sections()}" class="study-section" th:classappend="${section.title() == null ? 'untitled' : ''}">
-        <h3 th:if="${section.title() != null}" th:text="${section.title()}">Коллекции</h3>
-        <div>
-            <p class="study-empty" th:if="${section.parts().isEmpty()}">нет теории</p>
-            <th:block th:each="part : ${section.parts()}">
-                <div class="plan-text" th:if="${part.html() != null}" th:utext="${part.html()}"></div>
-                <div class="study-block" th:if="${part.block() != null}" th:with="block=${part.block()}, quiz=${part.block().quiz()}">
-                    <!-- Книга — подсказкой; рядом с названием — когда в пункте разделы разных книг (§229). -->
-                    <span class="study-theory">
-                        <a th:if="${block.exists()}" th:text="${block.link().title()}" th:title="${block.book()}"
-                           th:href="@{/sections/{id}(id=${block.link().sectionId()},plan=${topicId},from=${block.link().sectionId()})}">Using the List Interface</a>
-                        <th:block th:unless="${block.exists()}"><span th:text="${block.link().title()}">Раздел</span> <em>(раздел удалён)</em></th:block>
-                        <span class="study-book" th:unless="${block.label().isEmpty()}" th:text="${'— ' + block.label()}">— Boyarsky</span>
-                    </span>
-                    <span class="study-action" th:if="${block.exists()}">
-                        <button type="button" th:if="${quiz.toRepeat() or quiz.toLearn()}" th:classappend="${quiz.toLearn()} ? 'secondary'"
-                                th:text="${quiz.toRepeat()} ? 'Повторить' : 'Учить'"
-                                th:attr="data-quiz-open=@{/sections/{id}/quiz(id=${block.link().sectionId()})},data-quiz-title=${block.link().title()}">Повторить</button>
-                        <!-- Вместо кнопки — ссылка на страницу «Вопросы» (§215); у кнопки туда ведёт окно вопросов. -->
-                        <a th:unless="${quiz.toRepeat() or quiz.toLearn()}"
-                           th:href="@{/sections/{id}/questions(id=${block.link().sectionId()},plan=${topicId})}"
-                           th:classappend="${quiz.total() == 0 ? '' : 'study-date'}"
-                           th:text="${quiz.total() == 0 ? 'Добавить вопросы' : 'повтор ' + #temporals.format(quiz.next(), 'dd.MM.yyyy')}">Добавить вопросы</a>
-                    </span>
-                </div>
-            </th:block>
-        </div>
-    </section>
-</div>
+<!-- Значок подготовки раздела (§240): строки списка; add — со знаком «+» (не подготовлен), иначе — с карандашом (править). -->
+<svg th:fragment="prepare-icon(add)" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor"
+     stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M2 4h9M2 8h9M2 12h6"></path>
+    <path th:if="${add}" d="M14 10v6M11 13h6"></path>
+    <path th:unless="${add}" d="M10.5 16l.5-2 4-4 1.5 1.5-4 4z"></path>
+</svg>
+
+<!-- Содержимое пункта или главы: текст плана как есть и разделы строками; пусто — «нет теории». -->
+<th:block th:fragment="parts(item, topicId)">
+    <p class="study-empty" th:if="${#lists.isEmpty(item.sections().?[!parts().isEmpty()])}">нет теории</p>
+    <th:block th:each="section : ${item.sections()}">
+        <th:block th:each="part : ${section.parts()}">
+            <div class="plan-text" th:if="${part.html() != null}" th:utext="${part.html()}"></div>
+            <div class="study-block" th:if="${part.block() != null}" th:with="block=${part.block()}, quiz=${part.block().quiz()}">
+                <!-- Книга — подсказкой; рядом с названием — когда в пункте разделы разных книг (§229). -->
+                <span class="study-theory">
+                    <a th:if="${block.exists()}" th:text="${block.link().title()}" th:title="${block.book()}"
+                       th:href="@{/sections/{id}(id=${block.link().sectionId()},plan=${topicId},from=${block.link().sectionId()})}">Using the List Interface</a>
+                    <th:block th:unless="${block.exists()}"><span th:text="${block.link().title()}">Раздел</span> <em>(раздел удалён)</em></th:block>
+                    <span class="study-book" th:unless="${block.label().isEmpty()}" th:text="${'— ' + block.label()}">— Boyarsky</span>
+                </span>
+                <!-- Подготовка раздела к обучению (§240, решение владельца 22.12): одна кнопка — «Подготовить», пока не
+                     подготовлен, потом «Редактировать». Сейчас подготовка — ключевые понятия (окно в topic.html: текст
+                     раздела .md и поле для списка, §238); вопросы по ним войдут в неё же. -->
+                <button type="button" class="icon-button" th:if="${block.exists()}"
+                        th:with="label=${block.prepared() ? 'Редактировать' : 'Подготовить'}" th:title="${label}" data-prepare-open
+                        th:attr="aria-label=${label}, data-title=${block.link().title()}, data-prepared=${block.prepared()},
+                            data-text-url=@{/sections/{id}/chapter.md(id=${block.link().sectionId()})},
+                            data-concepts-url=@{/sections/{id}/concepts(id=${block.link().sectionId()})}"><svg th:replace="~{fragments/plan :: prepare-icon(${!block.prepared()})}"></svg></button>
+                <!-- Повторение (решения владельца 22.12): сколько пора повторить — рядом с кнопкой; новые вопросы — «Учить». -->
+                <span class="study-action" th:if="${block.exists() and quiz.total() > 0}">
+                    <span class="study-due" th:if="${quiz.toRepeat()}" th:text="${quiz.due()}" title="Пора повторить">3</span>
+                    <button type="button" th:if="${quiz.toRepeat() or quiz.toLearn()}" th:classappend="${quiz.toLearn()} ? 'secondary'"
+                            th:text="${quiz.toRepeat()} ? 'Повторить' : 'Учить'"
+                            th:attr="data-quiz-open=@{/sections/{id}/quiz(id=${block.link().sectionId()})},data-quiz-title=${block.link().title()}">Повторить</button>
+                    <span class="study-date" th:unless="${quiz.toRepeat() or quiz.toLearn() or quiz.next() == null}"
+                          th:text="${'повтор ' + #temporals.format(quiz.next(), 'dd.MM.yyyy')}">повтор 28.12.2026</span>
+                </span>
+            </div>
+        </th:block>
+    </th:block>
+</th:block>
 </body>
 </html>

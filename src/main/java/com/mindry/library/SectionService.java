@@ -266,6 +266,35 @@ public class SectionService {
                 .filter(child -> hasTextIn(all, child.id())).toList();
     }
 
+    /**
+     * @return ключевые понятия узла (§238); пустой список — их нет
+     * @throws SectionNotFoundException если раздела нет
+     */
+    public KeyConcepts concepts(long id) {
+        section(id);
+        return KeyConcepts.parse(sections.findConcepts(id).orElse(null));
+    }
+
+    /**
+     * Сохраняет ключевые понятия узла (§238) из текста поля рамки: термин в строке ({@link KeyConcepts#parse}); пустой
+     * текст убирает список.
+     *
+     * @return сохранённый список — его показывает рамка
+     * @throws SectionNotFoundException если раздела нет
+     * @throws KeyConcepts.Invalid      если термин слишком длинный или терминов слишком много; ничего не сохраняется
+     */
+    public KeyConcepts saveConcepts(long id, String text) {
+        section(id);
+        KeyConcepts concepts = KeyConcepts.parse(text);
+        sections.updateConcepts(id, concepts.text());
+        return concepts;
+    }
+
+    /** @return из номеров — разделы, у которых есть ключевые понятия (§238): в плане у них нет «Подготовить» */
+    public Set<Long> withConcepts(Collection<Long> ids) {
+        return ids.isEmpty() ? Set.of() : sections.withConcepts(ids);
+    }
+
     /** @return номер раздела → название его источника — для тех из номеров, что есть в библиотеке */
     public Map<Long, String> books(Collection<Long> ids) {
         return ids.isEmpty() ? Map.of() : sections.books(ids);

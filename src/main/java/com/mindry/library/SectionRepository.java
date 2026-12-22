@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -200,6 +201,24 @@ public class SectionRepository {
                     books.put(row.getLong(1), row.getString(2));
                 });
         return books;
+    }
+
+    /** @return ключевые понятия узла (§238) — текст из базы, термин в строке; пусто — списка нет */
+    public Optional<String> findConcepts(long id) {
+        return jdbc.sql("select concepts from lib_section where id = :id and concepts is not null").param("id", id)
+                .query(String.class).optional();
+    }
+
+    /** Записывает ключевые понятия узла (§238); {@code null} — списка нет. */
+    public void updateConcepts(long id, String concepts) {
+        jdbc.sql("update lib_section set concepts = :concepts where id = :id")
+                .param("concepts", concepts).param("id", id).update();
+    }
+
+    /** @return из номеров — разделы, у которых есть ключевые понятия (§238); список номеров не пуст */
+    public Set<Long> withConcepts(Collection<Long> ids) {
+        return Set.copyOf(jdbc.sql("select id from lib_section where id in (:ids) and concepts is not null")
+                .param("ids", ids).query(Long.class).list());
     }
 
     /** Узел — отдельный: своя страница ({@link Section#page}). */

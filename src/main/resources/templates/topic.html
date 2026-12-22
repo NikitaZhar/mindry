@@ -76,6 +76,24 @@
     <div class="quiz-body"></div>
 </dialog>
 
+<!-- «Подготовить» / «Редактировать» раздел (§238, §240): текст раздела для списка ключевых понятий и сам список — в плане;
+     адреса и название — у кнопки раздела (app.js), у подготовленного в поле — его нынешний список. После сохранения
+     план обновляется. -->
+<dialog id="prepare-dialog">
+    <form class="source-form" data-prepare-form>
+        <h2 data-prepare-title>Раздел</h2>
+        <p>1. <a data-prepare-text download>Скачать текст раздела (.md)</a> — по нему готовится список.</p>
+        <label>2. Ключевые понятия, по одному в строке
+            <textarea name="text" rows="12" spellcheck="false"></textarea>
+        </label>
+        <p class="error" data-prepare-error hidden></p>
+        <div class="actions">
+            <button type="submit">Сохранить</button>
+            <button type="button" class="secondary" onclick="this.closest('dialog').close()">Отмена</button>
+        </div>
+    </form>
+</dialog>
+
 <dialog id="delete-dialog">
     <h2>Удалить тему?</h2>
     <p>«<span th:text="${topic.title()}">AZ-104</span>» будет удалена. Восстановить её нельзя.</p>

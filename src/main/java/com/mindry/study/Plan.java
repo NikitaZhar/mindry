@@ -1,6 +1,7 @@
 package com.mindry.study;
 
 import java.util.List;
+import java.util.Objects;
 
 import com.mindry.quiz.BlockState;
 
@@ -28,6 +29,16 @@ public record Plan(String leadingHtml, List<Item> items) {
      * @param children уровень под ним; у второго уровня — пусто
      */
     public record Item(int number, String title, boolean repeat, List<Section> sections, List<Item> children) {
+
+        /**
+         * @return у пункта ровно один блок теории, и название блока — название пункта: в списке главы (§240) пункт —
+         *         строкой этого блока, без своего заголовка
+         */
+        public boolean namedByBlock() {
+            List<Block> blocks = sections.stream().flatMap(section -> section.parts().stream()).map(Part::block)
+                    .filter(Objects::nonNull).toList();
+            return blocks.size() == 1 && blocks.getFirst().link().title().equals(title);
+        }
     }
 
     /**
@@ -54,9 +65,10 @@ public record Plan(String leadingHtml, List<Item> items) {
      * @param link  ссылка в тексте плана: раздел, название, примечание
      * @param book  книга раздела; {@code null} — раздел удалён
      * @param label текст после названия ({@link PlanText#label}); может быть пустым
-     * @param quiz  его вопросы на сегодня
+     * @param quiz     его вопросы на сегодня
+     * @param prepared у раздела есть ключевые понятия (§238); нет — в строке «Подготовить»: текст раздела для их подготовки
      */
-    public record Block(PlanText.Link link, String book, String label, BlockState quiz) {
+    public record Block(PlanText.Link link, String book, String label, BlockState quiz, boolean prepared) {
 
         /** @return раздел в библиотеке есть; нет — удалён */
         public boolean exists() {

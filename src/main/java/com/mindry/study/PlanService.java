@@ -175,7 +175,7 @@ public class PlanService {
     public Plan plan(long topicId, String text) {
         PlanText.Outline outline = PlanText.outline(text);
         Map<Long, String> books = books(text);
-        View view = new View(topicId, books, quiz.states(books.keySet()));
+        View view = new View(topicId, books, quiz.states(books.keySet()), sections.withConcepts(books.keySet()));
         List<Plan.Item> list = new ArrayList<>();
         int number = 1;
         for (PlanText.Section top : outline.sections()) {
@@ -191,8 +191,11 @@ public class PlanService {
         return new Plan(html(outline.leading(), view), list);
     }
 
-    /** Что нужно для показа текста плана: тема, книги разделов, которые в библиотеке есть, и вопросы по ним. */
-    private record View(long topicId, Map<Long, String> books, Map<Long, BlockState> quiz) {
+    /**
+     * Что нужно для показа текста плана: тема, книги разделов, которые в библиотеке есть, вопросы по ним и разделы с
+     * ключевыми понятиями (§238).
+     */
+    private record View(long topicId, Map<Long, String> books, Map<Long, BlockState> quiz, Set<Long> prepared) {
     }
 
     /** Подраздел и всё, что под ним, — подряд, каждый под своим названием. */
@@ -225,7 +228,8 @@ public class PlanService {
                         ? new Plan.Part(html(piece.markdown(), view), null)
                         : new Plan.Part(null, new Plan.Block(piece.link(), view.books().get(piece.link().sectionId()),
                                 PlanText.label(piece.link(), links, view.books()),
-                                view.quiz().getOrDefault(piece.link().sectionId(), BlockState.EMPTY))))
+                                view.quiz().getOrDefault(piece.link().sectionId(), BlockState.EMPTY),
+                                view.prepared().contains(piece.link().sectionId()))))
                 .toList();
     }
 

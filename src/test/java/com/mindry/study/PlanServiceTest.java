@@ -122,6 +122,8 @@ class PlanServiceTest {
         when(quiz.states(Set.of(45L, 46L))).thenReturn(Map.of(
                 45L, new BlockState(12, 12, 3, LocalDate.of(2026, 12, 15))));
 
+        when(sections.withConcepts(anyCollection())).thenReturn(Set.of(46L));
+
         Plan plan = service.plan(7, """
                 Вступление
 
@@ -149,15 +151,25 @@ class PlanServiceTest {
         assertThat(item.sections()).extracting(Plan.Section::title).containsExactly("Коллекции", "Порядок", "Неизменяемость");
         assertThat(item.sections().getFirst().parts()).extracting(Plan.Part::block).containsExactly(
                 new Plan.Block(new PlanText.Link(45, "List", "Boyarsky"), "Boyarsky", "Boyarsky",
-                        new BlockState(12, 12, 3, LocalDate.of(2026, 12, 15))),
-                new Plan.Block(new PlanText.Link(46, "Map", ""), "Mughal", "Mughal", BlockState.EMPTY));
+                        new BlockState(12, 12, 3, LocalDate.of(2026, 12, 15)), false),
+                new Plan.Block(new PlanText.Link(46, "Map", ""), "Mughal", "Mughal", BlockState.EMPTY, true));      // понятия есть (§238)
         assertThat(item.sections().get(1).parts().getFirst().block().exists()).isFalse();      // раздел удалён
+        assertThat(item.namedByBlock()).isFalse();      // несколько разделов — название пункта над ними (§240)
         assertThat(item.sections().get(2).parts()).isEmpty();      // «нет теории»
         // Пустой пункт — тоже «нет теории», повторять нечего.
         Plan.Item empty = group.children().get(1);
         assertThat(empty.sections()).containsExactly(new Plan.Section(null, List.of()));
         assertThat(empty.repeat()).isFalse();
         assertThat(service.plan(7, "").isEmpty()).isTrue();
+    }
+
+    @Test
+    void itemOfOneSectionWithItsTitleIsNamedByBlock() {
+        when(sections.books(Set.of(45L, 46L))).thenReturn(Map.of(45L, "Boyarsky", 46L, "Boyarsky"));
+
+        Plan plan = service.plan(7, "# Chapter 1\n## List\n- [List](/sections/45)\n## Maps\n- [Map](/sections/46)\n");
+
+        assertThat(plan.items().getFirst().children()).extracting(Plan.Item::namedByBlock).containsExactly(true, false);
     }
 
     @Test

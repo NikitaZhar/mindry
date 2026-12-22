@@ -1,5 +1,6 @@
 package com.mindry.web;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -10,6 +11,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,6 +23,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import com.mindry.library.ImportException;
 import com.mindry.library.ImportForm;
+import com.mindry.library.KeyConcepts;
 import com.mindry.library.SectionForm;
 import com.mindry.library.SectionPosition;
 import com.mindry.library.SectionReading;
@@ -121,7 +124,7 @@ public class SectionController {
      * @return пометка учебного плана для адреса страницы раздела {@code ?plan=…&from=…}; без темы — пустая строка
      *         ({@code from} не задан — сам раздел)
      */
-    private static String planQuery(Long plan, Long from, long id) {
+    static String planQuery(Long plan, Long from, long id) {
         return plan == null ? "" : "?plan=" + plan + "&from=" + (from == null ? id : from);
     }
 
@@ -187,6 +190,7 @@ public class SectionController {
         long sourceId = reading.section().position().sourceId();
         model.addAttribute("source", sources.get(sourceId));
         model.addAttribute("openDialog", openDialog);
+        model.addAttribute("concepts", sections.concepts(reading.section().id()).terms());
         model.addAttribute("due", quiz.due(sourceId));
         if (reading.ownBlock()) {
             model.addAttribute("quiz", quiz.counts(reading.section().id()));
@@ -197,6 +201,33 @@ public class SectionController {
         importForm.setMode(ImportForm.PAGE_MODE);
         model.addAttribute("importForm", importForm);
         return "section";
+    }
+
+    /**
+     * Ключевые понятия узла (§238) из рамки под заголовком: страница не перезагружается (app.js), место чтения не
+     * теряется. Неизвестный номер — 404.
+     *
+     * @param text текст поля: термин в строке; пустой — списка нет
+     * @return сохранённый список (JSON) — его показывает рамка
+     */
+    @PostMapping("/sections/{id}/concepts")
+    @ResponseBody
+    public List<String> saveConcepts(@PathVariable long id, @RequestParam String text) {
+        return sections.saveConcepts(id, text).terms();
+    }
+
+    /** @return ключевые понятия узла (§240): «Редактировать» в плане открывает окно с ними; неизвестный номер — 404 */
+    @GetMapping("/sections/{id}/concepts")
+    @ResponseBody
+    public List<String> concepts(@PathVariable long id) {
+        return sections.concepts(id).terms();
+    }
+
+    /** Список понятий не сохранён (§238): 400 и причина текстом — рамка показывает её под полем. */
+    @ExceptionHandler(KeyConcepts.Invalid.class)
+    public ResponseEntity<String> invalidConcepts(KeyConcepts.Invalid error) {
+        return ResponseEntity.badRequest().contentType(new MediaType("text", "plain", StandardCharsets.UTF_8))
+                .body(error.getMessage());
     }
 
     /**

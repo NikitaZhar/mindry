@@ -1746,9 +1746,9 @@ document.addEventListener('click', event => {
     }
 });
 
-// План обучения (§213): справа — содержимое пункта из адреса страницы (#item-N), его группа слева раскрыта; адрес — чтобы
-// после прохождения вопросов (страница обновляется) и по «Назад» открылся тот же пункт. Возврат из раздела — #from-45:
-// пункт, где стоит ссылка на раздел 45 (from=45 в её адресе), и она сама — с подсветкой. Без адреса всё свёрнуто.
+// План обучения (§213, §240): справа — разделы главы из адреса страницы (#item-N); адрес — чтобы после прохождения
+// вопросов (страница обновляется) и по «Назад» открылась та же глава. Возврат из раздела — #from-45: глава, где стоит
+// ссылка на раздел 45 (from=45 в её адресе), и она сама — с подсветкой. Без адреса справа — подсказка.
 document.addEventListener('DOMContentLoaded', () => {
     const plan = document.querySelector('.study-plan');
     if (!plan) {
@@ -1762,10 +1762,6 @@ document.addEventListener('DOMContentLoaded', () => {
         plan.querySelectorAll('.study-item').forEach(item => {
             if (current && item.dataset.item === number) {
                 item.setAttribute('aria-current', 'true');
-                const group = item.closest('details');
-                if (group) {
-                    group.open = true;
-                }
             } else {
                 item.removeAttribute('aria-current');
             }
@@ -1785,12 +1781,6 @@ document.addEventListener('DOMContentLoaded', () => {
             show(location.hash.match(/^#item-(\d+)$/)?.[1]);
         }
     };
-    // У группы свой текст под заголовком — раскрытие группы показывает и его.
-    plan.querySelectorAll('summary[data-item]').forEach(summary => summary.addEventListener('click', () => {
-        if (!summary.parentElement.open) {
-            location.hash = 'item-' + summary.dataset.item;
-        }
-    }));
     window.addEventListener('hashchange', open);
     open();
 });
@@ -2142,3 +2132,83 @@ function setUpPlanAdd(form) {
     }
     loadPlaces();
 }
+
+// Ключевые понятия узла (§238): рамка под заголовком страницы (<aside data-concepts>). «Изменить» — и «Ключевые
+// понятия» в кнопках, пока списка нет, — открывает поле: термин в строке. «Сохранить» отправляет текст без
+// перезагрузки страницы (место чтения не теряется); сервер возвращает список после чистки (KeyConcepts) — его и
+// показывает рамка. Пустой список прячет рамку и возвращает кнопку «Ключевые понятия».
+document.addEventListener('DOMContentLoaded', () => {
+    const box = document.querySelector('[data-concepts]');
+    if (!box) {
+        return;
+    }
+    const list = box.querySelector('[data-concepts-list]');
+    const form = box.querySelector('[data-concepts-form]');
+    const error = box.querySelector('[data-concepts-error]');
+    const editButton = box.querySelector('[data-concepts-edit]');
+    const add = document.querySelector('[data-concepts-add]');
+    const close = () => {
+        form.hidden = true;
+        list.hidden = false;
+        editButton.hidden = false;
+        box.hidden = !list.children.length;
+        add.hidden = !box.hidden;
+    };
+    const edit = () => {
+        form.elements.text.value = [...list.children].map(item => item.textContent).join('\n');
+        error.hidden = true;
+        list.hidden = true;
+        editButton.hidden = true;
+        form.hidden = false;
+        box.hidden = false;
+        add.hidden = true;
+        form.elements.text.focus();
+    };
+    editButton.addEventListener('click', edit);
+    add.addEventListener('click', edit);
+    form.querySelector('[data-concepts-cancel]').addEventListener('click', close);
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const response = await post(box.dataset.conceptsUrl, new URLSearchParams({text: form.elements.text.value}));
+        if (!response.ok) {
+            error.textContent = response.status === 400 ? await response.text() : 'Не сохранено: ошибка ' + response.status;
+            error.hidden = false;
+            return;
+        }
+        list.replaceChildren(...(await response.json()).map(term => element('li', null, term)));
+        close();
+    });
+});
+
+// «Подготовить» раздел к обучению в плане (§238): кнопка раздела (data-prepare-open) открывает окно с его названием,
+// ссылкой на текст (.md) и полем для ключевых понятий. «Сохранить» отправляет список туда же, куда рамка на странице
+// раздела; после сохранения план перезагружается на том же пункте (#item-N в адресе) — «Подготовить» у раздела уходит.
+document.addEventListener('DOMContentLoaded', () => {
+    const dialog = document.getElementById('prepare-dialog');
+    if (!dialog) {
+        return;
+    }
+    const form = dialog.querySelector('[data-prepare-form]');
+    const error = dialog.querySelector('[data-prepare-error]');
+    let conceptsUrl = null;
+    // Раздел уже подготовлен (§240, «Редактировать») — в поле его нынешний список.
+    document.querySelectorAll('[data-prepare-open]').forEach(button => button.addEventListener('click', async () => {
+        conceptsUrl = button.dataset.conceptsUrl;
+        dialog.querySelector('[data-prepare-title]').textContent = button.dataset.title;
+        dialog.querySelector('[data-prepare-text]').href = button.dataset.textUrl;
+        form.elements.text.value = button.dataset.prepared === 'true'
+            ? (await (await fetch(conceptsUrl)).json()).join('\n') : '';
+        error.hidden = true;
+        dialog.showModal();
+    }));
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const response = await post(conceptsUrl, new URLSearchParams({text: form.elements.text.value}));
+        if (!response.ok) {
+            error.textContent = response.status === 400 ? await response.text() : 'Не сохранено: ошибка ' + response.status;
+            error.hidden = false;
+            return;
+        }
+        location.reload();
+    });
+});

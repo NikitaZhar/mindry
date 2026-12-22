@@ -126,9 +126,16 @@ public class QuizController {
         return "/sections/" + id + "/questions" + (plan == null ? "" : "?plan=" + plan);
     }
 
-    /** Переносит флажок «Вопросы» на разделы под узлом; вопросы переходят в блоки своих заголовков. */
+    /**
+     * Переносит флажок «Вопросы» на разделы под узлом; вопросы переходят в блоки своих заголовков. Кнопка — только
+     * при чтении из плана (§239): после переноса страница открывается снова в плане.
+     *
+     * @param plan тема плана, из которого открыта страница, или {@code null}
+     * @param from раздел, на который ссылается план; {@code null} — сам {@code id}
+     */
     @PostMapping("/sections/{id}/quiz-block/split")
-    public String splitBlock(@PathVariable long id, RedirectAttributes redirect) {
+    public String splitBlock(@PathVariable long id, @RequestParam(required = false) Long plan,
+                             @RequestParam(required = false) Long from, RedirectAttributes redirect) {
         try {
             int removed = quiz.splitBlock(id);
             if (removed > 0) {
@@ -137,7 +144,7 @@ public class QuizController {
         } catch (QuizException refused) {
             redirect.addFlashAttribute("blockProblems", refused.problems());
         }
-        return "redirect:/sections/" + id;
+        return "redirect:/sections/" + id + SectionController.planQuery(plan, from, id);
     }
 
     /** @return вопросы для прохождения: пора повторить, а если таких нет — все */

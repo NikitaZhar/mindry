@@ -30,7 +30,6 @@ import com.mindry.library.SourceKind;
 import com.mindry.library.SourceService;
 import com.mindry.library.Subtopic;
 import com.mindry.mslearn.MsLearnPages;
-import com.mindry.quiz.QuizService;
 import com.mindry.webpage.PageContent;
 import com.mindry.webpage.PageService;
 
@@ -53,15 +52,13 @@ public class SourceController {
     private final SourceService sources;
     private final SectionService sections;
     private final FragmentService fragments;
-    private final QuizService quiz;
     private final PageService pages;
 
     public SourceController(SourceService sources, SectionService sections, FragmentService fragments,
-                            QuizService quiz, PageService pages) {
+                            PageService pages) {
         this.sources = sources;
         this.sections = sections;
         this.fragments = fragments;
-        this.quiz = quiz;
         this.pages = pages;
     }
 
@@ -297,7 +294,6 @@ public class SourceController {
         model.addAttribute("source", sources.get(id));
         model.addAttribute("outline", sections.outline(id));
         model.addAttribute("unchecked", sections.uncheckedInSource(id));
-        model.addAttribute("due", quiz.due(id));
         model.addAttribute("kinds", SourceKind.values());
         model.addAttribute("technologies", sources.technologies());
         model.addAttribute("openDialog", openDialog);

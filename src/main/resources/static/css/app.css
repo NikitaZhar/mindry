@@ -301,24 +301,25 @@ main.wide-page { max-width: 1180px; }
 .study-plan { display: flex; flex-wrap: wrap; gap: 24px 32px; align-items: flex-start; margin-top: 12px; }
 .study-plan > nav { flex: 1 1 300px; max-width: 360px; min-width: 0; }
 .study-panels { flex: 999 1 560px; min-width: 0; padding-left: 32px; border-left: 1px solid var(--line); }
-.study-plan summary { padding: 8px 10px; border-radius: 6px; font-weight: 600; cursor: pointer; }
 .study-item { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 10px; border-radius: 6px; color: var(--text); }
-details > .study-item { padding-left: 24px; }
 .study-item:hover { background: var(--surface); text-decoration: none; }
 .study-item[aria-current] { background: #ddf4ff; font-weight: 600; }
 .study-item-title { flex: 1; min-width: 0; }
-/* Есть что повторить: значок у пункта; у группы — пока она свёрнута. */
+/* Есть что повторить: значок у главы. */
 .repeat-icon { flex: none; margin-left: 6px; color: #bc4c00; vertical-align: -2px; }
-details[open] > summary .repeat-icon { display: none; }
-.study-section { display: flex; flex-wrap: wrap; gap: 0 16px; padding: 4px 0; }
-.study-section + .study-section { border-top: 1px solid var(--line); }
-.study-section > h3 { flex: 0 0 160px; margin: 0; padding: 9px 0; font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
-.study-section > div { flex: 999 1 380px; min-width: 0; }
 .study-block { display: flex; align-items: center; gap: 12px; min-height: 42px; }
 .study-theory { flex: 1; min-width: 0; }
 .study-book { color: var(--muted); }
-.study-action { flex: 0 0 136px; color: var(--muted); font-size: 14px; }
-.study-action .study-date { color: var(--muted); text-decoration: underline dotted; }
+.study-action { flex: 0 0 160px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; color: var(--muted); font-size: 14px; }
+/* Пункт главы (§240): разделы строками, между пунктами — линия; заголовок пункта — только если он не совпадает с разделом. */
+.study-entry { border-top: 1px solid var(--line); padding: 2px 0; }
+.study-entry > h3 { margin: 8px 0 0; font-size: 15px; color: var(--muted); }
+/* Кнопка подготовки раздела (§240) — значок; подпись — при наведении (title). */
+.icon-button { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0;
+    border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--text); cursor: pointer; }
+.icon-button:hover { background: var(--surface); text-decoration: none; }
+.study-due { font-weight: 600; color: #bc4c00; }
+.study-action .study-date { color: var(--muted); }
 .study-action button { width: 110px; padding: 4px 8px; font-size: 14px; }
 .study-empty { margin: 0; padding: 9px 0; color: var(--muted); font-size: 14px; }
 .plan-text { margin: 9px 0; }
@@ -360,6 +361,13 @@ button.link:hover { text-decoration: underline; }
 /* Материал, к которому вернулись из раздела; «Открыть в библиотеке» — справа в строке крошек плана. */
 .plan-current { background: #fff3c4; border-radius: 3px; }
 .crumbs-aside { float: right; }
+
+/* Ключевые понятия узла (§238): рамка под заголовком страницы; термины — строкой с переносом. */
+.concepts { margin: 12px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 14px; }
+.concepts-head { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); }
+.concepts ul { display: flex; flex-wrap: wrap; gap: 2px 20px; margin: 4px 0 0; padding: 0; list-style: none; }
+.concepts textarea { box-sizing: border-box; width: 100%; margin-top: 6px; font: inherit; }
+.concepts [hidden] { display: none; }      /* ниже правил с display: иначе они пересилят hidden */
 
 /* Непроверенное (§161): строка «Не проверено мест» на странице узла и источника. */
 .unchecked { margin: 8px 0; font-size: 14px; color: var(--danger); }
