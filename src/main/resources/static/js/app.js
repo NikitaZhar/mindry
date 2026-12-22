@@ -1785,7 +1785,7 @@ document.addEventListener('click', event => {
 
 // План обучения (§213, §240): справа — разделы главы из адреса страницы (#item-N); адрес — чтобы после прохождения
 // вопросов (страница обновляется) и по «Назад» открылась та же глава. Возврат из раздела — #from-45: глава, где стоит
-// ссылка на раздел 45 (from=45 в её адресе), и она сама — с подсветкой. Без адреса справа — подсказка.
+// ссылка на раздел 45 (from=45 в её адресе), страница прокручена к ней; без выделения (§255). Без адреса справа — подсказка.
 document.addEventListener('DOMContentLoaded', () => {
     const plan = document.querySelector('.study-plan');
     if (!plan) {
@@ -1808,11 +1808,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const from = location.hash.match(/^#from-(\d+)$/);
         const link = from && Array.from(plan.querySelectorAll('[data-panel] a[href]'))
             .find(each => new RegExp('[?&]from=' + from[1] + '(&|$)').test(each.getAttribute('href')));
-        plan.querySelectorAll('.plan-current').forEach(each => each.classList.remove('plan-current'));
         if (link) {
             const number = link.closest('[data-panel]').dataset.panel;
             show(number);
-            link.classList.add('plan-current');
             link.scrollIntoView({block: 'center'});
         } else {
             show(location.hash.match(/^#item-(\d+)$/)?.[1]);
@@ -2176,51 +2174,96 @@ function setUpPlanAdd(form) {
 // показывает рамка. Пустой список прячет рамку и возвращает кнопку «Ключевые понятия».
 //
 // Подсветка в тексте (§241, решение владельца 22.12): все места каждого термина в тексте раздела отмечены всегда, без
-// переключения. Ищется без учёта регистра, целым словом, с окончанием -s / -es у последнего слова; листинги кода (pre) и
-// заголовки не просматриваются.
+// переключения. Ищется без учёта регистра, целым словом, с окончанием -s / -es у последнего слова, по всему абзацу —
+// и через границы оформления. Заголовки не просматриваются; листинги кода (pre) — только для термина, которого в обычном
+// тексте нет (§256).
 const CONCEPT_SKIP = 'pre, h1, h2, h3, h4, h5, h6, mark, script, style';
+const CONCEPT_BLOCK = 'p, li, td, th, dt, dd, blockquote, figcaption, pre, div, article';
 
 function conceptPattern(term) {
     const words = term.replace(/`/g, '').trim().split(/\s+/).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
     return words.join('\\s+') + '(?:e?s)?';
 }
 
-/** Снимает прежние отметки и отмечает термины в тексте; возвращает отметки каждого термина по порядку текста. */
-function markConcepts(article, terms) {
-    article.querySelectorAll('mark.concept-mark').forEach(mark => mark.replaceWith(...mark.childNodes));
-    article.normalize();
-    const found = terms.map(() => []);
-    if (!terms.length) {
-        return found;
+/** @return текстовые узлы под root, которые подходят, — группами: подряд идущие узлы одного абзаца, ячейки или листинга */
+function textGroups(root, accepts) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const groups = [];
+    let block = null;
+    while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (!accepts(node)) {
+            continue;
+        }
+        const own = node.parentElement.closest(CONCEPT_BLOCK);
+        if (!groups.length || own !== block) {
+            groups.push([]);
+            block = own;
+        }
+        groups.at(-1).push(node);
     }
+    return groups;
+}
+
+/**
+ * Отмечает термины в группе узлов. Ищет по тексту всей группы: термин бывает разбит оформлением — «main()» кодом, а
+ * «method» обычным шрифтом (§256); тогда у одного места несколько отметок, по одной на узел.
+ *
+ * @param places места каждого термина — дополняются; место — его отметки по порядку
+ */
+function markGroup(nodes, terms, indexes, places) {
     // Длинные термины — раньше коротких: «single-line comment» не разбивается на «comment».
-    const order = terms.map((term, index) => index).sort((a, b) => terms[b].length - terms[a].length);
+    const order = [...indexes].sort((a, b) => terms[b].length - terms[a].length);
     const patterns = order.map(index => new RegExp('^' + conceptPattern(terms[index]) + '$', 'i'));
     const any = new RegExp('(?<![\\w-])(?:' + order.map(index => conceptPattern(terms[index])).join('|') + ')(?![\\w-])', 'gi');
-    const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT, {
-        acceptNode: node => node.parentElement.closest(CONCEPT_SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+    const matches = Array.from(nodes.map(node => node.textContent).join('').matchAll(any), match => {
+        const place = [];
+        places[order[patterns.findIndex(pattern => pattern.test(match[0]))]].push(place);
+        return {start: match.index, end: match.index + match[0].length, place};
     });
-    const nodes = [];
-    while (walker.nextNode()) {
-        nodes.push(walker.currentNode);
-    }
+    let offset = 0;         // начало узла в тексте группы
     nodes.forEach(node => {
         const text = node.textContent;
         const pieces = [];
         let last = 0;
-        for (const match of text.matchAll(any)) {
-            pieces.push(document.createTextNode(text.slice(last, match.index)));
-            const mark = element('mark', 'concept-mark', match[0]);
-            found[order[patterns.findIndex(pattern => pattern.test(match[0]))]].push(mark);
-            pieces.push(mark);
-            last = match.index + match[0].length;
-        }
+        matches.forEach(({start, end, place}) => {
+            const from = Math.max(start - offset, 0);
+            const to = Math.min(end - offset, text.length);
+            if (from < to) {
+                const mark = element('mark', 'concept-mark', text.slice(from, to));
+                place.push(mark);
+                pieces.push(document.createTextNode(text.slice(last, from)), mark);
+                last = to;
+            }
+        });
+        offset += text.length;
         if (pieces.length) {
             pieces.push(document.createTextNode(text.slice(last)));
             node.replaceWith(...pieces);
         }
     });
-    return found;
+}
+
+/**
+ * Снимает прежние отметки и отмечает термины в тексте; термин, которого в обычном тексте нет, ищет в листингах (§256).
+ *
+ * @return места каждого термина по порядку текста; место — его отметки
+ */
+function markConcepts(article, terms) {
+    article.querySelectorAll('mark.concept-mark').forEach(mark => mark.replaceWith(...mark.childNodes));
+    article.normalize();
+    const places = terms.map(() => []);
+    if (!terms.length) {
+        return places;
+    }
+    textGroups(article, node => !node.parentElement.closest(CONCEPT_SKIP))
+        .forEach(nodes => markGroup(nodes, terms, terms.keys(), places));
+    const missing = [...terms.keys()].filter(index => !places[index].length);
+    if (missing.length) {
+        textGroups(article, node => node.parentElement.closest('pre'))
+            .forEach(nodes => markGroup(nodes, terms, missing, places));
+    }
+    return places;
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -2234,6 +2277,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const error = box.querySelector('[data-concepts-error]');
     const editButton = box.querySelector('[data-concepts-edit]');
     const add = document.querySelector('[data-concepts-add]');
+    // Выделение места, к которому перешли по термину, снимает щелчок в любом месте страницы (§257): сам термин после
+    // перехода уже не виден. Щелчок по термину не в счёт — он выделяет новое место.
+    const clearCurrent = () => document.querySelectorAll('mark.concept-mark.current')
+        .forEach(mark => mark.classList.remove('current'));
+    document.addEventListener('click', event => {
+        if (!event.target.closest('.concept-term')) {
+            clearCurrent();
+        }
+    });
     // Термины рамки и отметки в тексте — заново. Термин — кнопка (решение владельца 22.12, §243): щелчок прокручивает к
     // его первому месту в тексте и выделяет его — уточнить определение, не ища вручную; нет в тексте — кнопка серая.
     const render = terms => {
@@ -2246,9 +2298,9 @@ document.addEventListener('DOMContentLoaded', () => {
             button.disabled = !first;
             button.title = first ? 'Перейти к первому месту в тексте' : 'В тексте не найдено';
             button.addEventListener('click', () => {
-                article.querySelectorAll('mark.concept-mark.current').forEach(mark => mark.classList.remove('current'));
-                first.classList.add('current');
-                first.scrollIntoView({block: 'center', behavior: 'smooth'});
+                clearCurrent();
+                first.forEach(mark => mark.classList.add('current'));
+                first[0].scrollIntoView({block: 'center', behavior: 'smooth'});
             });
             item.append(button);
             return item;
