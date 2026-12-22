@@ -70,7 +70,9 @@
                         th:with="label=${block.prepared() ? 'Редактировать' : 'Подготовить'}" th:title="${label}" data-prepare-open
                         th:attr="aria-label=${label}, data-title=${block.link().title()}, data-prepared=${block.prepared()},
                             data-text-url=@{/sections/{id}/chapter.md(id=${block.link().sectionId()})},
-                            data-concepts-url=@{/sections/{id}/concepts(id=${block.link().sectionId()})}"><svg th:replace="~{fragments/plan :: prepare-icon(${!block.prepared()})}"></svg></button>
+                            data-concepts-url=@{/sections/{id}/concepts(id=${block.link().sectionId()})},
+                            data-questions-url=@{/sections/{id}/questions(id=${block.link().sectionId()},plan=${topicId})},
+                            data-questions=${quiz.total()}"><svg th:replace="~{fragments/plan :: prepare-icon(${!block.prepared()})}"></svg></button>
                 <!-- Повторение (решения владельца 22.12): сколько пора повторить — рядом с кнопкой; новые вопросы — «Учить». -->
                 <span class="study-action" th:if="${block.exists() and quiz.total() > 0}">
                     <span class="study-due" th:if="${quiz.toRepeat()}" th:text="${quiz.due()}" title="Пора повторить">3</span>

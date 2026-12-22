@@ -74,8 +74,8 @@
          строке; сохраняется без перезагрузки (app.js). -->
     <aside class="concepts" data-concepts th:if="${planTopic != null}" th:hidden="${concepts.isEmpty()}"
            th:attr="data-concepts-url=@{/sections/{id}/concepts(id=${reading.section().id()})}">
+        <!-- Без подписи (решение владельца 22.12): рамка и так узнаётся; «Изменить» — справа. -->
         <div class="concepts-head">
-            <span>Ключевые понятия</span>
             <button type="button" class="link" data-concepts-edit>Изменить</button>
         </div>
         <ul data-concepts-list><li th:each="term : ${concepts}" th:text="${term}">pass-by-value</li></ul>

@@ -47,10 +47,14 @@ public class QuizController {
         this.topics = topics;
     }
 
-    /** Текст блока вопросов со всем, что под узлом, — файл Markdown для скачивания. */
+    /**
+     * Текст блока вопросов со всем, что под узлом, — файл Markdown для скачивания. В начале — номер раздела
+     * ({@code <!-- mindry:section N -->}, комментарий Markdown, при показе не виден): по нему ассистент кладёт ключевые
+     * понятия и вопросы раздела в папку подготовленных разделов (§242).
+     */
     @GetMapping("/sections/{id}/chapter.md")
     public ResponseEntity<String> chapterText(@PathVariable long id) {
-        String text = quiz.blockText(id);
+        String text = "<!-- mindry:section " + id + " -->\n\n" + quiz.blockText(id);
         String name = sections.section(id).heading().title().replaceAll("[\\\\/:*?\"<>|]", " ").strip() + ".md";
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION,

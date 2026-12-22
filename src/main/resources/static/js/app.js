@@ -283,15 +283,30 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             result.append(element('p', correct ? 'verdict ok' : 'verdict fail', correct ? 'Correct.' : 'Incorrect.'),
                 element('p', 'explanation', card.explanation));
+            // Комментарий — закрыт (решение владельца 22.12, §243): поле открывает карандаш; есть комментарий —
+            // у карандаша отметка и подсказка.
             const comment = Object.assign(element('textarea', 'quiz-comment'),
-                {placeholder: 'Ваш комментарий к вопросу — сохраняется', value: card.comment || ''});
+                {placeholder: 'Ваш комментарий к вопросу — сохраняется', value: card.comment || '', hidden: true});
             comment.addEventListener('change', () => {
                 card.comment = comment.value;
+                pencil.classList.toggle('filled', Boolean(comment.value.trim()));
                 post(dialog.dataset.answerUrl + card.id + '/comment', comment.value, 'text/plain;charset=UTF-8');
             });
+            const pencil = element('button', 'quiz-pencil' + (card.comment ? ' filled' : ''), '✎');
+            pencil.type = 'button';
+            pencil.title = card.comment ? 'Комментарий есть — открыть' : 'Комментарий к вопросу';
+            pencil.setAttribute('aria-label', pencil.title);
+            pencil.addEventListener('click', () => {
+                comment.hidden = !comment.hidden;
+                if (!comment.hidden) {
+                    comment.focus();
+                }
+            });
             // Ошибку в вопросе видно после ответа: правка — в новой вкладке, прохождение не прерывается.
-            result.append(comment, Object.assign(element('a', 'quiz-edit', 'Изменить вопрос'),
+            const tools = element('div', 'quiz-tools');
+            tools.append(pencil, Object.assign(element('a', 'quiz-edit', 'Изменить вопрос'),
                 {href: questionsUrl + '?question=' + card.id + '#q-' + card.id, target: '_blank', rel: 'noopener'}));
+            result.append(tools, comment);
             check.disabled = true;
             next.disabled = false;
             next.focus();
@@ -2137,16 +2152,87 @@ function setUpPlanAdd(form) {
 // понятия» в кнопках, пока списка нет, — открывает поле: термин в строке. «Сохранить» отправляет текст без
 // перезагрузки страницы (место чтения не теряется); сервер возвращает список после чистки (KeyConcepts) — его и
 // показывает рамка. Пустой список прячет рамку и возвращает кнопку «Ключевые понятия».
+//
+// Подсветка в тексте (§241, решение владельца 22.12): все места каждого термина в тексте раздела отмечены всегда, без
+// переключения. Ищется без учёта регистра, целым словом, с окончанием -s / -es у последнего слова; листинги кода (pre) и
+// заголовки не просматриваются.
+const CONCEPT_SKIP = 'pre, h1, h2, h3, h4, h5, h6, mark, script, style';
+
+function conceptPattern(term) {
+    const words = term.replace(/`/g, '').trim().split(/\s+/).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    return words.join('\\s+') + '(?:e?s)?';
+}
+
+/** Снимает прежние отметки и отмечает термины в тексте; возвращает отметки каждого термина по порядку текста. */
+function markConcepts(article, terms) {
+    article.querySelectorAll('mark.concept-mark').forEach(mark => mark.replaceWith(...mark.childNodes));
+    article.normalize();
+    const found = terms.map(() => []);
+    if (!terms.length) {
+        return found;
+    }
+    // Длинные термины — раньше коротких: «single-line comment» не разбивается на «comment».
+    const order = terms.map((term, index) => index).sort((a, b) => terms[b].length - terms[a].length);
+    const patterns = order.map(index => new RegExp('^' + conceptPattern(terms[index]) + '$', 'i'));
+    const any = new RegExp('(?<![\\w-])(?:' + order.map(index => conceptPattern(terms[index])).join('|') + ')(?![\\w-])', 'gi');
+    const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT, {
+        acceptNode: node => node.parentElement.closest(CONCEPT_SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+    });
+    const nodes = [];
+    while (walker.nextNode()) {
+        nodes.push(walker.currentNode);
+    }
+    nodes.forEach(node => {
+        const text = node.textContent;
+        const pieces = [];
+        let last = 0;
+        for (const match of text.matchAll(any)) {
+            pieces.push(document.createTextNode(text.slice(last, match.index)));
+            const mark = element('mark', 'concept-mark', match[0]);
+            found[order[patterns.findIndex(pattern => pattern.test(match[0]))]].push(mark);
+            pieces.push(mark);
+            last = match.index + match[0].length;
+        }
+        if (pieces.length) {
+            pieces.push(document.createTextNode(text.slice(last)));
+            node.replaceWith(...pieces);
+        }
+    });
+    return found;
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     const box = document.querySelector('[data-concepts]');
     if (!box) {
         return;
     }
+    const article = document.querySelector('main article.unit:not(.preview)');
     const list = box.querySelector('[data-concepts-list]');
     const form = box.querySelector('[data-concepts-form]');
     const error = box.querySelector('[data-concepts-error]');
     const editButton = box.querySelector('[data-concepts-edit]');
     const add = document.querySelector('[data-concepts-add]');
+    // Термины рамки и отметки в тексте — заново. Термин — кнопка (решение владельца 22.12, §243): щелчок прокручивает к
+    // его первому месту в тексте и выделяет его — уточнить определение, не ища вручную; нет в тексте — кнопка серая.
+    const render = terms => {
+        const found = article ? markConcepts(article, terms) : terms.map(() => []);
+        list.replaceChildren(...terms.map((term, index) => {
+            const item = element('li');
+            const button = element('button', 'concept-term', term);
+            button.type = 'button';
+            const first = found[index][0];
+            button.disabled = !first;
+            button.title = first ? 'Перейти к первому месту в тексте' : 'В тексте не найдено';
+            button.addEventListener('click', () => {
+                article.querySelectorAll('mark.concept-mark.current').forEach(mark => mark.classList.remove('current'));
+                first.classList.add('current');
+                first.scrollIntoView({block: 'center', behavior: 'smooth'});
+            });
+            item.append(button);
+            return item;
+        }));
+    };
+    render([...list.children].map(item => item.textContent.trim()));
     const close = () => {
         form.hidden = true;
         list.hidden = false;
@@ -2175,7 +2261,7 @@ document.addEventListener('DOMContentLoaded', () => {
             error.hidden = false;
             return;
         }
-        list.replaceChildren(...(await response.json()).map(term => element('li', null, term)));
+        render(await response.json());
         close();
     });
 });
@@ -2196,6 +2282,9 @@ document.addEventListener('DOMContentLoaded', () => {
         conceptsUrl = button.dataset.conceptsUrl;
         dialog.querySelector('[data-prepare-title]').textContent = button.dataset.title;
         dialog.querySelector('[data-prepare-text]').href = button.dataset.textUrl;
+        const questions = dialog.querySelector('[data-prepare-questions]');
+        questions.href = button.dataset.questionsUrl;
+        questions.textContent = 'Вопросы раздела (' + button.dataset.questions + ')';
         form.elements.text.value = button.dataset.prepared === 'true'
             ? (await (await fetch(conceptsUrl)).json()).join('\n') : '';
         error.hidden = true;
